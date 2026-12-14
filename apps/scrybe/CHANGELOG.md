@@ -12,6 +12,9 @@
 ### Fixes
 
 * Session cards and other cards in light mode use darker text, so titles and details are easier to read
+* A recording's page shows more of its title: Favorite moved into the More menu, so the top bar keeps three buttons
+* Tags show once on a recording's page, in the Tags card, instead of also crowding the line under the title
+* The Analyze button shows one sparkle, and the empty AI notes text points to Analyze
 
 ## 1.53.17 (2026-11-15)
 
