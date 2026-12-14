@@ -2,10 +2,15 @@ package com.twobits.pricedrop.ui.watch
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,11 +22,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -31,7 +40,8 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.South
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -64,13 +74,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.twobits.design.TwoBitsSpacing
 import com.twobits.design.components.AppChipRow
 import com.twobits.design.components.AppEmptyState
 import com.twobits.design.components.showUndoSnackbar
@@ -96,6 +109,9 @@ fun WatchScreen(
     val dropCount by viewModel.activeDropCount.collectAsState()
     val filter by viewModel.activeFilter.collectAsState()
     val refreshingId by viewModel.refreshingId.collectAsState()
+    val belowTargetCount by viewModel.belowTargetCount.collectAsState()
+    val couponCount by viewModel.couponCount.collectAsState()
+    val couponCodes by viewModel.couponCodes.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     var showAddSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -128,7 +144,18 @@ fun WatchScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("PriceDrop", fontWeight = FontWeight.SemiBold) },
+                title = {
+                    Column {
+                        Text("PriceDrop", fontWeight = FontWeight.SemiBold)
+                        if (totalCount > 0) {
+                            Text(
+                                "$totalCount tracked · $belowTargetCount below target",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = onNavigateToDrops) {
                         BadgedBox(badge = { if (dropCount > 0) Badge { Text("$dropCount") } }) {
@@ -156,14 +183,19 @@ fun WatchScreen(
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .twoBitsContentWidth(),
         ) {
+            if (belowTargetCount > 0) {
+                BelowTargetStrip(count = belowTargetCount, onClick = onNavigateToDrops)
+            }
             if (totalCount > 0) {
                 val filters = listOf("All", "Below target", "Coupons", "Needs check", "Paused")
+                val counts = mapOf("Below target" to belowTargetCount, "Coupons" to couponCount)
                 AppChipRow(verticalPadding = 8.dp) {
                     filters.forEach { chip ->
+                        val count = counts[chip] ?: 0
                         FilterChip(
                             selected = filter == chip,
                             onClick = { viewModel.setFilter(chip) },
-                            label = { Text(chip) },
+                            label = { Text(if (count > 0) "$chip $count" else chip) },
                         )
                     }
                 }
@@ -195,6 +227,7 @@ fun WatchScreen(
                     items(watchlist, key = { it.id }) { product ->
                         WatchCard(
                             product = product,
+                            couponCode = couponCodes[product.id],
                             isRefreshing = refreshingId == product.id,
                             onClick = { onNavigateToProduct(product.id) },
                             onRemove = { viewModel.removeItem(product.id) },
@@ -227,9 +260,11 @@ fun WatchScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchCard(
     product: WatchedProduct,
+    couponCode: String?,
     isRefreshing: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
@@ -245,140 +280,341 @@ private fun WatchCard(
         } else {
             0
         }
-    val isBelowTarget =
-        product.targetPrice != null &&
-            product.currentPrice > 0 &&
-            product.currentPrice <= product.targetPrice
+    val isBelowTarget = product.isBelowTarget()
+    val primary = MaterialTheme.colorScheme.primary
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.5.dp, if (isBelowTarget) primary.copy(alpha = 0.27f) else Color.Transparent),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(product.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+            if (isBelowTarget) {
+                val savings = product.targetPrice!! - product.currentPrice
+                BelowTargetBanner(
+                    text = "Below target · save ${fmt.format(savings)}",
+                    modifier = Modifier.padding(end = 10.dp, bottom = 10.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProductThumb(product = product, size = 56.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        fmt.format(product.currentPrice),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isBelowTarget) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        product.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (product.targetPrice != null) {
+                    val subtitle = listOf(product.brand, product.retailerName()).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (subtitle.isNotEmpty()) {
                         Text(
-                            "Target: ${fmt.format(product.targetPrice)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (isBelowTarget) {
-                        val savings = product.targetPrice!! - product.currentPrice
-                        StatusBadge(
-                            text = "Below target · save ${fmt.format(savings)}",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    } else if (pctChange < 0) {
-                        StatusBadge(
-                            text = "$pctChange% vs high",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            icon = Icons.Filled.TrendingDown,
-                        )
-                    }
-                    if (!product.isActive) {
-                        Text(
-                            "Paused",
+                            subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            if (product.currentPrice > 0) fmt.format(product.currentPrice) else "—",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isBelowTarget) primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        if (product.targetPrice != null) {
+                            Text(
+                                "target ${fmt.format(product.targetPrice)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 6.dp, bottom = 3.dp),
+                            )
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (pctChange < 0) PriceMovement(pctChange)
+                        if (couponCode != null) CouponBadge(couponCode)
+                        if (product.source.isNotBlank()) SourceBadge(sourceLabel(product.source))
+                        if (!product.isActive) PlainBadge("Paused")
+                    }
+                    if (product.lastCheckedAt == 0L || isRefreshing) {
+                        LastCheckedRow(product = product, isRefreshing = isRefreshing, onRefresh = onRefresh)
                     }
                 }
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Refresh") },
-                            leadingIcon = {
-                                if (isRefreshing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Filled.Refresh, contentDescription = null)
-                                }
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onRefresh()
-                            },
-                        )
-                        if (product.isActive) {
-                            DropdownMenuItem(
-                                text = { Text("Pause") },
-                                leadingIcon = { Icon(Icons.Filled.Pause, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onPause()
-                                },
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("Resume") },
-                                leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onResume()
-                                },
-                            )
-                        }
-                        if (product.productUrl.isNotBlank()) {
-                            DropdownMenuItem(
-                                text = { Text("Open retailer") },
-                                leadingIcon = { Icon(Icons.Filled.OpenInBrowser, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.productUrl)))
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Remove") },
-                            leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onRemove()
-                            },
-                        )
-                    }
+                    WatchCardMenu(
+                        expanded = menuExpanded,
+                        product = product,
+                        isRefreshing = isRefreshing,
+                        onDismiss = { menuExpanded = false },
+                        onRefresh = onRefresh,
+                        onPause = onPause,
+                        onResume = onResume,
+                        onOpenRetailer = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.productUrl))) },
+                        onRemove = onRemove,
+                    )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            LastCheckedRow(product = product, isRefreshing = isRefreshing, onRefresh = onRefresh)
         }
     }
 }
 
-/** Non-interactive status label (a chip with a no-op click misleads TalkBack and touch users). */
 @Composable
-private fun StatusBadge(
-    text: String,
-    containerColor: Color,
-    contentColor: Color,
-    icon: ImageVector? = null,
+private fun WatchCardMenu(
+    expanded: Boolean,
+    product: WatchedProduct,
+    isRefreshing: Boolean,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onOpenRetailer: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    Surface(shape = MaterialTheme.shapes.small, color = containerColor, contentColor = contentColor) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Refresh now") },
+            leadingIcon = {
+                if (isRefreshing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                }
+            },
+            onClick = {
+                onDismiss()
+                onRefresh()
+            },
+        )
+        if (product.isActive) {
+            DropdownMenuItem(
+                text = { Text("Pause tracking") },
+                leadingIcon = { Icon(Icons.Filled.Pause, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onPause()
+                },
+            )
+        } else {
+            DropdownMenuItem(
+                text = { Text("Resume tracking") },
+                leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onResume()
+                },
+            )
+        }
+        if (product.productUrl.isNotBlank()) {
+            DropdownMenuItem(
+                text = { Text("Open retailer") },
+                leadingIcon = { Icon(Icons.Filled.OpenInBrowser, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onOpenRetailer()
+                },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Remove") },
+            leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onRemove()
+            },
+        )
+    }
+}
+
+/** Primary-tinted strip at the top of a below-target card. */
+@Composable
+private fun BelowTargetBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = primary.copy(alpha = 0.09f),
+        contentColor = primary,
+    ) {
         Row(
-            modifier = Modifier.padding(horizontal = TwoBitsSpacing.item, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.South, contentDescription = null, modifier = Modifier.size(13.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * Square initial tile standing in for a product photo (the app loads no remote images). Its tint
+ * is picked from the category so the same kind of product keeps the same colour.
+ */
+@Composable
+internal fun ProductThumb(
+    product: WatchedProduct,
+    size: Dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.onSurfaceVariant)
+    val key = product.category.ifBlank { product.brand }.lowercase()
+    val tint = palette[Math.floorMod(key.hashCode(), palette.size)]
+    val initial = (product.brand.ifBlank { product.title }).trim().firstOrNull()?.uppercaseChar() ?: 'P'
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = 0.16f))
+                .border(1.dp, tint.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            initial.toString(),
+            color = tint,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.4f).sp,
+        )
+    }
+}
+
+@Composable
+private fun PriceMovement(pct: Int) {
+    val color = MaterialTheme.colorScheme.secondary
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(Icons.Filled.South, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+        Text(
+            "${-pct}% vs high",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = color,
+        )
+    }
+}
+
+@Composable
+private fun CouponBadge(code: String) {
+    val color = MaterialTheme.colorScheme.secondary
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.09f),
+        contentColor = color,
+        border = BorderStroke(1.dp, color.copy(alpha = 0.2f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            Text(text, style = MaterialTheme.typography.labelMedium)
+            Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(11.dp))
+            Text(code, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SourceBadge(label: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(11.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun PlainBadge(label: String) {
+    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Seller, else the first listed retailer, else the product link's host. */
+private fun WatchedProduct.retailerName(): String =
+    seller
+        .ifBlank {
+            retailers
+                .split(',')
+                .firstOrNull()
+                ?.trim()
+                .orEmpty()
+        }.ifBlank {
+            runCatching {
+                Uri
+                    .parse(productUrl)
+                    .host
+                    .orEmpty()
+                    .removePrefix("www.")
+            }.getOrDefault("")
+        }
+
+/** Short, readable name for where the current price came from. */
+internal fun sourceLabel(source: String): String =
+    when (source.lowercase()) {
+        "rainforest", "amazon", "amazon_api" -> "Amazon API"
+        "manual" -> "Manual"
+        "pro" -> "TwoBits"
+        "serpapi", "searchapi", "serper", "brave", "web" -> "Web search"
+        "ai", "openai" -> "AI"
+        else -> source.replaceFirstChar { it.uppercase() }
+    }
+
+/** "N items below target price" strip under the top bar; opens Drops. */
+@Composable
+private fun BelowTargetStrip(
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = primary.copy(alpha = 0.09f),
+        contentColor = primary,
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.2f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(
+                if (count == 1) "1 item below target price" else "$count items below target price",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
         }
     }
 }

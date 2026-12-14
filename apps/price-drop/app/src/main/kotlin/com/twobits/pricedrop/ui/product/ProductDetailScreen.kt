@@ -2,6 +2,7 @@ package com.twobits.pricedrop.ui.product
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,7 +74,10 @@ import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.domain.EffectivePrice
+import com.twobits.pricedrop.ui.watch.ProductThumb
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -111,6 +117,7 @@ fun ProductDetailScreen(
         topBar = {
             TwoBitsTopAppBar(
                 title = uiState.product?.title ?: "Product",
+                subtitle = uiState.product?.let { "Added ${addedDate(it.addedAt)}" },
                 onNavigateBack = onNavigateBack,
                 actions = {
                     IconButton(onClick = { viewModel.refresh(productId) }, enabled = !uiState.isRefreshing) {
@@ -141,50 +148,16 @@ fun ProductDetailScreen(
                     .fillMaxSize()
                     .wrapContentWidth(Alignment.CenterHorizontally)
                     .twoBitsContentWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                PriceOverviewCard(
-                    currentPrice = product.currentPrice,
-                    shipping = product.shipping,
-                    fees = product.fees,
-                    targetPrice = product.targetPrice,
-                    lowestPrice = product.trackedLow.takeIf { it < Double.MAX_VALUE },
-                    fmt = fmt,
-                )
-            }
-            if (product.productUrl.isNotBlank()) {
-                item {
-                    val aboveTarget =
-                        product.targetPrice?.let { product.currentPrice > 0 && product.currentPrice > it } == true
-                    val openProduct = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.productUrl)))
-                    }
-                    if (aboveTarget) {
-                        // Demoted while the price hasn't met the user's own target.
-                        OutlinedButton(onClick = openProduct, modifier = Modifier.fillMaxWidth()) {
-                            Text("Buy now — still above target")
-                        }
-                    } else {
-                        Button(onClick = openProduct, modifier = Modifier.fillMaxWidth()) {
-                            Text("Buy now")
-                        }
-                    }
-                }
-            }
-            item {
-                TrackingRulesCard(
+                ProductHeaderCard(
                     product = product,
-                    onEditTarget = { showTargetEditor = true },
+                    fmt = fmt,
+                    onBuy = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(product.productUrl))) },
                     onToggleActive = { viewModel.toggleActive(productId) },
                 )
-            }
-            if (uiState.offers.isNotEmpty()) {
-                item { SectionHeader("Other sellers") }
-                items(uiState.offers, key = { "offer-${it.id}" }) { offer ->
-                    OfferRow(offer = offer, fmt = fmt)
-                }
             }
             if (uiState.priceHistory.size >= 2) {
                 item {
@@ -204,13 +177,19 @@ fun ProductDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SectionHeader("Promotions")
+                    SectionHeader("Coupons")
                     TextButton(onClick = { showCouponEditor = true }) { Text("Add code") }
                 }
             }
             if (uiState.coupons.isNotEmpty()) {
                 items(uiState.coupons, key = { "coupon-${it.id}" }) { coupon ->
                     CouponCard(coupon = coupon)
+                }
+            }
+            if (uiState.offers.isNotEmpty()) {
+                item { SectionHeader("Offer comparison") }
+                items(uiState.offers, key = { "offer-${it.id}" }) { offer ->
+                    OfferRow(offer = offer, fmt = fmt)
                 }
             }
             if (uiState.drops.isNotEmpty()) {
@@ -227,6 +206,12 @@ fun ProductDetailScreen(
                     }
                     TextButton(onClick = { viewModel.dismissAllDrops(productId) }) { Text("Dismiss all") }
                 }
+            }
+            item {
+                TrackingRulesCard(
+                    product = product,
+                    onEditTarget = { showTargetEditor = true },
+                )
             }
             if (uiState.activity.isNotEmpty()) {
                 item { SectionHeader("Activity") }
@@ -303,63 +288,112 @@ fun ProductDetailScreen(
     }
 }
 
+/** Mock's header card: thumbnail and name, the price panel, then Buy now and the watch toggle. */
 @Composable
-private fun PriceOverviewCard(
-    currentPrice: Double,
-    shipping: Double,
-    fees: Double,
-    targetPrice: Double?,
-    lowestPrice: Double?,
+private fun ProductHeaderCard(
+    product: WatchedProduct,
     fmt: NumberFormat,
+    onBuy: () -> Unit,
+    onToggleActive: () -> Unit,
 ) {
-    val extras = shipping + fees
+    val primary = MaterialTheme.colorScheme.primary
+    val target = product.targetPrice
+    val currentPrice = product.currentPrice
+    val isBelowTarget = target != null && currentPrice > 0 && currentPrice <= target
+    val aboveTarget = target != null && currentPrice > 0 && currentPrice > target
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Current price", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(fmt.format(currentPrice), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            if (extras > 0.0) {
-                val effective = EffectivePrice.compute(base = currentPrice, shipping = shipping, fees = fees)
-                Text(
-                    "Effective ${fmt.format(effective)} incl. ${fmt.format(extras)} shipping & fees",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            if (targetPrice != null && currentPrice > 0) {
-                val diff = currentPrice - targetPrice
-                val verdict =
-                    when {
-                        diff > 0 -> "${fmt.format(diff)} above your target"
-                        diff < 0 -> "${fmt.format(-diff)} below your target"
-                        else -> "Right at your target"
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                ProductThumb(product = product, size = 72.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(product.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    val identity = listOf(product.brand, product.model).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (identity.isNotEmpty()) {
+                        Text(identity, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                Text(
-                    verdict,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (targetPrice != null) {
-                    PriceLabel("Target", fmt.format(targetPrice))
                 }
-                if (lowestPrice != null) {
-                    PriceLabel("All-time low", fmt.format(lowestPrice))
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = if (isBelowTarget) primary.copy(alpha = 0.07f) else MaterialTheme.colorScheme.surfaceVariant,
+                border = if (isBelowTarget) BorderStroke(1.dp, primary.copy(alpha = 0.2f)) else null,
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (currentPrice > 0) fmt.format(currentPrice) else "No price yet",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBelowTarget) primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    val extras = product.shipping + product.fees
+                    if (extras > 0.0) {
+                        val effective = EffectivePrice.compute(base = currentPrice, shipping = product.shipping, fees = product.fees)
+                        Text(
+                            "Effective ${fmt.format(effective)} incl. ${fmt.format(extras)} shipping & fees",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (target != null && currentPrice > 0) {
+                        val diff = currentPrice - target
+                        val verdict =
+                            when {
+                                diff > 0 -> "${fmt.format(diff)} above your target"
+                                diff < 0 -> "${fmt.format(-diff)} below your target"
+                                else -> "Right at your target"
+                            }
+                        Text(
+                            verdict,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isBelowTarget) primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (target != null) PriceLabel("Target", fmt.format(target))
+                        product.trackedLow.takeIf { it < Double.MAX_VALUE }?.let { PriceLabel("All-time low", fmt.format(it)) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (product.productUrl.isNotBlank()) {
+                    if (aboveTarget) {
+                        // Demoted while the price hasn't met the user's own target.
+                        OutlinedButton(onClick = onBuy, modifier = Modifier.weight(1.4f)) { Text("Buy now", maxLines = 1) }
+                    } else {
+                        Button(onClick = onBuy, modifier = Modifier.weight(1.4f)) { Text("Buy now", maxLines = 1) }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onToggleActive,
+                    modifier = Modifier.weight(1f),
+                    colors =
+                        if (product.isActive) {
+                            ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = primary)
+                        } else {
+                            ButtonDefaults.outlinedButtonColors()
+                        },
+                    border = BorderStroke(1.dp, if (product.isActive) primary else MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(if (product.isActive) "Watching" else "Watch", maxLines = 1, softWrap = false)
                 }
             }
         }
     }
 }
 
+private fun addedDate(timestamp: Long): String = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(timestamp))
+
 @Composable
 private fun TrackingRulesCard(
     product: WatchedProduct,
     onEditTarget: () -> Unit,
-    onToggleActive: () -> Unit,
 ) {
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     val alertLabel =
@@ -376,8 +410,8 @@ private fun TrackingRulesCard(
         Column {
             Text(
                 "Tracking rules",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
             )
             ListItem(
@@ -393,15 +427,6 @@ private fun TrackingRulesCard(
             ListItem(
                 headlineContent = { Text("Alert type") },
                 supportingContent = { Text(alertLabel) },
-            )
-            HorizontalDivider()
-            ListItem(
-                headlineContent = { Text(if (product.isActive) "Tracking active" else "Tracking paused") },
-                trailingContent = {
-                    TextButton(onClick = onToggleActive) {
-                        Text(if (product.isActive) "Pause" else "Resume")
-                    }
-                },
             )
         }
     }

@@ -48,6 +48,30 @@ class WatchViewModel
                 .map { it.size }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+        /** Products whose current price is at or under their target, for the header and the strip. */
+        val belowTargetCount: StateFlow<Int> =
+            allProducts
+                .map { products -> products.count { it.isBelowTarget() } }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+        /** Products with an active coupon, for the Coupons chip's count. */
+        val couponCount: StateFlow<Int> =
+            combine(allProducts, activeDrops) { products, drops ->
+                val ids = drops.couponProductIds()
+                products.count { it.id in ids }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+        /** Newest active coupon code per product, shown as a chip on its card. */
+        val couponCodes: StateFlow<Map<Long, String>> =
+            activeDrops
+                .map { drops ->
+                    drops
+                        .filter { it.couponCode.isNotBlank() }
+                        .sortedByDescending { it.detectedAt }
+                        .distinctBy { it.productId }
+                        .associate { it.productId to it.couponCode }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
         val activeFilter = MutableStateFlow("All")
 
         val refreshingId = MutableStateFlow<Long?>(null)
@@ -56,17 +80,11 @@ class WatchViewModel
             combine(allProducts, activeDrops, activeFilter) { products, drops, filter ->
                 when (filter) {
                     "Below target" -> {
-                        products.filter { p ->
-                            p.targetPrice != null && p.currentPrice > 0 && p.currentPrice <= p.targetPrice
-                        }
+                        products.filter { it.isBelowTarget() }
                     }
 
                     "Coupons" -> {
-                        val productIdsWithCoupons =
-                            drops
-                                .filter { it.type == PriceDropNotifier.TYPE_COUPON_FOUND || it.couponCode.isNotBlank() }
-                                .map { it.productId }
-                                .toSet()
+                        val productIdsWithCoupons = drops.couponProductIds()
                         products.filter { it.id in productIdsWithCoupons }
                     }
 
@@ -162,3 +180,11 @@ sealed interface WatchMessage {
         val productId: Long,
     ) : WatchMessage
 }
+
+/** True when the product has a target and its current price is at or under it. */
+internal fun WatchedProduct.isBelowTarget(): Boolean = targetPrice != null && currentPrice > 0 && currentPrice <= targetPrice
+
+private fun List<Drop>.couponProductIds(): Set<Long> =
+    filter { it.type == PriceDropNotifier.TYPE_COUPON_FOUND || it.couponCode.isNotBlank() }
+        .map { it.productId }
+        .toSet()

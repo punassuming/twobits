@@ -7,6 +7,9 @@
 ### Improvements
 
 * Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it, plus Pro tests that run against a local test copy of the TwoBits server
+* Watch list shows how many items you track and how many are below target, with a strip that opens your price drops
+* Watch cards show a product tile, brand and store, the target next to the price, how far the price has fallen and where the price comes from
+* Product page opens with the price, your target and the all-time low together, with Buy now and Watching right below, and the sections follow in a clearer order
 
 ### Fixes
 
