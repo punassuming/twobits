@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Shared: tests for on-device model downloads and the one-model memory guard
+
 ### Fixes
 
 ## 0.23.15 (2026-12-14)
