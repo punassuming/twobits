@@ -34,6 +34,10 @@ The `multiline-expression-wrapping` rule cannot be auto-fixed. See AGENTS.md §"
 
 ---
 
+## No agent attribution
+
+Leave agent attribution out of commits and PRs: no `Co-Authored-By: Claude …` trailer and no "Generated with Claude Code" line in commit messages or PR descriptions. See AGENTS.md §"Commits and pull requests: no agent attribution".
+
 ## Changelog rule — enforced by pre-commit hook
 
 The `.githooks/pre-commit` hook **blocks the commit** if code files in `apps/scrybe/`, `apps/shelf-snap/`, or `apps/price-drop/` are staged but the corresponding `CHANGELOG.md` is not. Do not use `SKIP_KTLINT=1` to bypass this — update the changelog instead.
