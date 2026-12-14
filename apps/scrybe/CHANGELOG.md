@@ -11,6 +11,8 @@
 
 ### Fixes
 
+* Session cards and other cards in light mode use darker text, so titles and details are easier to read
+
 ## 1.53.17 (2026-11-15)
 
 ### Features

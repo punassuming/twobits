@@ -80,7 +80,7 @@ private val LightColorScheme =
         onSurfaceVariant = Ink700,
         surfaceContainer = Mist100,
         surfaceContainerLow = LightSurface,
-        surfaceContainerHigh = Mist200,
+        surfaceContainerHigh = LightSurfHigh,
         surfaceContainerHighest = LightSurfHighest,
         // Outlines / borders
         outline = Slate500,

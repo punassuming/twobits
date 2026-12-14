@@ -10,6 +10,8 @@
 
 ### Fixes
 
+* The teal used for buttons, links and selected items in light mode is a little darker, so it is easier to read on light backgrounds
+
 ## 1.32.16 (2026-11-15)
 
 ### Features
