@@ -11,6 +11,8 @@
 
 ### Fixes
 
+* Builds no longer now and then produce an app or test run with some screens missing their setup (screens crashed with NoSuchMethodException); a build where this happens now stops with a clear error instead
+
 ## 1.53.17 (2026-11-15)
 
 ### Features

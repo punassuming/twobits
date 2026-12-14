@@ -58,6 +58,9 @@ tasks.register("downloadSherpaOnnx") {
     }
 }
 
+// Guards against KSP finishing with no output; see the file for why.
+apply(from = "../../gradle/ksp-guard.gradle.kts")
+
 subprojects {
     apply(plugin = "io.gitlab.arturbosch.detekt")
     apply(plugin = "org.jlleitschuh.gradle.ktlint")

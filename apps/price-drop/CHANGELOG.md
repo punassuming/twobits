@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* A build where a shared module's generated setup code comes out empty now stops with a clear error instead of producing an app that crashes on some screens
+
 ## 0.23.15 (2026-12-14)
 
 ### Features
