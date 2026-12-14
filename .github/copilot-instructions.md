@@ -143,6 +143,10 @@ Update the relevant `## Unreleased` section under `### Features`, `### Improveme
 
 ---
 
+## No agent attribution
+
+Commits and pull requests carry no agent attribution: no `Co-authored-by:` trailer for Copilot or another AI agent, and no "Generated with …" line in commit messages or PR descriptions.
+
 ## Architecture reference
 
 - Scrybe project root: `apps/scrybe/`

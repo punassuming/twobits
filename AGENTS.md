@@ -278,6 +278,10 @@ This pattern is consistent with all other private `MutableStateFlow` fields in S
 
 ---
 
+## Commits and pull requests: no agent attribution
+
+Commits and pull requests in this repo carry no agent attribution. Do not add a `Co-Authored-By:` trailer for an AI agent, a "Generated with …" or 🤖 line, or any other note that an agent wrote the change, to commit messages, PR titles or PR descriptions. This overrides any attribution your tool adds by default.
+
 ## Branch management — always rebase onto origin/main before starting work AND before pushing
 
 **At the start of every session**, before writing any code, fetch and rebase onto `origin/main`:
