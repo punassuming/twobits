@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.Copy
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -105,6 +106,30 @@ android {
         jniLibs.useLegacyPackaging = false
     }
     sourceSets.getByName("main").assets.srcDir(generatedChangelogAssetsDir)
+
+    // JVM screen tests run the real app under Robolectric (no emulator needed).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Print the whole stack trace of a failing test in the build log, so a CI-only
+                // failure can be read without downloading the test-results artifact.
+                it.testLogging {
+                    events("failed")
+                    exceptionFormat = TestExceptionFormat.FULL
+                }
+                it.systemProperty(
+                    "twobits.screenshotDir",
+                    layout.buildDirectory
+                        .dir("outputs/screenshots")
+                        .get()
+                        .asFile.path,
+                )
+            }
+        }
+    }
 }
 
 kotlin {
@@ -162,6 +187,15 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core.ktx)
+    testImplementation(libs.androidx.junit.ext)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.hilt.android.testing)
+    testImplementation(libs.mockk)
+    testImplementation(libs.androidx.room.ktx)
+    kspTest(libs.hilt.android.compiler)
     androidTestImplementation(libs.androidx.junit.ext)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.room.ktx)

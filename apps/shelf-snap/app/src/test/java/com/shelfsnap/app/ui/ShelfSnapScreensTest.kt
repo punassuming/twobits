@@ -1,0 +1,223 @@
+package com.shelfsnap.app.ui
+
+import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.shelfsnap.app.MainActivity
+import com.shelfsnap.app.data.local.ItemDao
+import com.shelfsnap.app.data.local.ItemEntity
+import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.MarketComp
+import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.testing.saveScreenshot
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+import javax.inject.Inject
+
+/**
+ * Launches the real app (real Hilt graph, Room, DataStore and navigation) on the JVM under
+ * Robolectric. Billing is faked by FakeBillingModule; nothing reaches the network.
+ * Each test saves a screenshot to build/outputs/screenshots/.
+ */
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+@Config(application = HiltTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+class ShelfSnapScreensTest {
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createEmptyComposeRule()
+
+    @Inject lateinit var itemDao: ItemDao
+
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before
+    fun setUp() {
+        hiltRule.inject()
+    }
+
+    @After
+    fun tearDown() {
+        scenario?.close()
+    }
+
+    @Test
+    fun freshInstallShowsOnboardingAndSkipLandsOnInventory() {
+        launch(route = null)
+        waitForText("Snap anything")
+        screenshot("shelfsnap-onboarding")
+
+        composeRule.onNodeWithText("Skip").performClick()
+        waitForText("Welcome to Shelf Snap")
+        screenshot("shelfsnap-inventory-empty")
+    }
+
+    @Test
+    fun inventoryToolbarNavigatesToSummaryAndSettings() {
+        launch(route = "inventory")
+        waitForText("Snap your first item")
+
+        composeRule.onNodeWithContentDescription("Total summary").performClick()
+        waitForText("Total Estimated Value")
+        screenshot("shelfsnap-summary")
+
+        pressBack()
+        waitForText("Snap your first item")
+
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        waitForText("AI configuration")
+        screenshot("shelfsnap-settings")
+    }
+
+    @Test
+    fun seededItemShowsOnInventoryAndDetail() {
+        seedItem()
+        launch(route = "inventory")
+        waitForText(ITEM_TITLE)
+        screenshot("shelfsnap-inventory-seeded")
+
+        composeRule.onNodeWithText(ITEM_TITLE).performClick()
+        waitForText("Walnut bookshelf speakers")
+        screenshot("shelfsnap-item-detail")
+    }
+
+    @Test
+    fun marketResearchRendersSeededComps() {
+        seedItem()
+        launch(route = "market_research/$ITEM_ID")
+        waitForText("Price analysis")
+        waitForText("Kanto YU4 powered speakers")
+        screenshot("shelfsnap-market-research")
+    }
+
+    @Test
+    fun listingSummaryRenders() {
+        seedItem()
+        renders("listing_summary/$ITEM_ID", "No listings yet", "shelfsnap-listing-summary")
+    }
+
+    @Test
+    fun aiConfigScreenRenders() = renders("ai_config", "Credentials", "shelfsnap-ai-config")
+
+    @Test
+    fun servicesScreenRenders() = renders("services", null, "shelfsnap-services")
+
+    @Test
+    fun proScreenRenders() = renders("pro", null, "shelfsnap-pro")
+
+    @Test
+    fun whatsNewScreenRenders() = renders("whats_new", null, "shelfsnap-whats-new")
+
+    private fun renders(
+        route: String,
+        expectedText: String?,
+        screenshot: String,
+    ) {
+        launch(route = route)
+        if (expectedText != null) waitForText(expectedText) else composeRule.waitForIdle()
+        screenshot(screenshot)
+    }
+
+    private fun launch(route: String?) {
+        val intent =
+            Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_UI_TEST_SUPPRESS_DIALOGS, true)
+        if (route != null) intent.putExtra(MainActivity.EXTRA_UI_TEST_ROUTE, route)
+        scenario = ActivityScenario.launch(intent)
+    }
+
+    private fun screenshot(name: String) {
+        composeRule.waitForIdle()
+        scenario?.saveScreenshot(name)
+    }
+
+    private fun pressBack() {
+        scenario?.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    private fun waitForText(text: String) {
+        try {
+            composeRule.waitUntil(WAIT_MS) {
+                // Inventory debounces its query by 200 ms on the main dispatcher; Robolectric's
+                // paused looper only moves its clock when asked, so step it while waiting.
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+                composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            scenario?.saveScreenshot("failed-wait-${text.take(24).replace(Regex("[^A-Za-z0-9]+"), "-")}")
+            throw e
+        }
+    }
+
+    private fun seedItem() =
+        runBlocking {
+            itemDao.insert(
+                ItemEntity(
+                    id = ITEM_ID,
+                    category = "Audio",
+                    description = "Walnut bookshelf speakers with light cosmetic wear.",
+                    condition = Condition.GOOD,
+                    estimatedValue = 189.0,
+                    confidencePercent = 92,
+                    isDraft = false,
+                    brand = "Kanto",
+                    model = "YU4",
+                    color = "Walnut",
+                    originalPrice = 399.0,
+                    tags = listOf("audio", "speakers", "walnut"),
+                    createdAt = FIXED_TIME,
+                    updatedAt = FIXED_TIME,
+                    title = ITEM_TITLE,
+                    marketResearch =
+                        MarketResearch(
+                            comps =
+                                listOf(
+                                    MarketComp(
+                                        platformKey = "ebay",
+                                        title = "Kanto YU4 powered speakers - walnut",
+                                        price = 184.0,
+                                        sold = true,
+                                        date = "Completed sale",
+                                        sourceUrl = "https://www.ebay.com/itm/fixture-184",
+                                    ),
+                                ),
+                            suggestedPrices = mapOf("ebay" to 205.0),
+                            averageSoldPrice = 184.0,
+                            lowPrice = 184.0,
+                            highPrice = 212.0,
+                            confidencePercent = 58,
+                            retrievedAt = FIXED_TIME,
+                            searchProviderKey = "serper",
+                            searchResultCount = 12,
+                        ),
+                ),
+            )
+        }
+
+    private companion object {
+        const val WAIT_MS = 10_000L
+        const val ITEM_ID = 7L
+        const val ITEM_TITLE = "Kanto YU4 speakers"
+        const val FIXED_TIME = 1_767_225_600_000L
+    }
+}
