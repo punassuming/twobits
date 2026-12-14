@@ -7,6 +7,7 @@
 ### Improvements
 
 * Shared: tests for on-device model downloads and the one-model memory guard
+* Shared: an opt-in check that the on-device model checksums still match Hugging Face
 
 ### Fixes
 

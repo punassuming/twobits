@@ -9,6 +9,7 @@
 * Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it
 * Failing unit tests now print their full error in the build log
 * Tests for on-device model downloads, Whisper archive install and model file detection
+* An opt-in check that the on-device model checksums still match what Hugging Face publishes
 
 ### Fixes
 
