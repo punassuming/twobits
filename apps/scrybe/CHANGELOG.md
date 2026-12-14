@@ -12,6 +12,9 @@
 
 ### Fixes
 
+* Importing or downloading a Whisper model now refuses an archive that tries to write outside the model folder
+* A Whisper archive renamed by the browser, such as "base.en (1).tar.bz2", is recognised again when imported
+
 ## 1.53.17 (2026-11-15)
 
 ### Features

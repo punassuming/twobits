@@ -4,7 +4,6 @@ import com.twobits.core.localmodels.LocalLlmModel
 import dev.scrybe.core.model.LocalWhisperModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Ignore
 import org.junit.Test
 
 /** The single Import button picks its target from the file name alone, so a wrong match installs the wrong model. */
@@ -27,12 +26,6 @@ class ModelFileDetectorTest {
         )
     }
 
-    /**
-     * Known gap: the fallback strips only the last extension, so a Whisper archive's stem keeps
-     * ".tar" and a browser's "name (1).tar.bz2" copy never matches. The user then has to pick the
-     * model by hand. Remove @Ignore with the fix (strip ".tar.bz2" as one extension).
-     */
-    @Ignore("Known bug: renamed .tar.bz2 Whisper archives are not detected")
     @Test
     fun `a renamed Whisper archive such as a browser's (1) copy still matches`() {
         assertEquals(

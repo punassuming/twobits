@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
@@ -302,11 +303,12 @@ class LocalModelManager
             archive: File,
             destDir: File,
         ) {
+            val root = destDir.canonicalFile
             BZip2CompressorInputStream(archive.inputStream().buffered()).use { bz2 ->
                 TarArchiveInputStream(bz2).use { tar ->
                     var entry = tar.nextEntry
                     while (entry != null) {
-                        val outFile = File(destDir, entry.name)
+                        val outFile = safeEntryFile(root, entry)
                         if (entry.isDirectory) {
                             outFile.mkdirs()
                         } else {
@@ -317,5 +319,28 @@ class LocalModelManager
                     }
                 }
             }
+        }
+
+        /**
+         * Resolves where an archive entry may be written, refusing anything that would land outside
+         * [root] (a "../" or absolute name) and any entry that isn't a plain file or folder. The
+         * sherpa-onnx archives hold only files and folders, so a link or device entry means the
+         * archive isn't one of them. A user-imported file or a tampered download could otherwise
+         * write anywhere the app can.
+         */
+        private fun safeEntryFile(
+            root: File,
+            entry: TarArchiveEntry,
+        ): File {
+            val special =
+                entry.isSymbolicLink || entry.isLink || entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO
+            if (special) {
+                throw IOException("Archive entry ${entry.name} isn't a plain file or folder")
+            }
+            val outFile = File(root, entry.name).canonicalFile
+            if ((outFile == root && !entry.isDirectory) || !outFile.toPath().startsWith(root.toPath())) {
+                throw IOException("Archive entry ${entry.name} points outside the model folder")
+            }
+            return outFile
         }
     }

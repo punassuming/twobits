@@ -16,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -82,13 +81,6 @@ class WhisperArchiveImportTest {
             assertEquals(LocalWhisperModel.BASE_EN, manager.activeWhisperDir()?.second)
         }
 
-    /**
-     * Known gap, recorded for the fix rather than enforced: extraction joins each entry's name to
-     * the destination without checking it stays inside, so an archive the user imports (or a
-     * compromised mirror) can write outside the models folder. Remove @Ignore with the fix
-     * (reject any entry whose canonical path is not under the temp dir).
-     */
-    @Ignore("Known bug: Whisper archive extraction does not reject ../ entries")
     @Test
     fun `an archive entry cannot write outside the models folder`() =
         runTest {
@@ -99,6 +91,24 @@ class WhisperArchiveImportTest {
             manager.importWhisper(model, archiveOf(validEntries(model) + ("../../escaped.txt" to "x".toByteArray())))
 
             assertFalse("an entry escaped the models folder: $escaped", escaped.exists())
+            assertTrue(manager.whisperStates.value[model] is LocalModelState.Error)
+            assertEquals("a rejected archive installs nothing", null, manager.whisperModelDir(model))
+            assertFalse("no half-extracted temp dir is left", File(modelsDir(), ".tmp-${model.dirName}").exists())
+        }
+
+    @Test
+    fun `an archive with a link entry is refused`() =
+        runTest {
+            val model = LocalWhisperModel.TINY
+            val link =
+                TarArchiveEntry("${model.dirName}/escape", TarArchiveEntry.LF_SYMLINK).apply {
+                    linkName = "../../.."
+                }
+
+            manager.importWhisper(model, archiveOf(validEntries(model), extra = listOf(link)))
+
+            assertTrue(manager.whisperStates.value[model] is LocalModelState.Error)
+            assertEquals(null, manager.whisperModelDir(model))
         }
 
     private fun validEntries(model: LocalWhisperModel): List<Pair<String, ByteArray>> {
@@ -111,13 +121,20 @@ class WhisperArchiveImportTest {
         )
     }
 
-    private fun archiveOf(entries: List<Pair<String, ByteArray>>): ByteArrayInputStream {
+    private fun archiveOf(
+        entries: List<Pair<String, ByteArray>>,
+        extra: List<TarArchiveEntry> = emptyList(),
+    ): ByteArrayInputStream {
         val bytes = ByteArrayOutputStream()
         BZip2CompressorOutputStream(bytes).use { bz ->
             TarArchiveOutputStream(bz).use { tar ->
                 entries.forEach { (name, data) ->
                     tar.putArchiveEntry(TarArchiveEntry(name).apply { size = data.size.toLong() })
                     tar.write(data)
+                    tar.closeArchiveEntry()
+                }
+                extra.forEach {
+                    tar.putArchiveEntry(it)
                     tar.closeArchiveEntry()
                 }
             }
