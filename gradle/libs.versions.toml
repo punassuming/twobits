@@ -95,6 +95,9 @@ playServicesLocation = "21.3.0"   # Scrybe only
 junit = "4.13.2"
 junitExt = "1.2.1"
 espressoCore = "3.6.1"
+robolectric = "4.18.1"           # JVM screen and end-to-end tests (no emulator)
+androidxTestCore = "1.7.0"
+mockk = "1.14.13"
 
 [libraries]
 # ── AndroidX core ─────────────────────────────────────────────────────────────
@@ -193,6 +196,10 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit-ext = { group = "androidx.test.ext", name = "junit", version.ref = "junitExt" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitExt" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+androidx-test-core-ktx = { group = "androidx.test", name = "core-ktx", version.ref = "androidxTestCore" }
+hilt-android-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "hilt" }
+mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

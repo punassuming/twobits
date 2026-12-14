@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it
+
 ### Fixes
 
 ## 1.53.17 (2026-11-15)

@@ -89,6 +89,27 @@ android {
         checkReleaseBuilds = false
         warningsAsErrors = false
     }
+
+    // JVM screen tests run the real app under Robolectric (no emulator needed).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty(
+                    "twobits.screenshotDir",
+                    layout.buildDirectory
+                        .dir("outputs/screenshots")
+                        .get()
+                        .asFile.path,
+                )
+                // Opt-in Pro end-to-end tests against a local fake-upstream Worker
+                // (twobits-worker: npm run dev:fake). Skipped when unset.
+                System.getenv("TWOBITS_WORKER_URL")?.let { url -> it.systemProperty("twobits.workerUrl", url) }
+            }
+        }
+    }
 }
 
 kotlin {
@@ -185,6 +206,14 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core.ktx)
+    testImplementation(libs.androidx.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    testImplementation(libs.hilt.android.testing)
+    testImplementation(libs.mockk)
+    kspTest(libs.hilt.compiler)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

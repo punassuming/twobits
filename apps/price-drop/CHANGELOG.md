@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it, plus Pro tests that run against a local test copy of the TwoBits server
+
 ### Fixes
 
 ## 0.23.14 (2026-11-15)
