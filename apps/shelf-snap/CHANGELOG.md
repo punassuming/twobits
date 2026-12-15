@@ -14,8 +14,10 @@
 
 ### Fixes
 
+* A build where a shared module's generated setup code comes out empty now stops with a clear error instead of producing an app that crashes on some screens
 * Shared: Gemma 4 E2B and E4B download again after Hugging Face replaced both files on 14 Dec
 * Shared: Qwen 3 1.7B answers the prompt again, and Qwen 3 0.6B moves to a newer file that works on the new runtime
+* Shared: importing a model file by hand now checks it against that model's known checksum for every on-device model, not only Gemma
 
 ## 1.32.17 (2026-12-14)
 
