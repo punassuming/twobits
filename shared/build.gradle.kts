@@ -14,6 +14,10 @@
  * the root classpath without AGP, and detekt's Android source-set integration cannot resolve it.
  * So each module applies and configures detekt itself, next to the AGP declaration it needs.
  */
+
+// Guards against KSP finishing with no output; see the file for why.
+apply(from = "../gradle/ksp-guard.gradle.kts")
+
 tasks.register("detekt") {
     description = "Runs detekt across all shared modules."
     group = "verification"
