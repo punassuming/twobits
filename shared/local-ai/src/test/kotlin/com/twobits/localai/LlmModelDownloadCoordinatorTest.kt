@@ -46,17 +46,19 @@ class LlmModelDownloadCoordinatorTest {
         assertNull(coordinator().file(LocalLlmModel.QWEN_3_0_6B))
     }
 
+    /** Every catalog entry now carries a checksum, so no model takes an unchecked import. */
     @Test
-    fun `importing a model with no published checksum installs it`() =
+    fun `importing the wrong file is refused for every model`() =
         runTest {
             val recorded = mutableListOf<String>()
             val c = coordinator(recorded)
 
-            val result = c.importFrom(LocalLlmModel.SMOLLM2_360M, "weights".byteInputStream())
-
-            assertTrue(result.isSuccess)
-            assertTrue(c.states.value[LocalLlmModel.SMOLLM2_360M] is LocalModelState.Ready)
-            assertEquals(listOf("SMOLLM2_360M:model-import:true"), recorded)
+            LocalLlmModel.entries.forEach { model ->
+                val result = c.importFrom(model, "weights".byteInputStream())
+                assertTrue("${model.name} accepted a wrong file", result.isFailure)
+                assertNull(c.file(model))
+            }
+            assertEquals(LocalLlmModel.entries.map { "${it.name}:model-import:false" }, recorded)
         }
 
     @Test

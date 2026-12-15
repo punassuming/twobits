@@ -12,7 +12,7 @@ Prints one JSON line with load time, per-prompt time, whether the listing came b
 the reply text and the process's peak memory. Keep the pip version equal to the litertlm-android
 version in gradle/libs.versions.toml.
 
-    python3 -m venv .venv && .venv/bin/pip install "litert-lm-api==0.16.1"
+    python3 -m venv .venv && .venv/bin/pip install "litert-lm-api==0.20.1"
     .venv/bin/python -I scripts/local-models/run_litertlm.py MODEL.litertlm 4096 [photo.jpg ...]
 """
 import importlib.metadata
@@ -91,7 +91,12 @@ def main() -> None:
     result["load_s"] = round(time.time() - started, 1)
 
     def run(name, system, message):
-        conversation = engine.create_conversation(system_message=system, sampler_config=sampler)
+        conversation = engine.create_conversation(
+            system_message=system,
+            sampler_config=sampler,
+            # Matches LiteRtLmEngine: the apps turn thinking off.
+            thinking_config=lm.ThinkingConfig(enable_thinking=False),
+        )
         began = time.time()
         try:
             text = reply_text(conversation.send_message(message))

@@ -20,7 +20,7 @@ prompt and Shelf Snap's listing prompt, which it reads from `VisionAnalysisServi
 photos to try a vision model. It prints one JSON line per model.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install "litert-lm-api==0.16.1"
+python3 -m venv .venv && .venv/bin/pip install "litert-lm-api==0.20.1"
 curl -LO https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
 .venv/bin/python -I scripts/local-models/run_litertlm.py gemma-4-E2B-it.litertlm 4096 photo.jpg
 ```

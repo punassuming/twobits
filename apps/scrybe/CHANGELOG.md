@@ -4,17 +4,23 @@
 
 ### Features
 
+* New on-device models: Qwen 3.5 0.8B, and Qwen 3.5 2B Vision
+
 ### Improvements
 
 * Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it
 * Failing unit tests now print their full error in the build log
 * Tests for on-device model downloads, Whisper archive install and model file detection
 * An opt-in check that the on-device model checksums still match what Hugging Face publishes
+* On-device AI now runs on LiteRT-LM 0.20.1 with thinking turned off, so Qwen 3 replies come about 2.5x faster
 
 ### Fixes
 
 * Importing or downloading a Whisper model now refuses an archive that tries to write outside the model folder
 * A Whisper archive renamed by the browser, such as "base.en (1).tar.bz2", is recognised again when imported
+* Gemma 4 E2B and E4B download again: Hugging Face replaced both files on 14 Dec, and the new ones failed the checksum and would not load
+* Qwen 3 1.7B answers the prompt again instead of ignoring it
+* Qwen 3 0.6B moves to a newer file that works on the new runtime and no longer shows its thinking in the reply
 
 ## 1.53.17 (2026-11-15)
 

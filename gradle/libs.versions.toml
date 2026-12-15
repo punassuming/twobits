@@ -54,7 +54,8 @@ gson = "2.11.0"                   # Shelf Snap, PriceDrop
 retrofit = "2.11.0"               # Scrybe only
 
 # ── Kotlin extras ─────────────────────────────────────────────────────────────
-# 1.11.0 is a hard floor, not a routine upgrade — do not lower it while litertLm is 0.16.1.
+# 1.11.0 is a hard floor, not a routine upgrade — do not lower it while on litertLm 0.16.1 or
+# newer (0.20.1's own POM now declares 1.11.0 too).
 # litertlm-android's AAR was compiled against 1.11.0 and calls `SendChannel.close$default(...)`
 # as a *static on the SendChannel interface*. Before 1.11.0 that method exists only on
 # `SendChannel$DefaultImpls`, so on 1.9.0 (which litertlm's own POM declares) the call resolves
@@ -86,7 +87,11 @@ vico = "2.1.2"                    # PriceDrop only
 # ── ML / device ───────────────────────────────────────────────────────────────
 # Coupled to kotlinxCoroutines above: this version's AAR needs 1.11.0's `SendChannel` shape.
 # Changing either one means re-checking the other.
-litertLm = "0.16.1"
+# 0.20.1 (from 0.16.1): the Gemma 4 bundles Hugging Face published on 14 Dec 2026 load only on
+# 0.20.x, and Qwen3 1.7B's chat template works here (on 0.16.1 it dropped the user's message).
+# It also pulls in com.google.ai.edge.litert:litert and litert-gpu 2.4.1, where the native
+# runtime now lives. Keep scripts/local-models' pip litert-lm-api pin on the same version.
+litertLm = "0.20.1"
 mlkitBarcode = "17.3.0"           # PriceDrop only
 commonsCompress = "1.27.1"        # Scrybe only
 playServicesLocation = "21.3.0"   # Scrybe only
