@@ -14,5 +14,21 @@ tar xjf sherpa-onnx-whisper-tiny.tar.bz2
 Keep the pip version equal to the `sherpa-onnx-android` version in
 `apps/scrybe/core/local-ai/build.gradle.kts`.
 
-The LiteRT-LM catalog has an opt-in reachability test:
+`run_litertlm.py` runs a catalog `.litertlm` model the way the apps' `LiteRtLmEngine` does
+(CPU backend, the apps' sampler, a fresh conversation per prompt) on Scrybe's default summary
+prompt and Shelf Snap's listing prompt, which it reads from `VisionAnalysisService.kt`. Pass
+photos to try a vision model. It prints one JSON line per model.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install "litert-lm-api==0.16.1"
+curl -LO https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
+.venv/bin/python -I scripts/local-models/run_litertlm.py gemma-4-E2B-it.litertlm 4096 photo.jpg
+```
+
+Keep the pip version equal to `litertLm` in `gradle/libs.versions.toml`, and download the
+same file revision the catalog's checksum names: Hugging Face can replace a file under `main`.
+
+The LiteRT-LM catalog has two opt-in live tests, one that every download URL answers and one
+that every catalog checksum matches the sha256 Hugging Face publishes for the file:
 `TWOBITS_LIVE_CATALOG=1 ./gradlew :shared:local-models:test` (from an app directory).
+Run them before a release; a checksum failure means the file under that URL has changed.
