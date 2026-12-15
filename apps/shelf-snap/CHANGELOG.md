@@ -4,11 +4,20 @@
 
 ### Features
 
+* Shared: new on-device models: Qwen 3.5 0.8B, and Qwen 3.5 2B Vision (it can also read item photos)
+
 ### Improvements
+
+* Shared: tests for on-device model downloads and the one-model memory guard
+* Shared: an opt-in check that the on-device model checksums still match Hugging Face
+* Shared: on-device AI now runs on LiteRT-LM 0.20.1 with thinking turned off, so Qwen 3 replies come about 2.5x faster
 
 ### Fixes
 
 * A build where a shared module's generated setup code comes out empty now stops with a clear error instead of producing an app that crashes on some screens
+* Shared: Gemma 4 E2B and E4B download again after Hugging Face replaced both files on 14 Dec
+* Shared: Qwen 3 1.7B answers the prompt again, and Qwen 3 0.6B moves to a newer file that works on the new runtime
+* Shared: importing a model file by hand now checks it against that model's known checksum for every on-device model, not only Gemma
 
 ## 1.32.17 (2026-12-14)
 

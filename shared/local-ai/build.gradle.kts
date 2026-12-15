@@ -32,12 +32,23 @@ kotlin {
 
 dependencies {
     implementation("com.twobits.core:local-models")
-    implementation(libs.litertlm.android)
+    implementation(libs.litertlm.android) {
+        // 0.20.1 brings litert-api 2.4.1, which asks for androidx.lifecycle 2.10.0. Lifecycle 2.10
+        // lifts every app's Compose to 1.9 at run time only, while the apps still compile against
+        // the BOM's 1.7.6, and FlowRow calls then fail with NoSuchMethodError (seen in the Scrybe
+        // and Shelf Snap screen tests). litert-api's own classes never touch androidx.lifecycle,
+        // so the apps' lifecycle version is kept instead.
+        exclude(group = "androidx.lifecycle")
+    }
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
 }
 
 // Applied per module, not from the root build file: see the comment there on why

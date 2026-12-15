@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.twobits.core.localmodels.LocalLlmModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
@@ -96,12 +97,7 @@ class LiteRtLmEngine internal constructor(
         engine.initialize()
         conversation =
             runCatching {
-                engine.createConversation(
-                    ConversationConfig(
-                        systemInstruction = systemInstruction?.let { Contents.of(it) },
-                        samplerConfig = SamplerConfig(topK = 10, topP = 0.95, temperature = 0.8),
-                    ),
-                )
+                engine.createConversation(conversationConfig(systemInstruction))
             }.onFailure {
                 // The engine's native memory would otherwise stay allocated with no owner to
                 // ever release it — a construction failure must not leak a loaded model.
@@ -228,9 +224,22 @@ class LiteRtLmEngine internal constructor(
         private const val CACHE_SUBDIR = "litertlm"
 
         /**
+         * Every conversation's settings. Thinking is off: every caller wants the answer alone. On
+         * Qwen3 it makes replies about 2.5x faster, and since a reply's text leaves out the
+         * thinking channel, a reply that spent its budget thinking would otherwise come back
+         * empty. Models without a thinking mode ignore it.
+         */
+        internal fun conversationConfig(systemInstruction: String?): ConversationConfig =
+            ConversationConfig(
+                systemInstruction = systemInstruction?.let { Contents.of(it) },
+                samplerConfig = SamplerConfig(topK = 10, topP = 0.95, temperature = 0.8),
+                thinkingConfig = ThinkingConfig(enableThinking = false),
+            )
+
+        /**
          * The context window to actually ask for, never larger than the bundle can serve. A
-         * `.litertlm` file bakes its KV cache size in at conversion time (Qwen 3 0.6B's file name
-         * says `ekv1280` outright), and requesting more is answered with a process abort rather
+         * `.litertlm` file bakes its KV cache size in at conversion time (the older Qwen 3 0.6B file's
+         * name said `ekv1280` outright), and requesting more is answered with a process abort rather
          * than an exception — so a caller's request is a ceiling, not a promise.
          *
          * Resolved from the file name here rather than threaded through every call site: the six

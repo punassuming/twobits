@@ -36,12 +36,17 @@ object ModelFileDetector {
 
         val normalized = displayName.lowercase()
         LocalWhisperModel.entries
-            .firstOrNull { normalized.contains(it.archiveName.lowercase().substringBeforeLast('.')) }
+            .firstOrNull { normalized.contains(stem(it.archiveName.lowercase())) }
             ?.let { return DetectedImportTarget.Whisper(it) }
         LocalLlmModel.entries
-            .firstOrNull { normalized.contains(it.fileName.lowercase().substringBeforeLast('.')) }
+            .firstOrNull { normalized.contains(stem(it.fileName.lowercase())) }
             ?.let { return DetectedImportTarget.Llm(it) }
 
         return null
     }
+
+    /** The name without its extension, treating ".tar.bz2" as one extension. */
+    private fun stem(name: String): String = if (name.endsWith(TAR_BZ2)) name.removeSuffix(TAR_BZ2) else name.substringBeforeLast('.')
+
+    private const val TAR_BZ2 = ".tar.bz2"
 }

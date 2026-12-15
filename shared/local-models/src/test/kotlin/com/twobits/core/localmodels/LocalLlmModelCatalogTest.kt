@@ -38,6 +38,17 @@ class LocalLlmModelCatalogTest {
         }
     }
 
+    /**
+     * Hugging Face can replace a file under the same URL (it did for both Gemma 4 bundles on
+     * 14 Dec 2026). Without a checksum the new bytes would go straight to the native runtime; with
+     * one the download fails its check instead.
+     */
+    @Test
+    fun `every model declares a sha256`() {
+        val missing = LocalLlmModel.entries.filter { it.sha256 == null }.map { it.name }
+        assertEquals("models without a sha256", emptyList<String>(), missing)
+    }
+
     @Test
     fun `a declared sha256 is a full lowercase hex digest`() {
         LocalLlmModel.entries
@@ -100,7 +111,7 @@ class LocalLlmModelCatalogTest {
     private companion object {
         const val HEX_DIGEST_LENGTH = 64
 
-        /** Gemma 4 E2B/E4B, SmolLM2 360M, Qwen 3 1.7B. Only Qwen 3 0.6B states its own limit. */
-        const val EXPECTED_UNMEASURED = 4
+        /** Every entry: none states its own limit since Qwen 3 0.6B left the `ekv1280` bundle. */
+        const val EXPECTED_UNMEASURED = 7
     }
 }
