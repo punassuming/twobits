@@ -15,6 +15,7 @@
 
 ### Fixes
 
+* On-device transcription no longer assumes English: multilingual Whisper models (Tiny, Medium) follow the Spoken languages setting, and detect the language when it names more than one
 * AI titles, tags, search, tasks, clustering and speaker labels work again: OpenAI shut down gpt-5-mini on 11 Dec, so they now use GPT-6 Luna
 
 ## 1.54.0 (2026-12-15)

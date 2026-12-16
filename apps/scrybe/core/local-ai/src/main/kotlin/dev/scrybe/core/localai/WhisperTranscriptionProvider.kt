@@ -127,8 +127,10 @@ class WhisperTranscriptionProvider
                     // footprint the gate exists to prevent. Safe to wait here: the LiteRT follow-up
                     // work takes the finished transcript as input, so it never runs inside this
                     // block and the two can only ever queue, never deadlock.
+                    val language =
+                        WhisperLanguage.forModel(model.filePrefix, preferencesDataStore.spokenLanguages.first())
                     LocalInferenceGate.withGate {
-                        WhisperEngine(modelDir, model.filePrefix).use { engine ->
+                        WhisperEngine(modelDir, model.filePrefix, language).use { engine ->
                             // Per-window timings are the one measurement that separates "the
                             // model is slow on this device" from "a window is stuck" — a run that
                             // hangs leaves no trace otherwise, and a run that finishes says
@@ -150,7 +152,7 @@ class WhisperTranscriptionProvider
                             )
                             TranscriptResult(
                                 text = text,
-                                language = "en",
+                                language = language.ifEmpty { null },
                                 durationSeconds = null,
                             )
                         }

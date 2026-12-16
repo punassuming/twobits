@@ -25,6 +25,8 @@ internal class LocalTranscriptionTimeoutException(
 internal class WhisperEngine(
     modelDir: File,
     filePrefix: String = "tiny",
+    /** A Whisper language code, or "" to let a multilingual model detect it. See [WhisperLanguage]. */
+    language: String = "en",
 ) : Closeable {
     private val recognizer: OfflineRecognizer
 
@@ -56,7 +58,7 @@ internal class WhisperEngine(
             OfflineWhisperModelConfig(
                 encoder = encoderPath,
                 decoder = decoderPath,
-                language = "en",
+                language = language,
                 task = "transcribe",
             )
         val modelConfig = OfflineModelConfig(whisper = whisperConfig, tokens = tokensPath)

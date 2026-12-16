@@ -347,21 +347,21 @@ fun AIConfigScreen(
                                 )
                             }
                         }
-                        if (transcriptionMode != ExecutionMode.LOCAL) {
-                            OutlinedTextField(
-                                value = spokenLanguagesText ?: storedSpokenLanguages,
-                                onValueChange = {
-                                    spokenLanguagesText = it
-                                    viewModel.setSpokenLanguages(it)
-                                },
-                                singleLine = true,
-                                label = { Text("Spoken languages") },
-                                supportingText = {
-                                    Text("Comma-separated, e.g. English, Korean — keeps multilingual recordings in their original languages")
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        // On-device Whisper reads this too: one language is passed to the model, and
+                        // several let a multilingual model detect the language itself.
+                        OutlinedTextField(
+                            value = spokenLanguagesText ?: storedSpokenLanguages,
+                            onValueChange = {
+                                spokenLanguagesText = it
+                                viewModel.setSpokenLanguages(it)
+                            },
+                            singleLine = true,
+                            label = { Text("Spoken languages") },
+                            supportingText = {
+                                Text("Comma-separated, e.g. English, Korean — keeps multilingual recordings in their original languages")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
                     AiSectionCard(
