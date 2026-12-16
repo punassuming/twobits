@@ -33,13 +33,13 @@ object PriceDropPlan {
                         opKey = "pricedrop.chat",
                         label = "AI Ask",
                         usageCounter = UsageCounterPolicy(AI_ASK_MONTHLY_LIMIT, "questions"),
-                        defaultManagedModel = "gpt-5-mini",
+                        defaultManagedModel = "gpt-6-luna",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "pricedrop.extract-product",
                         label = "Barcode & product lookups",
                         usageCounter = UsageCounterPolicy(PRODUCT_LOOKUP_MONTHLY_LIMIT, "lookups"),
-                        defaultManagedModel = "gpt-5-mini",
+                        defaultManagedModel = "gpt-6-luna",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "pricedrop.tracking",

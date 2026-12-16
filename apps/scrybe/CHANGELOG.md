@@ -6,7 +6,12 @@
 
 ### Improvements
 
+* Transform and profile model lists drop the retired GPT-5, GPT-5 mini, GPT-5 nano, GPT-5.1 and GPT-4.1 models and add GPT-6 Luna, GPT-6.1 Terra and GPT-6.2 Sol; a saved choice of a removed model moves to GPT-6 Luna
+* Transcription defaults to OpenAI's GPT Transcribe; Whisper 1 and the GPT-4o transcribe models are marked as retiring on 26 Feb 2027, and the Whisper Large option (which OpenAI never offered) is gone
+
 ### Fixes
+
+* AI titles, tags, search, tasks, clustering and speaker labels work again: OpenAI shut down gpt-5-mini on 11 Dec, so they now use GPT-6 Luna
 
 ## 1.54.0 (2026-12-15)
 

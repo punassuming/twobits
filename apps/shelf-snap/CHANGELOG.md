@@ -6,7 +6,11 @@
 
 ### Improvements
 
+* Vision and reasoning model lists drop the retired GPT-5 models and add GPT-6.1 Terra and GPT-6 Luna; a saved choice of a removed model moves to the new default
+
 ### Fixes
+
+* Photo analysis and price research work again: OpenAI shut down gpt-5-mini on 11 Dec, so they now use GPT-6.1 Terra and GPT-6 Luna
 
 ## 1.33.0 (2026-12-15)
 

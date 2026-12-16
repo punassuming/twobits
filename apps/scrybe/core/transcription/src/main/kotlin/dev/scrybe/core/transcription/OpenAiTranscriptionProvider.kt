@@ -42,12 +42,12 @@ class OpenAiTranscriptionProvider
                 withContext(Dispatchers.IO) {
                     val debugEnabled = preferencesDataStore.debugDiarization.first()
                     val endpoint = endpointResolver.resolve()
-                    // gpt-4o transcription models accept instructions via `prompt`; use it to stop
-                    // mixed-language audio being normalized into one language, naming the user's
-                    // spoken languages when configured. whisper-1 is excluded — see
-                    // PRESERVE_LANGUAGES_PROMPT's doc.
+                    // gpt-transcribe and the gpt-4o transcription models accept instructions via
+                    // `prompt`; use it to stop mixed-language audio being normalized into one
+                    // language, naming the user's spoken languages when configured. whisper-1 is
+                    // excluded — see PRESERVE_LANGUAGES_PROMPT's doc.
                     val effectiveOptions =
-                        if (options.prompt == null && options.model.startsWith("gpt-4o")) {
+                        if (options.prompt == null && acceptsInstructionPrompt(options.model)) {
                             options.copy(prompt = preserveLanguagesPrompt(preferencesDataStore.spokenLanguages.first()))
                         } else {
                             options
@@ -120,7 +120,11 @@ class OpenAiTranscriptionProvider
                         audioFile.name,
                         audioFile.asRequestBody(mediaType.toMediaType()),
                     ).apply {
-                        options.language?.let { addFormDataPart("language", it) }
+                        // gpt-transcribe takes a `languages` list in place of `language`, and
+                        // rejects a request that sends both.
+                        options.language?.let {
+                            addFormDataPart(if (options.model == GPT_TRANSCRIBE) "languages[]" else "language", it)
+                        }
                         options.prompt?.let { addFormDataPart("prompt", it) }
                         addFormDataPart("response_format", options.responseFormat)
                     }.build()

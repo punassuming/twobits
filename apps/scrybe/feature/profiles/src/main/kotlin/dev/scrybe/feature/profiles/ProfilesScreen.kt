@@ -1399,10 +1399,10 @@ private fun AiProfileDraftDialog(
 
 private val DRAFT_MODEL_PICKER_OPTIONS =
     listOf(
-        OpenAiProfileSuggestionModel.GPT_5_MINI,
-        OpenAiProfileSuggestionModel.GPT_5_NANO,
-        OpenAiProfileSuggestionModel.GPT_5,
-        OpenAiProfileSuggestionModel.GPT_5_4,
+        OpenAiProfileSuggestionModel.GPT_6_LUNA,
+        OpenAiProfileSuggestionModel.GPT_6_1_TERRA,
+        OpenAiProfileSuggestionModel.GPT_6_2_SOL,
+        OpenAiProfileSuggestionModel.GPT_5_4_MINI,
     )
 
 @Composable

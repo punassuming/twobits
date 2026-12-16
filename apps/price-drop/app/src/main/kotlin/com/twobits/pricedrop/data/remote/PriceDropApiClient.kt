@@ -897,7 +897,7 @@ class PriceDropApiClient
 
             /** Title returned by [extractProductFromPage] when the page couldn't be read. */
             const val URL_FALLBACK_TITLE = "Product from URL"
-            private const val PRO_CHAT_MODEL = "gpt-5-mini"
-            private const val BYOK_CHAT_MODEL = "gpt-4o-mini"
+            private const val PRO_CHAT_MODEL = "gpt-6-luna"
+            private const val BYOK_CHAT_MODEL = "gpt-6-luna"
         }
     }

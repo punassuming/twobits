@@ -33,13 +33,13 @@ object ScrybePlan {
                         opKey = "scrybe.transcribe",
                         label = "Cloud transcriptions",
                         usageCounter = UsageCounterPolicy(TRANSCRIBE_MONTHLY_LIMIT, "transcriptions"),
-                        defaultManagedModel = "gpt-4o-mini-transcribe",
+                        defaultManagedModel = "gpt-transcribe",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "scrybe.transform",
                         label = "AI transforms",
                         usageCounter = UsageCounterPolicy(TRANSFORM_MONTHLY_LIMIT, "runs"),
-                        defaultManagedModel = "gpt-5-mini",
+                        defaultManagedModel = "gpt-6-luna",
                     ),
                 ),
         )

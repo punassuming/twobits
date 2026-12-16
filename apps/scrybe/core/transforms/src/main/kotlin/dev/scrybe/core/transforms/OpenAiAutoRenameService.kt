@@ -194,7 +194,7 @@ class OpenAiAutoRenameService
         )
 
         private companion object {
-            const val MODEL_NAME = "gpt-5-mini"
+            const val MODEL_NAME = "gpt-6-luna"
             const val MAX_TRANSCRIPT_LENGTH = 800
             val JSON_MEDIA_TYPE = "application/json".toMediaType()
         }

@@ -34,13 +34,13 @@ object ShelfSnapPlan {
                         opKey = "shelfsnap.vision",
                         label = "Photo analyses",
                         usageCounter = UsageCounterPolicy(VISION_MONTHLY_LIMIT, "scans"),
-                        defaultManagedModel = "gpt-5-mini",
+                        defaultManagedModel = "gpt-6.1-terra",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "shelfsnap.price-research",
                         label = "Market lookups",
                         usageCounter = UsageCounterPolicy(RESEARCH_MONTHLY_LIMIT, "lookups"),
-                        defaultManagedModel = "gpt-5-mini",
+                        defaultManagedModel = "gpt-6-luna",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "shelfsnap.listing",

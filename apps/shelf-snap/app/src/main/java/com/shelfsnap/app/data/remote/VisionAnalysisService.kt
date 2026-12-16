@@ -126,7 +126,7 @@ class VisionAnalysisService
                 }
             }
 
-        private fun isResponsesModel(model: String): Boolean = model.startsWith("gpt-5")
+        private fun isResponsesModel(model: String): Boolean = model.startsWith("gpt-5") || model.startsWith("gpt-6")
 
         private fun buildChatBody(
             photoPaths: List<String>,

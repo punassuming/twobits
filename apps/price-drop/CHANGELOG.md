@@ -6,7 +6,11 @@
 
 ### Improvements
 
+* Model lists offer GPT-6 Luna, GPT-6.1 Terra and GPT-5.4 mini in place of the retired GPT-5 mini
+
 ### Fixes
+
+* Ask and search work again: OpenAI shut down gpt-5-mini on 11 Dec, so Pro and your own key now use GPT-6 Luna
 
 ## 0.24.0 (2026-12-15)
 

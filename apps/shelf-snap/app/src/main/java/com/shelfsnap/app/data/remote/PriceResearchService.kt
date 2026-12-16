@@ -1245,7 +1245,7 @@ class PriceResearchService
             }
         }
 
-        private fun isResponsesModel(model: String): Boolean = model.startsWith("gpt-5")
+        private fun isResponsesModel(model: String): Boolean = model.startsWith("gpt-5") || model.startsWith("gpt-6")
 
         private fun parseResponse(
             responseJson: String,
@@ -1421,7 +1421,7 @@ class PriceResearchService
              * sufficient since the heavy lifting is the supplied search evidence. Kept
              * here so it can be swapped in one place as newer mini models ship.
              */
-            private const val MODEL = "gpt-5-mini"
+            private const val MODEL = "gpt-6-luna"
 
             private const val MAX_CITATIONS = 8
             private const val MAX_SEARCH_RESULTS = 12
