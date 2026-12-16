@@ -4,6 +4,7 @@
 
 ### Features
 
+* New on-device models from Liquid AI: LFM 2.5 1.2B, and LFM 2.5 1.6B Vision, under the LFM Open License
 * Bring your own Anthropic or Google Gemini key for text AI (titles, tags, transforms, insights, search), with a model picker per vendor in AI settings; transcription and speaker labels stay on OpenAI or on-device
 
 ### Improvements
