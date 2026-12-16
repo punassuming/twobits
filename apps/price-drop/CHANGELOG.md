@@ -6,6 +6,7 @@
 
 ### Improvements
 
+* Shared: on-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on
 * Model lists offer GPT-6 Luna, GPT-6.1 Terra and GPT-5.4 mini in place of the retired GPT-5 mini
 
 ### Fixes

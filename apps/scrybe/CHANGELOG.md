@@ -6,6 +6,7 @@
 
 ### Improvements
 
+* On-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on
 * Transform and profile model lists drop the retired GPT-5, GPT-5 mini, GPT-5 nano, GPT-5.1 and GPT-4.1 models and add GPT-6 Luna, GPT-6.1 Terra and GPT-6.2 Sol; a saved choice of a removed model moves to GPT-6 Luna
 * Transcription defaults to OpenAI's GPT Transcribe; Whisper 1 and the GPT-4o transcribe models are marked as retiring on 26 Feb 2027, and the Whisper Large option (which OpenAI never offered) is gone
 
