@@ -6,6 +6,7 @@
 
 * New on-device models from Liquid AI: LFM 2.5 1.2B, and LFM 2.5 1.6B Vision, under the LFM Open License
 * New on-device speech model: Parakeet v3 by NVIDIA (CC-BY-4.0), fast and accurate in 25 European languages, picking the language by itself
+* Search by meaning, on the phone: after downloading EmbeddingGemma 2 Text (~165 MB, Apache 2.0) under AI settings > Models, searching also shows recordings that are about what you typed under "Related by meaning", even when the words differ or the recording is in another language; nothing leaves the phone, and deleting the model deletes everything it stored
 * Bring your own Anthropic or Google Gemini key for text AI (titles, tags, transforms, insights, search), with a model picker per vendor in AI settings; transcription and speaker labels stay on OpenAI or on-device
 
 ### Improvements

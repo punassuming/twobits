@@ -75,6 +75,7 @@ import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
 import dev.scrybe.core.localai.ModelFileDetector
+import dev.scrybe.core.model.LocalEmbeddingModel
 import dev.scrybe.core.model.LocalWhisperModel
 import dev.scrybe.core.model.OpenAiTranscriptionModel
 import dev.scrybe.core.model.OpenAiTransformModel
@@ -104,6 +105,7 @@ fun AIConfigScreen(
     var spokenLanguagesText by remember { mutableStateOf<String?>(null) }
     val selectedWhisperModel by viewModel.selectedWhisperModel.collectAsState()
     val llmStates by viewModel.llmStates.collectAsState()
+    val embeddingStates by viewModel.embeddingStates.collectAsState()
     val selectedLlmModel by viewModel.selectedLlmModel.collectAsState()
     val orphanedFileDetails by viewModel.orphanedFileDetails.collectAsState()
     val installedFileDetails by viewModel.installedFileDetails.collectAsState()
@@ -228,6 +230,23 @@ fun AIConfigScreen(
                             progressLabel = "Downloading",
                             huggingFaceUrl = { it.huggingFacePageUrl },
                             isImportOnly = { it.acquisition is LocalModelAcquisition.ImportFile },
+                        )
+                        LocalModelPanel(
+                            sectionLabel = "Search by meaning",
+                            sectionSubtitle = "Find recordings by what they're about, not only the words you type. Runs on this phone.",
+                            models = LocalEmbeddingModel.entries.toList(),
+                            status = { (embeddingStates[it] ?: LocalModelState.Absent).toStatus() },
+                            selected = LocalEmbeddingModel.default,
+                            onSelect = {},
+                            onPrimaryAction = { viewModel.downloadEmbeddingModel(it) },
+                            primaryActionLabel = "Download",
+                            primaryActionIcon = Icons.Default.CloudDownload,
+                            onDelete = { viewModel.deleteEmbeddingModel(it) },
+                            name = { it.displayName },
+                            sizeLabel = { it.sizeLabel },
+                            description = { it.description },
+                            progressLabel = "Downloading",
+                            huggingFaceUrl = { it.huggingFacePageUrl },
                         )
                     }
                     return@Box

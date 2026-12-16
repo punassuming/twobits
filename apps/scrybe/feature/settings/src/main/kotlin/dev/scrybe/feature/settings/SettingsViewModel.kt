@@ -32,6 +32,7 @@ import dev.scrybe.core.localai.DetectedImportTarget
 import dev.scrybe.core.localai.LocalModelManager
 import dev.scrybe.core.localai.ModelFileDetector
 import dev.scrybe.core.model.AudioFormat
+import dev.scrybe.core.model.LocalEmbeddingModel
 import dev.scrybe.core.model.LocalWhisperModel
 import dev.scrybe.core.model.OpenAiProfileSuggestionModel
 import dev.scrybe.core.model.OpenAiTranscriptionModel
@@ -181,6 +182,7 @@ class SettingsViewModel
         val whisperStates: StateFlow<Map<LocalWhisperModel, LocalModelState>> = localModelManager.whisperStates
         val selectedWhisperModel: StateFlow<LocalWhisperModel> = localModelManager.selectedWhisperModel
         val llmStates: StateFlow<Map<LocalLlmModel, LocalModelState>> = localModelManager.llmStates
+        val embeddingStates: StateFlow<Map<LocalEmbeddingModel, LocalModelState>> = localModelManager.embeddingStates
 
         private val _orphanedFileDetails = MutableStateFlow<List<Pair<String, Long>>>(emptyList())
         val orphanedFileDetails: StateFlow<List<Pair<String, Long>>> = _orphanedFileDetails.asStateFlow()
@@ -622,6 +624,20 @@ class SettingsViewModel
 
         fun downloadLlmModel(model: LocalLlmModel) {
             SharedModelDownloadWorker.enqueue(context, model, notificationIcon = context.applicationInfo.icon)
+        }
+
+        fun downloadEmbeddingModel(model: LocalEmbeddingModel) {
+            viewModelScope.launch {
+                localModelManager.downloadEmbedding(model)
+                refreshModelStorage()
+            }
+        }
+
+        fun deleteEmbeddingModel(model: LocalEmbeddingModel) {
+            viewModelScope.launch(Dispatchers.IO) {
+                localModelManager.deleteEmbedding(model)
+                refreshModelStorage()
+            }
         }
 
         fun deleteWhisperModel(model: LocalWhisperModel) {

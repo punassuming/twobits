@@ -4,7 +4,7 @@ package com.twobits.core.localmodels
 enum class LocalModelFamily { WHISPER, PARAKEET, GEMMA, QWEN, MOONDREAM, LFM }
 
 /** What the model is used for. Drives which AI-config section surfaces it. */
-enum class LocalModelTask { TRANSCRIBE, TEXT, VISION }
+enum class LocalModelTask { TRANSCRIBE, TEXT, VISION, EMBED }
 
 /**
  * How a model's weights are obtained on-device. Archive-download and single-file-import are
