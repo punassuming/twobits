@@ -72,6 +72,7 @@ import com.twobits.design.components.ModelStorageSection
 import com.twobits.design.components.SettingsRowDefaults
 import com.twobits.design.components.SettingsSwitchRow
 import com.twobits.design.components.TwoBitsTopAppBar
+import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
 import dev.scrybe.core.localai.ModelFileDetector
 import dev.scrybe.core.model.LocalWhisperModel
@@ -92,8 +93,12 @@ fun AIConfigScreen(
     onBack: () -> Unit,
     onNavigateToFileManager: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    byokViewModel: ByokVendorViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val byokState by byokViewModel.uiState.collectAsState()
+    val textKeyMissing =
+        if (byokState.vendor == CloudLlmVendor.OPENAI) uiState.apiKey.isBlank() else !byokState.hasSavedKey
     val whisperStates by viewModel.whisperStates.collectAsState()
     val storedSpokenLanguages by viewModel.spokenLanguages.collectAsState()
     var spokenLanguagesText by remember { mutableStateOf<String?>(null) }
@@ -257,6 +262,15 @@ fun AIConfigScreen(
                         onUpgrade = { activity?.let { viewModel.startProPurchase(it) } },
                     )
 
+                    ByokVendorCard(
+                        state = byokState,
+                        onSelectVendor = byokViewModel::selectVendor,
+                        onSelectModel = byokViewModel::selectModel,
+                        onDraftKeyChange = byokViewModel::updateDraftKey,
+                        onSaveKey = byokViewModel::saveKey,
+                        onClearKey = byokViewModel::clearKey,
+                    )
+
                     val scheme = MaterialTheme.colorScheme
                     val callBudgetEntries =
                         buildList {
@@ -353,7 +367,7 @@ fun AIConfigScreen(
                     AiSectionCard(
                         icon = Icons.Default.AutoAwesome,
                         title = "Transforms & Profiles",
-                        chip = { if (featuresMode == ExecutionMode.BYOK && uiState.apiKey.isBlank()) AiNoKeyChip() },
+                        chip = { if (featuresMode == ExecutionMode.BYOK && textKeyMissing) AiNoKeyChip() },
                     ) {
                         AiSourceSegment(
                             selected = featuresMode.toSegment(),
@@ -371,12 +385,25 @@ fun AIConfigScreen(
                             }
 
                             ExecutionMode.BYOK, ExecutionMode.OFF -> {
-                                if (uiState.apiKey.isBlank()) AiNoKeyWarning()
-                                SettingOptionRow(
-                                    title = "Transform model",
-                                    value = selectedTransformModel?.title ?: "Select",
-                                    onClick = { showTransformModelPicker = true },
-                                )
+                                if (textKeyMissing) {
+                                    AiNoKeyWarning(
+                                        text = "No ${byokState.vendor.displayName} key yet. Add it under \"Your own key: text AI\" above.",
+                                    )
+                                }
+                                if (byokState.vendor == CloudLlmVendor.OPENAI) {
+                                    SettingOptionRow(
+                                        title = "Transform model",
+                                        value = selectedTransformModel?.title ?: "Select",
+                                        onClick = { showTransformModelPicker = true },
+                                    )
+                                } else {
+                                    SettingOptionRow(
+                                        title = "Transform model",
+                                        value = byokState.vendor.modelOrDefault(byokState.modelApiName).title,
+                                        supportingText = "Change it under \"Your own key: text AI\"",
+                                        onClick = {},
+                                    )
+                                }
                             }
 
                             ExecutionMode.LOCAL -> {

@@ -28,6 +28,7 @@ class OpenAiInsightService
         private val endpointResolver: OpenAiEndpointResolver,
         private val debugLogStore: DebugLogStore,
         private val preferencesDataStore: AppPreferencesDataStore,
+        private val byokVendorText: ByokVendorText,
     ) : InsightService {
         override suspend fun analyzeSentiment(
             transcriptText: String,
@@ -36,7 +37,6 @@ class OpenAiInsightService
         ): Result<String> =
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val endpoint = endpointResolver.resolve()
                     val debugEnabled = preferencesDataStore.debugDiarization.first()
                     val prompt =
                         """
@@ -45,7 +45,10 @@ class OpenAiInsightService
                         Use POSITIVE, NEGATIVE, or NEUTRAL. Cover the entire duration without gaps.
                         Transcript: ${transcriptText.take(800)}
                         """.trimIndent()
-                    val raw = callOpenAi(endpoint, prompt, "insight-sentiment", debugEnabled)
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path.
+                    val raw =
+                        byokVendorText.generateOrNull(null, prompt, maxOutputTokens = MAX_VISIBLE_OUTPUT_TOKENS)
+                            ?: callOpenAi(endpointResolver.resolve(), prompt, "insight-sentiment", debugEnabled)
                     unwrapJson(raw)
                 }
             }
@@ -57,7 +60,6 @@ class OpenAiInsightService
         ): Result<String> =
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val endpoint = endpointResolver.resolve()
                     val debugEnabled = preferencesDataStore.debugDiarization.first()
                     val prompt =
                         """
@@ -66,7 +68,10 @@ class OpenAiInsightService
                         Keep labels short (2-4 words). Return 5-15 topics.
                         Transcript: ${transcriptText.take(1200)}
                         """.trimIndent()
-                    val raw = callOpenAi(endpoint, prompt, "insight-topics", debugEnabled)
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path.
+                    val raw =
+                        byokVendorText.generateOrNull(null, prompt, maxOutputTokens = MAX_VISIBLE_OUTPUT_TOKENS)
+                            ?: callOpenAi(endpointResolver.resolve(), prompt, "insight-topics", debugEnabled)
                     unwrapJson(raw)
                 }
             }
@@ -256,6 +261,9 @@ class OpenAiInsightService
 
         private companion object {
             const val MODEL_NAME = "gpt-5.4-mini"
+
+            /** The answer is a short JSON array; the vendor router adds its own reasoning room. */
+            const val MAX_VISIBLE_OUTPUT_TOKENS = 1500
             val JSON_MEDIA_TYPE = "application/json".toMediaType()
         }
     }

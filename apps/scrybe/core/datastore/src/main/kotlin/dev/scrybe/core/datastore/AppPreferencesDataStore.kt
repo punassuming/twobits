@@ -62,6 +62,10 @@ class AppPreferencesDataStore
             val TASKFORGE_PACKAGE_NAME = stringPreferencesKey("taskforge_package_name")
             val TASKFORGE_ACTION = stringPreferencesKey("taskforge_action")
             val CLOUD_TRANSCRIPTION_MODEL = stringPreferencesKey("cloud_transcription_model")
+            val BYOK_VENDOR = stringPreferencesKey("byok_vendor")
+
+            fun byokVendorModel(vendorWireId: String) = stringPreferencesKey("byok_model_$vendorWireId")
+
             val SPOKEN_LANGUAGES = stringPreferencesKey("spoken_languages")
             val LOCAL_LLM_MODEL = stringPreferencesKey("local_llm_model")
             val LOCAL_WHISPER_MODEL = stringPreferencesKey("local_whisper_model")
@@ -216,6 +220,28 @@ class AppPreferencesDataStore
             context.dataStore.data.map { prefs ->
                 prefs[Keys.SPOKEN_LANGUAGES] ?: ""
             }
+
+        /**
+         * Which vendor the user's own key is for when they aren't on Pro: a wire id from
+         * `com.twobits.network.llm.CloudLlmVendor` ("openai", "anthropic" or "gemini"). Blank
+         * means OpenAI, the only vendor before this setting existed.
+         */
+        val byokVendor: Flow<String> =
+            context.dataStore.data.map { prefs -> prefs[Keys.BYOK_VENDOR].orEmpty() }
+
+        suspend fun setByokVendor(vendorWireId: String) {
+            context.dataStore.edit { prefs -> prefs[Keys.BYOK_VENDOR] = vendorWireId }
+        }
+
+        /** The model picked for one vendor, or null for that vendor's default. */
+        fun byokVendorModel(vendorWireId: String): Flow<String?> = context.dataStore.data.map { prefs -> prefs[Keys.byokVendorModel(vendorWireId)] }
+
+        suspend fun setByokVendorModel(
+            vendorWireId: String,
+            modelApiName: String,
+        ) {
+            context.dataStore.edit { prefs -> prefs[Keys.byokVendorModel(vendorWireId)] = modelApiName }
+        }
 
         val cloudTranscriptionModel: Flow<OpenAiTranscriptionModel> =
             context.dataStore.data.map { prefs ->

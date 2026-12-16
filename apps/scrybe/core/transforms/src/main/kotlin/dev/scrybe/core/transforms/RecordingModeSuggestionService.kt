@@ -1,6 +1,7 @@
 package dev.scrybe.core.transforms
 
 import dev.scrybe.core.model.RecordingMode
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -23,12 +24,12 @@ class RecordingModeSuggestionService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun suggestMode(transcriptText: String): Result<RecordingMode> =
             runCatching {
                 withContext(Dispatchers.IO) {
                     require(transcriptText.isNotBlank()) { "Transcript required to classify mode" }
-                    val endpoint = endpointResolver.resolve()
                     val modeDescriptions =
                         RecordingMode.entries.joinToString("\n") { "- ${it.name}: ${it.outputDescription}" }
                     val instructions =
@@ -40,7 +41,10 @@ class RecordingModeSuggestionService
                         Use exactly one of the TYPE_NAME values listed above.
                         """.trimIndent()
                     val userMessage = "Transcript:\n${transcriptText.take(800)}"
-                    val rawText = executeApiCall(endpoint, instructions, userMessage)
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path.
+                    val rawText =
+                        byokVendorText.generateOrNull(instructions, userMessage, maxOutputTokens = 200)
+                            ?: executeApiCall(endpointResolver.resolve(), instructions, userMessage)
                     val cleaned =
                         rawText
                             .trim()

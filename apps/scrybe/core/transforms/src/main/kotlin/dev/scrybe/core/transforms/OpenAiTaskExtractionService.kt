@@ -1,6 +1,7 @@
 package dev.scrybe.core.transforms
 
 import dev.scrybe.core.model.SessionTask
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ class OpenAiTaskExtractionService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun extractTasks(
             sessionId: String,
@@ -32,18 +34,22 @@ class OpenAiTaskExtractionService
                 withContext(Dispatchers.IO) {
                     require(transcriptText.isNotBlank()) { "Transcript is required for task extraction" }
 
-                    val endpoint = endpointResolver.resolve()
-
-                    val response = executeRequest(endpoint, transcriptText)
-
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path below.
                     val outputText =
-                        response.outputText?.takeIf { it.isNotBlank() }
-                            ?: response.output
-                                .orEmpty()
-                                .flatMap { it.content.orEmpty() }
-                                .filter { it.type == "output_text" }
-                                .joinToString("\n") { it.text.orEmpty() }
-                                .trim()
+                        byokVendorText.generateOrNull(
+                            INSTRUCTIONS,
+                            "Extract action items from this transcript:\n\n$transcriptText",
+                            maxOutputTokens = 1500,
+                        ) ?: run {
+                            val response = executeRequest(endpointResolver.resolve(), transcriptText)
+                            response.outputText?.takeIf { it.isNotBlank() }
+                                ?: response.output
+                                    .orEmpty()
+                                    .flatMap { it.content.orEmpty() }
+                                    .filter { it.type == "output_text" }
+                                    .joinToString("\n") { it.text.orEmpty() }
+                                    .trim()
+                        }
 
                     if (outputText.isBlank()) throw IOException("OpenAI returned no task extraction output")
 

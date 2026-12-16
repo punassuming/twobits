@@ -2,6 +2,7 @@ package com.twobits.network.di
 
 import com.twobits.network.BuildConfig
 import com.twobits.network.OkHttpClientFactory
+import com.twobits.network.llm.CloudTextClient
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -16,6 +17,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun providesOkHttpClient(): OkHttpClient = OkHttpClientFactory.create(debug = BuildConfig.DEBUG)
+
+    @Provides
+    @Singleton
+    fun providesCloudTextClient(okHttpClient: OkHttpClient): CloudTextClient = CloudTextClient(okHttpClient)
 
     @Provides
     @Singleton

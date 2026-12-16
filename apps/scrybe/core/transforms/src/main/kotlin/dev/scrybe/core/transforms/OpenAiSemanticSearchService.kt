@@ -1,5 +1,6 @@
 package dev.scrybe.core.transforms
 
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class OpenAiSemanticSearchService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun rankByRelevance(
             query: String,
@@ -30,23 +32,27 @@ class OpenAiSemanticSearchService
                     require(sessions.isNotEmpty()) { "No recordings to search" }
                     require(query.isNotBlank()) { "Search query must not be blank" }
 
-                    val endpoint = endpointResolver.resolve()
-
-                    val response =
-                        executeResponseRequest(
-                            endpoint = endpoint,
-                            instructions = buildInstructions(),
-                            userMessage = buildUserMessage(query, sessions),
-                        )
-
+                    val instructions = buildInstructions()
+                    val userMessage = buildUserMessage(query, sessions)
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path below.
                     val outputText =
-                        response.outputText?.takeIf { it.isNotBlank() }
-                            ?: response.output
-                                .orEmpty()
-                                .flatMap { it.content.orEmpty() }
-                                .filter { it.type == "output_text" }
-                                .joinToString("\n") { it.text.orEmpty() }
-                                .trim()
+                        byokVendorText.generateOrNull(instructions, userMessage, maxOutputTokens = 400)
+                            ?: run {
+                                val endpoint = endpointResolver.resolve()
+                                val response =
+                                    executeResponseRequest(
+                                        endpoint = endpoint,
+                                        instructions = instructions,
+                                        userMessage = userMessage,
+                                    )
+                                response.outputText?.takeIf { it.isNotBlank() }
+                                    ?: response.output
+                                        .orEmpty()
+                                        .flatMap { it.content.orEmpty() }
+                                        .filter { it.type == "output_text" }
+                                        .joinToString("\n") { it.text.orEmpty() }
+                                        .trim()
+                            }
 
                     if (outputText.isBlank()) throw IOException("OpenAI returned no search results")
 

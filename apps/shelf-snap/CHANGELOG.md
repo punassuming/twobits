@@ -6,6 +6,7 @@
 
 ### Improvements
 
+* Shared: a common client for Anthropic and Google Gemini keys, and Anthropic and Gemini keys can be shared between TwoBits apps (not used in this app yet)
 * Shared: on-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on
 * Vision and reasoning model lists drop the retired GPT-5 models and add GPT-6.1 Terra and GPT-6 Luna; a saved choice of a removed model moves to the new default
 

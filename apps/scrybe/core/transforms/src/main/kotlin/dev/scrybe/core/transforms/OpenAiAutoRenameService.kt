@@ -1,5 +1,6 @@
 package dev.scrybe.core.transforms
 
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class OpenAiAutoRenameService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun suggestTitle(
             transcriptText: String,
@@ -31,23 +33,27 @@ class OpenAiAutoRenameService
                         "A transcript is required to suggest a title"
                     }
 
-                    val endpoint = endpointResolver.resolve()
-
-                    val response =
-                        executeResponseRequest(
-                            endpoint = endpoint,
-                            instructions = buildInstructions(),
-                            userMessage = buildUserMessage(transcriptText, currentTitle),
-                        )
-
+                    val instructions = buildInstructions()
+                    val userMessage = buildUserMessage(transcriptText, currentTitle)
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path below.
                     val outputText =
-                        response.outputText?.takeIf { it.isNotBlank() }
-                            ?: response.output
-                                .orEmpty()
-                                .flatMap { it.content.orEmpty() }
-                                .filter { it.type == "output_text" }
-                                .joinToString("\n") { it.text.orEmpty() }
-                                .trim()
+                        byokVendorText.generateOrNull(instructions, userMessage, maxOutputTokens = 200)
+                            ?: run {
+                                val endpoint = endpointResolver.resolve()
+                                val response =
+                                    executeResponseRequest(
+                                        endpoint = endpoint,
+                                        instructions = instructions,
+                                        userMessage = userMessage,
+                                    )
+                                response.outputText?.takeIf { it.isNotBlank() }
+                                    ?: response.output
+                                        .orEmpty()
+                                        .flatMap { it.content.orEmpty() }
+                                        .filter { it.type == "output_text" }
+                                        .joinToString("\n") { it.text.orEmpty() }
+                                        .trim()
+                            }
 
                     if (outputText.isBlank()) {
                         throw IOException("OpenAI API returned no title suggestion")

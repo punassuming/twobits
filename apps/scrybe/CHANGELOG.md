@@ -4,6 +4,8 @@
 
 ### Features
 
+* Bring your own Anthropic or Google Gemini key for text AI (titles, tags, transforms, insights, search), with a model picker per vendor in AI settings; transcription and speaker labels stay on OpenAI or on-device
+
 ### Improvements
 
 * On-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on

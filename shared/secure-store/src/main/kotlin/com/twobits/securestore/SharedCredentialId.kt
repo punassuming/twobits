@@ -12,6 +12,8 @@ enum class SharedCredentialId(
     FIRECRAWL("firecrawl"),
     COUPON("coupon"),
     RAINFOREST("rainforest"),
+    ANTHROPIC("anthropic"),
+    GEMINI("gemini"),
     ;
 
     companion object {
