@@ -186,7 +186,7 @@ fun AIConfigScreen(
                             onOpenFileManager = onNavigateToFileManager,
                         )
                         LocalModelPanel(
-                            sectionLabel = "Whisper — speech-to-text",
+                            sectionLabel = "Speech-to-text",
                             models = LocalWhisperModel.entries.toList(),
                             status = { (whisperStates[it] ?: LocalModelState.Absent).toStatus() },
                             selected = selectedWhisperModel,
@@ -311,7 +311,7 @@ fun AIConfigScreen(
                         when (transcriptionMode) {
                             ExecutionMode.PRO -> {
                                 AiProManagedCard(
-                                    description = "Transcription via managed OpenAI Whisper. Pro subscription active — no personal key needed.",
+                                    description = "Transcription through TwoBits Pro. Pro subscription active, so no personal key needed.",
                                 )
                             }
 
@@ -494,7 +494,7 @@ private fun ManualModelImportDialog(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 Text(
-                    "Whisper — speech-to-text",
+                    "Speech-to-text",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),

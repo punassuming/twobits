@@ -130,6 +130,7 @@ class LocalModelManager
                     debugLogStore.record(
                         whisperLogEntry(model, op = "model-download", success = true, durationMs = System.currentTimeMillis() - startedAtMs),
                     )
+                    ensureVadModel()
                 } catch (e: Exception) {
                     updateWhisperState(model, LocalModelState.Error(e.message ?: "Download failed"))
                     debugLogStore.record(
@@ -168,6 +169,9 @@ class LocalModelManager
                     debugLogStore.record(
                         whisperLogEntry(model, op = "model-import", success = true, durationMs = System.currentTimeMillis() - startedAtMs),
                     )
+                    // An import may be offline on purpose; this only tries, and transcription
+                    // works without it (fixed windows instead of speech-only ones).
+                    ensureVadModel()
                 } catch (e: Exception) {
                     updateWhisperState(model, LocalModelState.Error(e.message ?: "Import failed"))
                     debugLogStore.record(
@@ -224,6 +228,43 @@ class LocalModelManager
             }
         }
 
+        /** The voice-detection model, once it's on disk and checked. */
+        fun vadModelFile(): File? = File(modelsDir, VAD_FILE_NAME).takeIf { it.isFile && it.length() > 0 }
+
+        /**
+         * Fetches the voice-detection model (about 640 KB) if it isn't on disk yet. Best-effort:
+         * a failure is logged and transcription falls back to fixed windows. The checksum is
+         * pinned, so a changed or tampered file is never loaded.
+         */
+        suspend fun ensureVadModel() {
+            if (vadModelFile() != null) return
+            withContext(Dispatchers.IO) {
+                val startedAtMs = System.currentTimeMillis()
+                runCatching {
+                    ModelDownloader.downloadFile(okHttpClient, VAD_DOWNLOAD_URL, File(modelsDir, VAD_FILE_NAME), VAD_SHA256) { }
+                }.onFailure { e ->
+                    debugLogStore.record(
+                        DebugLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            type = DebugLogEntryType.SERVICE_CALL,
+                            op = "model-download",
+                            endpoint = VAD_DOWNLOAD_URL,
+                            model = VAD_FILE_NAME,
+                            success = false,
+                            responseSnippet = e.message ?: "Download failed",
+                            durationMs = System.currentTimeMillis() - startedAtMs,
+                            stackTrace = e.stackTraceToString(),
+                        ),
+                    )
+                }
+            }
+        }
+
+        /** Starts [ensureVadModel] without waiting, so the next transcription can use it. */
+        fun ensureVadModelInBackground() {
+            scope.launch { ensureVadModel() }
+        }
+
         private fun whisperLogEntry(
             model: LocalWhisperModel,
             op: String,
@@ -272,7 +313,9 @@ class LocalModelManager
          * this is the full set of names [orphanedFileDetails]/[deleteOrphanedFiles] treat as
          * legitimate, so only genuinely unaccounted-for bytes get flagged.
          */
-        private fun whisperKnownFileNames(): Set<String> = LocalWhisperModel.entries.flatMap { listOf(it.dirName, it.archiveName, "${it.archiveName}.part") }.toSet()
+        private fun whisperKnownFileNames(): Set<String> =
+            LocalWhisperModel.entries.flatMap { listOf(it.dirName, it.archiveName, "${it.archiveName}.part") }.toSet() +
+                setOf(VAD_FILE_NAME, "$VAD_FILE_NAME.part")
 
         private fun knownFileNames(): Set<String> = llmCoordinator.knownFileNames() + whisperKnownFileNames()
 
@@ -283,7 +326,8 @@ class LocalModelManager
         /** Every installed model file/directory on disk (Whisper + Gemma/Qwen), as (name, sizeBytes) pairs — for a storage viewer. */
         fun installedFileDetails(): List<Pair<String, Long>> =
             llmCoordinator.installedFileDetails() +
-                LocalWhisperModel.entries.mapNotNull { model -> whisperModelDir(model)?.let { model.dirName to ModelDownloader.sizeBytes(it) } }
+                LocalWhisperModel.entries.mapNotNull { model -> whisperModelDir(model)?.let { model.dirName to ModelDownloader.sizeBytes(it) } } +
+                listOfNotNull(vadModelFile()?.let { it.name to it.length() })
 
         /** Absolute path to the directory models are stored under — informational only; not independently browsable outside the app (Android scopes `Android/data/<package>` to this app). */
         fun storageDirPath(): String = modelsDir.absolutePath
@@ -342,5 +386,11 @@ class LocalModelManager
                 throw IOException("Archive entry ${entry.name} points outside the model folder")
             }
             return outFile
+        }
+
+        private companion object {
+            const val VAD_FILE_NAME = "silero_vad.onnx"
+            const val VAD_DOWNLOAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+            const val VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
         }
     }
