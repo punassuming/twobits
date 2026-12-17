@@ -25,6 +25,11 @@ data class CaptureUiState(
     val activeSessionId: String? = null,
     val streamingPartialTranscript: String? = null,
     val streamingStatus: LiveStreamStatus = LiveStreamStatus.OFF,
+    /**
+     * Recordings that on-device "search by meaning" found for the current search, best first.
+     * Empty when the embedding model isn't installed or the search is too short.
+     */
+    val meaningMatchIds: List<String> = emptyList(),
 ) {
     val isSelecting: Boolean get() = selectedSessionIds.isNotEmpty()
 }

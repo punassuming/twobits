@@ -1,6 +1,7 @@
 package com.twobits.localai
 
 import android.content.Context
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 enum class LiteRtBackend {
     CPU,
+    GPU,
 }
 
 /** A non-content heartbeat emitted while a native LiteRT-LM request is still running. */
@@ -46,6 +48,7 @@ data class LiteRtGenerationProgress(
 private fun LiteRtBackend.toEngineBackend(): Backend =
     when (this) {
         LiteRtBackend.CPU -> Backend.CPU()
+        LiteRtBackend.GPU -> Backend.GPU()
     }
 
 /**
@@ -81,11 +84,14 @@ class LiteRtLmEngine internal constructor(
     private val conversation: Conversation
     private val closed = AtomicBoolean(false)
 
+    /** The backend the text model actually loaded on: the GPU when it worked, else the CPU. */
+    val backend: LiteRtBackend
+
     init {
-        val engineConfig =
+        fun config(textBackend: Backend) =
             EngineConfig(
                 modelPath = modelFile.absolutePath,
-                backend = Backend.CPU(),
+                backend = textBackend,
                 visionBackend = visionBackend?.toEngineBackend(),
                 maxNumTokens = maxNumTokens,
                 // A dedicated subdirectory, not the app's whole cache dir: app code writes and
@@ -93,8 +99,26 @@ class LiteRtLmEngine internal constructor(
                 // LiteRT-LM treats this directory as its own to cache compiled artifacts in.
                 cacheDir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }.path,
             )
-        engine = Engine(engineConfig)
-        engine.initialize()
+
+        // GPU first, CPU if the GPU load fails or failed before on this device for this model.
+        val gpuMemory = GpuBackendMemory.from(context)
+        val gpuKey = GpuBackendMemory.keyFor(modelFile)
+        var loaded: Engine? = null
+        var loadedOn = LiteRtBackend.CPU
+        if (gpuMemory.shouldTryGpu(gpuKey)) {
+            gpuMemory.recordAttempt(gpuKey)
+            runCatching { loadEngine(config(Backend.GPU())) }
+                .onSuccess {
+                    gpuMemory.recordSuccess(gpuKey)
+                    loaded = it
+                    loadedOn = LiteRtBackend.GPU
+                }.onFailure {
+                    gpuMemory.recordFailure(gpuKey)
+                    Log.w(TAG, "GPU backend failed for ${modelFile.name}; using CPU", it)
+                }
+        }
+        engine = loaded ?: loadEngine(config(Backend.CPU()))
+        backend = loadedOn
         conversation =
             runCatching {
                 engine.createConversation(conversationConfig(systemInstruction))
@@ -211,7 +235,15 @@ class LiteRtLmEngine internal constructor(
     }
 
     companion object {
+        private const val TAG = "LiteRtLmEngine"
         const val DEFAULT_GENERATION_TIMEOUT_MS = 90_000L
+
+        /** Initializes a new engine, releasing its native memory if initialization throws. */
+        private fun loadEngine(config: EngineConfig): Engine {
+            val engine = Engine(config)
+            runCatching { engine.initialize() }.onFailure { engine.close() }.getOrThrow()
+            return engine
+        }
 
         /**
          * Context window (prompt + image soft tokens + response). Never set before, which left

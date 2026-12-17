@@ -1,5 +1,6 @@
 package dev.scrybe.core.transcription
 
+import com.twobits.network.llm.CloudLlmVendor
 import com.twobits.securestore.CredentialBridge
 import com.twobits.securestore.SharedCredentialId
 import dev.scrybe.core.model.ProviderType
@@ -13,6 +14,8 @@ class ScrybeCredentialBridge
         override suspend fun get(id: SharedCredentialId): String? =
             when (id) {
                 SharedCredentialId.OPENAI -> apiKeyProvider.getApiKey(ProviderType.OPENAI)
+                SharedCredentialId.ANTHROPIC -> apiKeyProvider.getVendorKey(CloudLlmVendor.ANTHROPIC)
+                SharedCredentialId.GEMINI -> apiKeyProvider.getVendorKey(CloudLlmVendor.GEMINI)
                 else -> null
             }
 
@@ -22,6 +25,8 @@ class ScrybeCredentialBridge
         ) {
             when (id) {
                 SharedCredentialId.OPENAI -> apiKeyProvider.setApiKey(ProviderType.OPENAI, value)
+                SharedCredentialId.ANTHROPIC -> apiKeyProvider.setVendorKey(CloudLlmVendor.ANTHROPIC, value)
+                SharedCredentialId.GEMINI -> apiKeyProvider.setVendorKey(CloudLlmVendor.GEMINI, value)
                 else -> Unit
             }
         }
@@ -29,6 +34,8 @@ class ScrybeCredentialBridge
         override suspend fun clear(id: SharedCredentialId) {
             when (id) {
                 SharedCredentialId.OPENAI -> apiKeyProvider.clearApiKey(ProviderType.OPENAI)
+                SharedCredentialId.ANTHROPIC -> apiKeyProvider.clearVendorKey(CloudLlmVendor.ANTHROPIC)
+                SharedCredentialId.GEMINI -> apiKeyProvider.clearVendorKey(CloudLlmVendor.GEMINI)
                 else -> Unit
             }
         }

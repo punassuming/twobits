@@ -112,6 +112,6 @@ class LocalLlmModelCatalogTest {
         const val HEX_DIGEST_LENGTH = 64
 
         /** Every entry: none states its own limit since Qwen 3 0.6B left the `ekv1280` bundle. */
-        const val EXPECTED_UNMEASURED = 7
+        const val EXPECTED_UNMEASURED = 9
     }
 }

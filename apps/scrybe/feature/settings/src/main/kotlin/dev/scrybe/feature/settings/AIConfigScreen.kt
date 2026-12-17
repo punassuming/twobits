@@ -72,8 +72,10 @@ import com.twobits.design.components.ModelStorageSection
 import com.twobits.design.components.SettingsRowDefaults
 import com.twobits.design.components.SettingsSwitchRow
 import com.twobits.design.components.TwoBitsTopAppBar
+import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
 import dev.scrybe.core.localai.ModelFileDetector
+import dev.scrybe.core.model.LocalEmbeddingModel
 import dev.scrybe.core.model.LocalWhisperModel
 import dev.scrybe.core.model.OpenAiTranscriptionModel
 import dev.scrybe.core.model.OpenAiTransformModel
@@ -92,13 +94,18 @@ fun AIConfigScreen(
     onBack: () -> Unit,
     onNavigateToFileManager: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    byokViewModel: ByokVendorViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val byokState by byokViewModel.uiState.collectAsState()
+    val textKeyMissing =
+        if (byokState.vendor == CloudLlmVendor.OPENAI) uiState.apiKey.isBlank() else !byokState.hasSavedKey
     val whisperStates by viewModel.whisperStates.collectAsState()
     val storedSpokenLanguages by viewModel.spokenLanguages.collectAsState()
     var spokenLanguagesText by remember { mutableStateOf<String?>(null) }
     val selectedWhisperModel by viewModel.selectedWhisperModel.collectAsState()
     val llmStates by viewModel.llmStates.collectAsState()
+    val embeddingStates by viewModel.embeddingStates.collectAsState()
     val selectedLlmModel by viewModel.selectedLlmModel.collectAsState()
     val orphanedFileDetails by viewModel.orphanedFileDetails.collectAsState()
     val installedFileDetails by viewModel.installedFileDetails.collectAsState()
@@ -181,7 +188,7 @@ fun AIConfigScreen(
                             onOpenFileManager = onNavigateToFileManager,
                         )
                         LocalModelPanel(
-                            sectionLabel = "Whisper — speech-to-text",
+                            sectionLabel = "Speech-to-text",
                             models = LocalWhisperModel.entries.toList(),
                             status = { (whisperStates[it] ?: LocalModelState.Absent).toStatus() },
                             selected = selectedWhisperModel,
@@ -224,6 +231,23 @@ fun AIConfigScreen(
                             huggingFaceUrl = { it.huggingFacePageUrl },
                             isImportOnly = { it.acquisition is LocalModelAcquisition.ImportFile },
                         )
+                        LocalModelPanel(
+                            sectionLabel = "Search by meaning",
+                            sectionSubtitle = "Find recordings by what they're about, not only the words you type. Runs on this phone.",
+                            models = LocalEmbeddingModel.entries.toList(),
+                            status = { (embeddingStates[it] ?: LocalModelState.Absent).toStatus() },
+                            selected = LocalEmbeddingModel.default,
+                            onSelect = {},
+                            onPrimaryAction = { viewModel.downloadEmbeddingModel(it) },
+                            primaryActionLabel = "Download",
+                            primaryActionIcon = Icons.Default.CloudDownload,
+                            onDelete = { viewModel.deleteEmbeddingModel(it) },
+                            name = { it.displayName },
+                            sizeLabel = { it.sizeLabel },
+                            description = { it.description },
+                            progressLabel = "Downloading",
+                            huggingFaceUrl = { it.huggingFacePageUrl },
+                        )
                     }
                     return@Box
                 }
@@ -255,6 +279,15 @@ fun AIConfigScreen(
                         onClear = viewModel::clearApiKey,
                         onTest = viewModel::testApiConnection,
                         onUpgrade = { activity?.let { viewModel.startProPurchase(it) } },
+                    )
+
+                    ByokVendorCard(
+                        state = byokState,
+                        onSelectVendor = byokViewModel::selectVendor,
+                        onSelectModel = byokViewModel::selectModel,
+                        onDraftKeyChange = byokViewModel::updateDraftKey,
+                        onSaveKey = byokViewModel::saveKey,
+                        onClearKey = byokViewModel::clearKey,
                     )
 
                     val scheme = MaterialTheme.colorScheme
@@ -297,7 +330,7 @@ fun AIConfigScreen(
                         when (transcriptionMode) {
                             ExecutionMode.PRO -> {
                                 AiProManagedCard(
-                                    description = "Transcription via managed OpenAI Whisper. Pro subscription active — no personal key needed.",
+                                    description = "Transcription through TwoBits Pro. Pro subscription active, so no personal key needed.",
                                 )
                             }
 
@@ -333,27 +366,27 @@ fun AIConfigScreen(
                                 )
                             }
                         }
-                        if (transcriptionMode != ExecutionMode.LOCAL) {
-                            OutlinedTextField(
-                                value = spokenLanguagesText ?: storedSpokenLanguages,
-                                onValueChange = {
-                                    spokenLanguagesText = it
-                                    viewModel.setSpokenLanguages(it)
-                                },
-                                singleLine = true,
-                                label = { Text("Spoken languages") },
-                                supportingText = {
-                                    Text("Comma-separated, e.g. English, Korean — keeps multilingual recordings in their original languages")
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        // On-device Whisper reads this too: one language is passed to the model, and
+                        // several let a multilingual model detect the language itself.
+                        OutlinedTextField(
+                            value = spokenLanguagesText ?: storedSpokenLanguages,
+                            onValueChange = {
+                                spokenLanguagesText = it
+                                viewModel.setSpokenLanguages(it)
+                            },
+                            singleLine = true,
+                            label = { Text("Spoken languages") },
+                            supportingText = {
+                                Text("Comma-separated, e.g. English, Korean — keeps multilingual recordings in their original languages")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
                     AiSectionCard(
                         icon = Icons.Default.AutoAwesome,
                         title = "Transforms & Profiles",
-                        chip = { if (featuresMode == ExecutionMode.BYOK && uiState.apiKey.isBlank()) AiNoKeyChip() },
+                        chip = { if (featuresMode == ExecutionMode.BYOK && textKeyMissing) AiNoKeyChip() },
                     ) {
                         AiSourceSegment(
                             selected = featuresMode.toSegment(),
@@ -371,12 +404,25 @@ fun AIConfigScreen(
                             }
 
                             ExecutionMode.BYOK, ExecutionMode.OFF -> {
-                                if (uiState.apiKey.isBlank()) AiNoKeyWarning()
-                                SettingOptionRow(
-                                    title = "Transform model",
-                                    value = selectedTransformModel?.title ?: "Select",
-                                    onClick = { showTransformModelPicker = true },
-                                )
+                                if (textKeyMissing) {
+                                    AiNoKeyWarning(
+                                        text = "No ${byokState.vendor.displayName} key yet. Add it under \"Your own key: text AI\" above.",
+                                    )
+                                }
+                                if (byokState.vendor == CloudLlmVendor.OPENAI) {
+                                    SettingOptionRow(
+                                        title = "Transform model",
+                                        value = selectedTransformModel?.title ?: "Select",
+                                        onClick = { showTransformModelPicker = true },
+                                    )
+                                } else {
+                                    SettingOptionRow(
+                                        title = "Transform model",
+                                        value = byokState.vendor.modelOrDefault(byokState.modelApiName).title,
+                                        supportingText = "Change it under \"Your own key: text AI\"",
+                                        onClick = {},
+                                    )
+                                }
                             }
 
                             ExecutionMode.LOCAL -> {
@@ -467,7 +513,7 @@ private fun ManualModelImportDialog(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 Text(
-                    "Whisper — speech-to-text",
+                    "Speech-to-text",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),

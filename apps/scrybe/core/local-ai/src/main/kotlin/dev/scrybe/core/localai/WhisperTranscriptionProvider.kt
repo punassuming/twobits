@@ -6,6 +6,7 @@ import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.LocalInferenceGate
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.model.ProviderType
+import dev.scrybe.core.model.SpeechEngineKind
 import dev.scrybe.core.transcription.TranscriptResult
 import dev.scrybe.core.transcription.TranscriptionChunkProgressTracker
 import dev.scrybe.core.transcription.TranscriptionOptions
@@ -127,30 +128,47 @@ class WhisperTranscriptionProvider
                     // footprint the gate exists to prevent. Safe to wait here: the LiteRT follow-up
                     // work takes the finished transcript as input, so it never runs inside this
                     // block and the two can only ever queue, never deadlock.
+                    // Parakeet detects the language itself and has no setting for it.
+                    val language =
+                        when (model.engine) {
+                            SpeechEngineKind.WHISPER ->
+                                WhisperLanguage.forModel(model.filePrefix, preferencesDataStore.spokenLanguages.first())
+                            SpeechEngineKind.NEMO_TRANSDUCER -> ""
+                        }
                     LocalInferenceGate.withGate {
-                        WhisperEngine(modelDir, model.filePrefix).use { engine ->
+                        // Null means "no voice detection": the model file isn't here yet (it's
+                        // fetched for next time) or it failed, so the fixed windows below run.
+                        val speechWindows = speechWindowsOrNull(decoded.samples, decoded.sampleRateHz)
+                        WhisperEngine(modelDir, model.filePrefix, language, model.engine).use { engine ->
                             // Per-window timings are the one measurement that separates "the
                             // model is slow on this device" from "a window is stuck" — a run that
                             // hangs leaves no trace otherwise, and a run that finishes says
                             // nothing about how the time was spent. The one piece of detail still
                             // gated on the toggle, since it costs work on every decode window.
                             val chunkTimingsMs = mutableListOf<Long>()
+                            val onChunk: (Int, Int, Long) -> Unit = { index, total, elapsedMs ->
+                                // Unconditional, unlike the timing collection below: progress
+                                // is a status signal, not a debugging aid, so it isn't gated
+                                // behind the same toggle.
+                                chunkProgressTracker.update(completed = index + 1, total = total)
+                                if (debugEnabled) chunkTimingsMs += elapsedMs
+                            }
                             val text =
-                                engine.transcribe(decoded.samples, decoded.sampleRateHz) { index, total, elapsedMs ->
-                                    // Unconditional, unlike the timing collection below: progress
-                                    // is a status signal, not a debugging aid, so it isn't gated
-                                    // behind the same toggle.
-                                    chunkProgressTracker.update(completed = index + 1, total = total)
-                                    if (debugEnabled) chunkTimingsMs += elapsedMs
+                                if (speechWindows != null) {
+                                    engine.transcribeSpeech(decoded.samples, decoded.sampleRateHz, speechWindows, onChunk)
+                                } else {
+                                    engine.transcribe(decoded.samples, decoded.sampleRateHz, onChunk)
                                 }
                             record(
                                 success = true,
-                                snippet = "${text.length} chars${chunkTimingSummary(chunkTimingsMs)}",
+                                snippet =
+                                    "${text.length} chars${speechSummary(speechWindows, decoded.sampleRateHz)}" +
+                                        chunkTimingSummary(chunkTimingsMs),
                                 durationMs = System.currentTimeMillis() - startedAtMs,
                             )
                             TranscriptResult(
                                 text = text,
-                                language = "en",
+                                language = language.ifEmpty { null },
                                 durationSeconds = null,
                             )
                         }
@@ -169,6 +187,35 @@ class WhisperTranscriptionProvider
                 // transcription's own "Transcribing…" before its first chunk lands.
                 chunkProgressTracker.clear()
             }
+        }
+
+        /**
+         * Speech windows from voice detection, or null to fall back to fixed windows. Detection
+         * failing is never a reason to fail the transcription.
+         */
+        private fun speechWindowsOrNull(
+            samples: FloatArray,
+            sampleRate: Int,
+        ): List<List<SampleSpan>>? {
+            val vadFile =
+                modelManager.vadModelFile() ?: run {
+                    modelManager.ensureVadModelInBackground()
+                    return null
+                }
+            return runCatching {
+                val spans = SileroSpeechDetector(vadFile).use { it.detect(samples, sampleRate) }
+                SpeechWindows.group(spans, samples.size, sampleRate)
+            }.getOrNull()
+        }
+
+        /** e.g. ` · speech 41s of 300s`, or ` · no voice detection`. */
+        private fun speechSummary(
+            windows: List<List<SampleSpan>>?,
+            sampleRate: Int,
+        ): String {
+            if (windows == null) return " · no voice detection"
+            val speechSeconds = windows.sumOf { window -> window.sumOf { it.length.toLong() } } / sampleRate
+            return " · speech ${speechSeconds}s in ${windows.size} windows"
         }
 
         /** e.g. ` · 11 chunks · avg 4.2s/chunk · max 6.1s`; empty when nothing was collected. */

@@ -1,2 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+        LiteRT-LM's GPU backend loads the device's OpenCL driver. Apps targeting Android 12+ can
+        only open a vendor library they declare here. required="false" keeps devices without one
+        installable; on those, LiteRtLmEngine falls back to the CPU backend.
+    -->
+    <application>
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-pixel.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libvndksupport.so"
+            android:required="false" />
+    </application>
+</manifest>

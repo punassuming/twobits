@@ -4,9 +4,22 @@
 
 ### Features
 
+* New on-device models from Liquid AI: LFM 2.5 1.2B, and LFM 2.5 1.6B Vision, under the LFM Open License
+* New on-device speech model: Parakeet v3 by NVIDIA (CC-BY-4.0), fast and accurate in 25 European languages, picking the language by itself
+* Search by meaning, on the phone: after downloading EmbeddingGemma 2 Text (~165 MB, Apache 2.0) under AI settings > Models, searching also shows recordings that are about what you typed under "Related by meaning", even when the words differ or the recording is in another language; nothing leaves the phone, and deleting the model deletes everything it stored
+* Bring your own Anthropic or Google Gemini key for text AI (titles, tags, transforms, insights, search), with a model picker per vendor in AI settings; transcription and speaker labels stay on OpenAI or on-device
+
 ### Improvements
 
+* On-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on
+* On-device transcription listens for speech first (Silero voice detection) and only transcribes the parts where someone speaks, so silence, hiss and music no longer turn into made-up text and words are no longer cut between windows; the small detection model downloads with a speech model, and transcription works as before until it's there
+* Transform and profile model lists drop the retired GPT-5, GPT-5 mini, GPT-5 nano, GPT-5.1 and GPT-4.1 models and add GPT-6 Luna, GPT-6.1 Terra and GPT-6.2 Sol; a saved choice of a removed model moves to GPT-6 Luna
+* Transcription defaults to OpenAI's GPT Transcribe; Whisper 1 and the GPT-4o transcribe models are marked as retiring on 26 Feb 2027, and the Whisper Large option (which OpenAI never offered) is gone
+
 ### Fixes
+
+* On-device transcription no longer assumes English: multilingual Whisper models (Tiny, Medium) follow the Spoken languages setting, and detect the language when it names more than one
+* AI titles, tags, search, tasks, clustering and speaker labels work again: OpenAI shut down gpt-5-mini on 11 Dec, so they now use GPT-6 Luna
 
 ## 1.54.0 (2026-12-15)
 

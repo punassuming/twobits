@@ -10,16 +10,16 @@ data class AiModelOption(
 
 private val SEARCH_MODELS =
     listOf(
-        AiModelOption("gpt-5.4-mini", "GPT-5.4 mini", "Recommended · fast · low cost", "~\$0.10/1M"),
-        AiModelOption("gpt-5.4", "GPT-5.4", "Best accuracy · higher cost", "~\$1.50/1M"),
-        AiModelOption("gpt-5-mini", "GPT-5 mini", "Previous generation · balanced", "~\$0.15/1M"),
+        AiModelOption("gpt-6-luna", "GPT-6 Luna", "Recommended · fast · low cost", "~\$0.10/1M"),
+        AiModelOption("gpt-6.1-terra", "GPT-6.1 Terra", "Best accuracy · higher cost", "~\$1.00/1M"),
+        AiModelOption("gpt-5.4-mini", "GPT-5.4 mini", "Previous generation · balanced", "~\$0.75/1M"),
     )
 
 private val ASK_MODELS =
     listOf(
-        AiModelOption("gpt-5.4-mini", "GPT-5.4 mini", "Good for most shopping questions", "~\$0.10/1M"),
-        AiModelOption("gpt-5.4", "GPT-5.4", "Best reasoning · complex tasks", "~\$1.50/1M"),
-        AiModelOption("gpt-5-mini", "GPT-5 mini", "Previous generation · balanced", "~\$0.15/1M"),
+        AiModelOption("gpt-6-luna", "GPT-6 Luna", "Good for most shopping questions", "~\$0.10/1M"),
+        AiModelOption("gpt-6.1-terra", "GPT-6.1 Terra", "Best reasoning · complex tasks", "~\$1.00/1M"),
+        AiModelOption("gpt-5.4-mini", "GPT-5.4 mini", "Previous generation · balanced", "~\$0.75/1M"),
     )
 
 /**

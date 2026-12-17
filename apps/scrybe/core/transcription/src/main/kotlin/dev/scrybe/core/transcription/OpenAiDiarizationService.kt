@@ -279,7 +279,7 @@ class OpenAiDiarizationService
                                 content = listOf(InputText(type = "input_text", text = prompt)),
                             ),
                         ),
-                    // gpt-5-mini is a reasoning model on /v1/responses: reasoning tokens count
+                    // gpt-6-luna is a reasoning model on /v1/responses: reasoning tokens count
                     // against max_output_tokens, and when the cap is hit mid-reasoning the
                     // response comes back status="incomplete" with EMPTY output_text. The old
                     // flat 3000 cap was routinely consumed entirely by reasoning on real
@@ -533,7 +533,7 @@ class OpenAiDiarizationService
 
             // Hardcoded on BYOK (the "Transform model" picker in AI configuration does NOT apply
             // here); on Pro the Worker dictates the model per-op and overrides this.
-            const val MODEL = "gpt-5-mini"
+            const val MODEL = "gpt-6-luna"
 
             // Output-token budget for the assignment call: each emitted assignment costs
             // ~12-16 tokens of JSON, and (with reasoning effort "low") the base covers the

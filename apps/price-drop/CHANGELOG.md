@@ -6,7 +6,16 @@
 
 ### Improvements
 
+* Shared: new on-device models from Liquid AI: LFM 2.5 1.2B, and LFM 2.5 1.6B Vision, under the LFM Open License
+* Shared: a common client for Anthropic and Google Gemini keys, and Anthropic and Gemini keys can be shared between TwoBits apps (not used in this app yet)
+* Shared: on-device AI tries the phone's GPU first and falls back to the CPU; a model whose GPU load fails or crashes stays on the CPU from then on
+* Shared: the on-device model catalog knows a Parakeet speech model family (used by Scrybe only)
+* Shared: the on-device AI library can load an embedding model and the model catalog knows an embedding task (used by Scrybe only)
+* Model lists offer GPT-6 Luna, GPT-6.1 Terra and GPT-5.4 mini in place of the retired GPT-5 mini
+
 ### Fixes
+
+* Ask and search work again: OpenAI shut down gpt-5-mini on 11 Dec, so Pro and your own key now use GPT-6 Luna
 
 ## 0.24.0 (2026-12-15)
 

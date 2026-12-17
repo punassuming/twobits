@@ -1,5 +1,6 @@
 package dev.scrybe.core.transforms
 
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class OpenAiProfileSuggestionService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun suggestProfile(
             userRequest: String,
@@ -39,29 +41,36 @@ class OpenAiProfileSuggestionService
                         "Describe what the profile should do before asking for a suggestion"
                     }
 
-                    val endpoint = endpointResolver.resolve()
-
-                    val parsed =
-                        executeResponseRequest(
-                            endpoint = endpoint,
-                            modelName = modelName,
-                            instructions = buildInstructions(),
-                            userMessage =
-                                buildUserMessage(
-                                    userRequest = userRequest,
-                                    existingName = existingName,
-                                    existingDescription = existingDescription,
-                                    existingSteps = existingSteps,
-                                ),
+                    val instructions = buildInstructions()
+                    val userMessage =
+                        buildUserMessage(
+                            userRequest = userRequest,
+                            existingName = existingName,
+                            existingDescription = existingDescription,
+                            existingSteps = existingSteps,
                         )
+                    var tokensUsed = 0
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path below.
                     val outputText =
-                        parsed.outputText?.takeIf { it.isNotBlank() }
-                            ?: parsed.output
-                                .orEmpty()
-                                .flatMap { it.content.orEmpty() }
-                                .filter { it.type == "output_text" }
-                                .joinToString("\n") { it.text.orEmpty() }
-                                .trim()
+                        byokVendorText.generateOrNull(instructions, userMessage, maxOutputTokens = 800)
+                            ?: run {
+                                val endpoint = endpointResolver.resolve()
+                                val parsed =
+                                    executeResponseRequest(
+                                        endpoint = endpoint,
+                                        modelName = modelName,
+                                        instructions = instructions,
+                                        userMessage = userMessage,
+                                    )
+                                tokensUsed = parsed.usage?.totalTokens ?: 0
+                                parsed.outputText?.takeIf { it.isNotBlank() }
+                                    ?: parsed.output
+                                        .orEmpty()
+                                        .flatMap { it.content.orEmpty() }
+                                        .filter { it.type == "output_text" }
+                                        .joinToString("\n") { it.text.orEmpty() }
+                                        .trim()
+                            }
 
                     if (outputText.isBlank()) {
                         throw IOException("OpenAI API returned no profile suggestion")
@@ -84,7 +93,7 @@ class OpenAiProfileSuggestionService
                         name = suggestion.name.trim(),
                         description = suggestion.description.trim(),
                         steps = normalizedSteps,
-                        tokensUsed = parsed.usage?.totalTokens ?: 0,
+                        tokensUsed = tokensUsed,
                     )
                 }
             }

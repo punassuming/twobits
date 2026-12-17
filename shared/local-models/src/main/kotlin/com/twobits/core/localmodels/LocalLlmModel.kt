@@ -182,6 +182,41 @@ enum class LocalLlmModel(
         // published config — see DEFAULT_MAX_CONTEXT_TOKENS.
         maxContextTokens = DEFAULT_MAX_CONTEXT_TOKENS,
     ),
+
+    // Liquid AI's LFM models are under the LFM Open License v1.0, which is free below $10M a year
+    // in revenue. The apps don't ship the weights (the user downloads them from Hugging Face), so
+    // naming the licence beside the model is the notice. The `_v0200` files are the ones built for
+    // LiteRT-LM 0.20; neither entry has been run on a phone or off it yet (16 Dec 2026).
+    LFM_2_5_1_2B(
+        displayName = "LFM 2.5 1.2B",
+        description = "Liquid AI model, quick on phones · LFM Open License",
+        fileName = "LFM2.5-1.2B-Instruct_int4_v0200.litertlm",
+        sizeLabel = "~737 MB",
+        downloadUrl =
+            "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/main/" +
+                "LFM2.5-1.2B-Instruct_int4_v0200.litertlm",
+        huggingFacePageUrl = "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct",
+        family = LocalModelFamily.LFM,
+        sha256 = "44d1e3d002b84f68fe22ebd5605499d5b4dcfa721f9db0160db1ec7d2519591e",
+        // Not measured against this bundle's published config — see DEFAULT_MAX_CONTEXT_TOKENS.
+        maxContextTokens = DEFAULT_MAX_CONTEXT_TOKENS,
+    ),
+    LFM_2_5_VL_1_6B(
+        displayName = "LFM 2.5 1.6B Vision",
+        description = "Liquid AI model that reads photos · LFM Open License",
+        fileName = "LFM2.5-VL-1.6B_int4_v0200.litertlm",
+        sizeLabel = "~1.3 GB",
+        downloadUrl =
+            "https://huggingface.co/litert-community/LFM2.5-VL-1.6B/resolve/main/" +
+                "LFM2.5-VL-1.6B_int4_v0200.litertlm",
+        huggingFacePageUrl = "https://huggingface.co/litert-community/LFM2.5-VL-1.6B",
+        family = LocalModelFamily.LFM,
+        // EXPERIMENTAL like the other vision entries; its vision has not been checked yet.
+        visionCapable = true,
+        sha256 = "a219f3a3d513a2e3baf655108347d30050c238c8047f16d95ec95143c75fe402",
+        // Not measured against this bundle's published config — see DEFAULT_MAX_CONTEXT_TOKENS.
+        maxContextTokens = DEFAULT_MAX_CONTEXT_TOKENS,
+    ),
     ;
 
     override val id: String get() = name

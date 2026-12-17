@@ -1,5 +1,6 @@
 package dev.scrybe.core.transforms
 
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpoint
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class OpenAiTagSuggestionService
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) {
         suspend fun suggestTags(
             title: String,
@@ -32,28 +34,32 @@ class OpenAiTagSuggestionService
                         "A transcript or title is required before suggesting tags"
                     }
 
-                    val endpoint = endpointResolver.resolve()
-
-                    val response =
-                        executeResponseRequest(
-                            endpoint = endpoint,
-                            instructions = buildInstructions(),
-                            userMessage =
-                                buildUserMessage(
-                                    title = title,
-                                    transcriptText = transcriptText,
-                                    existingTags = existingTags,
-                                ),
+                    val instructions = buildInstructions()
+                    val userMessage =
+                        buildUserMessage(
+                            title = title,
+                            transcriptText = transcriptText,
+                            existingTags = existingTags,
                         )
-
+                    // Anthropic or Gemini with the user's own key; null means the OpenAI path below.
                     val outputText =
-                        response.outputText?.takeIf { it.isNotBlank() }
-                            ?: response.output
-                                .orEmpty()
-                                .flatMap { it.content.orEmpty() }
-                                .filter { it.type == "output_text" }
-                                .joinToString("\n") { it.text.orEmpty() }
-                                .trim()
+                        byokVendorText.generateOrNull(instructions, userMessage, maxOutputTokens = 400)
+                            ?: run {
+                                val endpoint = endpointResolver.resolve()
+                                val response =
+                                    executeResponseRequest(
+                                        endpoint = endpoint,
+                                        instructions = instructions,
+                                        userMessage = userMessage,
+                                    )
+                                response.outputText?.takeIf { it.isNotBlank() }
+                                    ?: response.output
+                                        .orEmpty()
+                                        .flatMap { it.content.orEmpty() }
+                                        .filter { it.type == "output_text" }
+                                        .joinToString("\n") { it.text.orEmpty() }
+                                        .trim()
+                            }
 
                     if (outputText.isBlank()) {
                         throw IOException("OpenAI API returned no tag suggestions")
@@ -211,7 +217,7 @@ class OpenAiTagSuggestionService
         )
 
         private companion object {
-            const val MODEL_NAME = "gpt-5-mini"
+            const val MODEL_NAME = "gpt-6-luna"
             const val MAX_TAGS = 8
             val JSON_MEDIA_TYPE = "application/json".toMediaType()
         }

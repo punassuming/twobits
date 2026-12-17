@@ -19,6 +19,8 @@ import dev.scrybe.core.database.SpeakerSegmentDao
 import dev.scrybe.core.database.TranscriptDao
 import dev.scrybe.core.database.TransformProfileDao
 import dev.scrybe.core.datastore.AppPreferencesDataStore
+import dev.scrybe.core.localai.LocalSemanticSearch
+import dev.scrybe.core.localai.SearchableRecording
 import dev.scrybe.core.model.CustomRecordingType
 import dev.scrybe.core.model.ProviderType
 import dev.scrybe.core.model.RecordingMode
@@ -29,6 +31,8 @@ import dev.scrybe.service.recording.LiveStreamEvent
 import dev.scrybe.service.recording.RecordingForegroundService
 import dev.scrybe.service.recording.RecordingServiceActions
 import dev.scrybe.service.recording.RecordingSessionEvents
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,9 +64,41 @@ class CaptureViewModel
         private val sessionTransformCoordinator: SessionTransformCoordinator,
         private val preferencesDataStore: AppPreferencesDataStore,
         private val recordingSessionEvents: RecordingSessionEvents,
+        private val localSemanticSearch: LocalSemanticSearch,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(CaptureUiState())
         val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
+
+        private var meaningSearchJob: Job? = null
+
+        /**
+         * Looks for recordings that match [query] by meaning, on the phone, once the person stops
+         * typing. Does nothing until the embedding model is downloaded in Settings. Text matches
+         * show straight away; these only add recordings the words alone didn't find.
+         */
+        fun searchByMeaning(query: String) {
+            meaningSearchJob?.cancel()
+            val trimmed = query.trim()
+            if (trimmed.length < MIN_MEANING_QUERY_CHARS || !localSemanticSearch.isAvailable()) {
+                _uiState.value = _uiState.value.copy(meaningMatchIds = emptyList())
+                return
+            }
+            meaningSearchJob =
+                viewModelScope.launch {
+                    delay(MEANING_SEARCH_DEBOUNCE_MS)
+                    val recordings =
+                        _uiState.value.recentSessions.map { session ->
+                            SearchableRecording(
+                                id = session.id,
+                                title = session.title,
+                                tags = session.tags,
+                                transcript = session.transcriptPreview.orEmpty(),
+                            )
+                        }
+                    val matches = localSemanticSearch.rank(trimmed, recordings).orEmpty()
+                    _uiState.value = _uiState.value.copy(meaningMatchIds = matches)
+                }
+        }
 
         private val _transformDialog = MutableStateFlow<CaptureTransformDialogState?>(null)
         val transformDialog: StateFlow<CaptureTransformDialogState?> = _transformDialog.asStateFlow()
@@ -577,6 +613,8 @@ class CaptureViewModel
 
         private companion object {
             const val MAX_HISTORY = 120
+            const val MIN_MEANING_QUERY_CHARS = 3
+            const val MEANING_SEARCH_DEBOUNCE_MS = 400L
             val RECENT_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a")
         }
     }

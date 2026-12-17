@@ -14,6 +14,30 @@ tar xjf sherpa-onnx-whisper-tiny.tar.bz2
 Keep the pip version equal to the `sherpa-onnx-android` version in
 `apps/scrybe/core/local-ai/build.gradle.kts`.
 
+`check_vad.py` runs Scrybe's current on-device path: Silero voice detection, speech packed
+into windows of at most 28 seconds (`SpeechWindows.group`), then Whisper or Parakeet on each
+window. For every file it prints the old fixed-window result next to the speech-only one.
+
+```bash
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+tar xjf sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+.venv/bin/python -I scripts/local-models/check_vad.py silero_vad.onnx whisper sherpa-onnx-whisper-tiny tiny recording.wav
+.venv/bin/python -I scripts/local-models/check_vad.py silero_vad.onnx parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 recording.wav
+```
+
+`check_embeddings.py` runs Scrybe's "search by meaning" the way `LocalSemanticSearch` does:
+EmbeddingGemma 2 Text on the CPU, 256 numbers per passage, recordings cut into passages by the
+same rule as `RecordingEmbeddings.passagesOf`, and a match kept only when it beats the
+library's median score by 0.08 (`RecordingEmbeddings.matches`). Without a file it runs eight
+built-in searches, one of which should find nothing.
+
+```bash
+.venv/bin/pip install "litert-lm-api==0.20.1"
+curl -LO https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm
+.venv/bin/python -I scripts/local-models/check_embeddings.py embeddinggemma-2-text-270m.litertlm
+```
+
 `run_litertlm.py` runs a catalog `.litertlm` model the way the apps' `LiteRtLmEngine` does
 (CPU backend, the apps' sampler, a fresh conversation per prompt) on Scrybe's default summary
 prompt and Shelf Snap's listing prompt, which it reads from `VisionAnalysisService.kt`. Pass

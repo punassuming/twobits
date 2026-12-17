@@ -18,3 +18,7 @@ apps/scrybe/.gradle-user-home-ci/
 .artifacts/
 local.properties
 .claude/worktrees/
+
+# Python bytecode from the scripts/ checks
+__pycache__/
+*.pyc

@@ -12,6 +12,7 @@ import com.twobits.localai.ModelDownloadDiagnostics
 import com.twobits.localai.ModelDownloader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.scrybe.core.datastore.AppPreferencesDataStore
+import dev.scrybe.core.model.LocalEmbeddingModel
 import dev.scrybe.core.model.LocalWhisperModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,14 @@ class LocalModelManager
 
         override val llmStates: StateFlow<Map<LocalLlmModel, LocalModelState>> = llmCoordinator.states
 
+        private val _embeddingStates =
+            MutableStateFlow<Map<LocalEmbeddingModel, LocalModelState>>(
+                LocalEmbeddingModel.entries.associateWith { LocalModelState.Absent },
+            )
+
+        /** The "search by meaning" models; there is no choice to make, so no selection. */
+        val embeddingStates: StateFlow<Map<LocalEmbeddingModel, LocalModelState>> = _embeddingStates.asStateFlow()
+
         init {
             refreshWhisperStates()
             scope.launch {
@@ -92,6 +101,7 @@ class LocalModelManager
 
         private fun refreshWhisperStates() {
             _whisperStates.value = LocalWhisperModel.entries.associateWith { resolveWhisperState(it) }
+            _embeddingStates.value = LocalEmbeddingModel.entries.associateWith { resolveEmbeddingState(it) }
         }
 
         fun whisperModelDir(model: LocalWhisperModel): File? {
@@ -130,6 +140,7 @@ class LocalModelManager
                     debugLogStore.record(
                         whisperLogEntry(model, op = "model-download", success = true, durationMs = System.currentTimeMillis() - startedAtMs),
                     )
+                    ensureVadModel()
                 } catch (e: Exception) {
                     updateWhisperState(model, LocalModelState.Error(e.message ?: "Download failed"))
                     debugLogStore.record(
@@ -168,6 +179,9 @@ class LocalModelManager
                     debugLogStore.record(
                         whisperLogEntry(model, op = "model-import", success = true, durationMs = System.currentTimeMillis() - startedAtMs),
                     )
+                    // An import may be offline on purpose; this only tries, and transcription
+                    // works without it (fixed windows instead of speech-only ones).
+                    ensureVadModel()
                 } catch (e: Exception) {
                     updateWhisperState(model, LocalModelState.Error(e.message ?: "Import failed"))
                     debugLogStore.record(
@@ -224,6 +238,120 @@ class LocalModelManager
             }
         }
 
+        /** An installed embedding model's file, the default one first. */
+        fun activeEmbeddingModel(): Pair<File, LocalEmbeddingModel>? =
+            LocalEmbeddingModel.entries
+                .sortedBy { if (it == LocalEmbeddingModel.default) 0 else 1 }
+                .firstNotNullOfOrNull { model -> embeddingModelFile(model)?.let { it to model } }
+
+        private fun embeddingModelFile(model: LocalEmbeddingModel): File? = File(modelsDir, model.fileName).takeIf { it.isFile && it.length() > 0 }
+
+        private fun resolveEmbeddingState(model: LocalEmbeddingModel): LocalModelState = embeddingModelFile(model)?.let { LocalModelState.Ready(it.absolutePath) } ?: LocalModelState.Absent
+
+        suspend fun downloadEmbedding(model: LocalEmbeddingModel) {
+            if (_embeddingStates.value[model] is LocalModelState.Acquiring) return
+            withContext(Dispatchers.IO) {
+                val startedAtMs = System.currentTimeMillis()
+                try {
+                    updateEmbeddingState(model, LocalModelState.Acquiring(0))
+                    ModelDownloader.downloadFile(okHttpClient, model.downloadUrl, File(modelsDir, model.fileName), model.sha256) { progress ->
+                        updateEmbeddingState(model, LocalModelState.Acquiring(progress))
+                    }
+                    updateEmbeddingState(model, resolveEmbeddingState(model))
+                    debugLogStore.record(
+                        embeddingLogEntry(model, success = true, durationMs = System.currentTimeMillis() - startedAtMs),
+                    )
+                } catch (e: Exception) {
+                    updateEmbeddingState(model, LocalModelState.Error(e.message ?: "Download failed"))
+                    debugLogStore.record(
+                        embeddingLogEntry(
+                            model,
+                            success = false,
+                            message = e.message ?: "Download failed",
+                            stackTrace = e.stackTraceToString(),
+                            durationMs = System.currentTimeMillis() - startedAtMs,
+                        ),
+                    )
+                }
+            }
+        }
+
+        /** Removes the model and every recording vector made with it, so nothing derived from a recording is left behind. */
+        fun deleteEmbedding(model: LocalEmbeddingModel) {
+            File(modelsDir, model.fileName).delete()
+            ModelDownloader.deletePartialFile(File(modelsDir, model.fileName))
+            embeddingCacheDir(model).deleteRecursively()
+            updateEmbeddingState(model, LocalModelState.Absent)
+        }
+
+        /** Where a model's per-recording vectors are cached: app-private storage, not the shared models folder. */
+        fun embeddingCacheDir(model: LocalEmbeddingModel): File = File(context.filesDir, "embeddings/${model.name}")
+
+        /** LiteRT-LM's own compiled-model cache for the embedding engine. */
+        fun embeddingEngineCacheDir(): File = File(context.cacheDir, "litertlm-embedding")
+
+        private fun updateEmbeddingState(
+            model: LocalEmbeddingModel,
+            state: LocalModelState,
+        ) {
+            _embeddingStates.value = _embeddingStates.value + (model to state)
+        }
+
+        private fun embeddingLogEntry(
+            model: LocalEmbeddingModel,
+            success: Boolean,
+            message: String? = null,
+            stackTrace: String? = null,
+            durationMs: Long,
+        ) = DebugLogEntry(
+            timestampMs = System.currentTimeMillis(),
+            type = DebugLogEntryType.SERVICE_CALL,
+            op = "model-download",
+            endpoint = model.downloadUrl,
+            model = model.fileName,
+            success = success,
+            responseSnippet = message,
+            durationMs = durationMs,
+            stackTrace = stackTrace,
+        )
+
+        /** The voice-detection model, once it's on disk and checked. */
+        fun vadModelFile(): File? = File(modelsDir, VAD_FILE_NAME).takeIf { it.isFile && it.length() > 0 }
+
+        /**
+         * Fetches the voice-detection model (about 640 KB) if it isn't on disk yet. Best-effort:
+         * a failure is logged and transcription falls back to fixed windows. The checksum is
+         * pinned, so a changed or tampered file is never loaded.
+         */
+        suspend fun ensureVadModel() {
+            if (vadModelFile() != null) return
+            withContext(Dispatchers.IO) {
+                val startedAtMs = System.currentTimeMillis()
+                runCatching {
+                    ModelDownloader.downloadFile(okHttpClient, VAD_DOWNLOAD_URL, File(modelsDir, VAD_FILE_NAME), VAD_SHA256) { }
+                }.onFailure { e ->
+                    debugLogStore.record(
+                        DebugLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            type = DebugLogEntryType.SERVICE_CALL,
+                            op = "model-download",
+                            endpoint = VAD_DOWNLOAD_URL,
+                            model = VAD_FILE_NAME,
+                            success = false,
+                            responseSnippet = e.message ?: "Download failed",
+                            durationMs = System.currentTimeMillis() - startedAtMs,
+                            stackTrace = e.stackTraceToString(),
+                        ),
+                    )
+                }
+            }
+        }
+
+        /** Starts [ensureVadModel] without waiting, so the next transcription can use it. */
+        fun ensureVadModelInBackground() {
+            scope.launch { ensureVadModel() }
+        }
+
         private fun whisperLogEntry(
             model: LocalWhisperModel,
             op: String,
@@ -272,7 +400,10 @@ class LocalModelManager
          * this is the full set of names [orphanedFileDetails]/[deleteOrphanedFiles] treat as
          * legitimate, so only genuinely unaccounted-for bytes get flagged.
          */
-        private fun whisperKnownFileNames(): Set<String> = LocalWhisperModel.entries.flatMap { listOf(it.dirName, it.archiveName, "${it.archiveName}.part") }.toSet()
+        private fun whisperKnownFileNames(): Set<String> =
+            LocalWhisperModel.entries.flatMap { listOf(it.dirName, it.archiveName, "${it.archiveName}.part") }.toSet() +
+                setOf(VAD_FILE_NAME, "$VAD_FILE_NAME.part") +
+                LocalEmbeddingModel.entries.flatMap { listOf(it.fileName, "${it.fileName}.part") }
 
         private fun knownFileNames(): Set<String> = llmCoordinator.knownFileNames() + whisperKnownFileNames()
 
@@ -283,7 +414,9 @@ class LocalModelManager
         /** Every installed model file/directory on disk (Whisper + Gemma/Qwen), as (name, sizeBytes) pairs — for a storage viewer. */
         fun installedFileDetails(): List<Pair<String, Long>> =
             llmCoordinator.installedFileDetails() +
-                LocalWhisperModel.entries.mapNotNull { model -> whisperModelDir(model)?.let { model.dirName to ModelDownloader.sizeBytes(it) } }
+                LocalWhisperModel.entries.mapNotNull { model -> whisperModelDir(model)?.let { model.dirName to ModelDownloader.sizeBytes(it) } } +
+                listOfNotNull(vadModelFile()?.let { it.name to it.length() }) +
+                LocalEmbeddingModel.entries.mapNotNull { model -> embeddingModelFile(model)?.let { it.name to it.length() } }
 
         /** Absolute path to the directory models are stored under — informational only; not independently browsable outside the app (Android scopes `Android/data/<package>` to this app). */
         fun storageDirPath(): String = modelsDir.absolutePath
@@ -342,5 +475,11 @@ class LocalModelManager
                 throw IOException("Archive entry ${entry.name} points outside the model folder")
             }
             return outFile
+        }
+
+        private companion object {
+            const val VAD_FILE_NAME = "silero_vad.onnx"
+            const val VAD_DOWNLOAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+            const val VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
         }
     }

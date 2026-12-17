@@ -1,10 +1,10 @@
 package com.twobits.core.localmodels
 
 /** Which on-device model family a spec belongs to. */
-enum class LocalModelFamily { WHISPER, GEMMA, QWEN, MOONDREAM }
+enum class LocalModelFamily { WHISPER, PARAKEET, GEMMA, QWEN, MOONDREAM, LFM }
 
 /** What the model is used for. Drives which AI-config section surfaces it. */
-enum class LocalModelTask { TRANSCRIBE, TEXT, VISION }
+enum class LocalModelTask { TRANSCRIBE, TEXT, VISION, EMBED }
 
 /**
  * How a model's weights are obtained on-device. Archive-download and single-file-import are
@@ -13,9 +13,10 @@ enum class LocalModelTask { TRANSCRIBE, TEXT, VISION }
  */
 sealed interface LocalModelAcquisition {
     /**
-     * Downloaded archive that must be extracted on-device (Scrybe Whisper / sherpa-onnx). The
-     * extracted directory contains `$filePrefix-encoder.int8.onnx`, `$filePrefix-decoder.int8.onnx`
-     * and `$filePrefix-tokens.txt`.
+     * Downloaded archive that must be extracted on-device (Scrybe speech models / sherpa-onnx). A
+     * Whisper archive's directory contains `$filePrefix-encoder.int8.onnx`,
+     * `$filePrefix-decoder.int8.onnx` and `$filePrefix-tokens.txt`; a Parakeet archive's contains
+     * `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`.
      */
     data class DownloadArchive(
         val archiveName: String,

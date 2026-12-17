@@ -8,6 +8,19 @@ import com.twobits.core.localmodels.LocalModelTask
 private const val SHERPA_ASR_BASE_URL =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 
+/** Which sherpa-onnx recognizer a speech model's files are built for. */
+enum class SpeechEngineKind {
+    /** `$filePrefix-encoder`, `$filePrefix-decoder` and `$filePrefix-tokens.txt`. */
+    WHISPER,
+
+    /** NVIDIA NeMo transducer (Parakeet): `encoder`, `decoder`, `joiner` and `tokens.txt`. */
+    NEMO_TRANSDUCER,
+}
+
+/**
+ * Scrybe's on-device speech-to-text models. The name is historical: every entry was a Whisper
+ * model until Parakeet joined, and the enum name is also the persisted preference value.
+ */
 enum class LocalWhisperModel(
     override val displayName: String,
     override val description: String,
@@ -15,6 +28,7 @@ enum class LocalWhisperModel(
     val dirName: String,
     val filePrefix: String,
     override val sizeLabel: String,
+    val engine: SpeechEngineKind = SpeechEngineKind.WHISPER,
 ) : LocalModelSpec {
     TINY(
         displayName = "Whisper Tiny",
@@ -48,12 +62,32 @@ enum class LocalWhisperModel(
         filePrefix = "medium",
         sizeLabel = "~1.5 GB",
     ),
+
+    /**
+     * NVIDIA Parakeet TDT 0.6B v3, int8, as converted by sherpa-onnx. Detects the language on its
+     * own (25 European languages), so it ignores the spoken-language setting. Licensed CC-BY-4.0,
+     * which requires the attribution carried in [description].
+     */
+    PARAKEET_V3(
+        displayName = "Parakeet v3",
+        description = "Fast and accurate · 25 European languages · by NVIDIA, CC-BY-4.0",
+        archiveName = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        dirName = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+        filePrefix = "parakeet-tdt-0.6b-v3",
+        sizeLabel = "~640 MB",
+        engine = SpeechEngineKind.NEMO_TRANSDUCER,
+    ),
     ;
 
     val downloadUrl: String get() = "$SHERPA_ASR_BASE_URL$archiveName"
 
     override val id: String get() = name
-    override val family: LocalModelFamily get() = LocalModelFamily.WHISPER
+    override val family: LocalModelFamily
+        get() =
+            when (engine) {
+                SpeechEngineKind.WHISPER -> LocalModelFamily.WHISPER
+                SpeechEngineKind.NEMO_TRANSDUCER -> LocalModelFamily.PARAKEET
+            }
     override val task: LocalModelTask get() = LocalModelTask.TRANSCRIBE
     override val acquisition: LocalModelAcquisition
         get() = LocalModelAcquisition.DownloadArchive(archiveName, dirName, filePrefix, downloadUrl)

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -106,6 +107,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -213,6 +215,23 @@ fun CaptureScreen(
                             session.locationLabel?.contains(searchQuery, ignoreCase = true) == true ||
                             session.transcriptPreview?.contains(searchQuery, ignoreCase = true) == true
                     )
+            }
+        }
+
+    LaunchedEffect(searchQuery) { viewModel.searchByMeaning(searchQuery) }
+
+    // Recordings found by meaning that the words alone didn't find, in the model's order.
+    val meaningSessions =
+        remember(uiState.recentSessions, uiState.meaningMatchIds, filteredSessions, searchQuery, filterMode) {
+            if (searchQuery.isBlank()) {
+                emptyList()
+            } else {
+                val shown = filteredSessions.mapTo(HashSet()) { it.id }
+                val byId = uiState.recentSessions.associateBy { it.id }
+                uiState.meaningMatchIds
+                    .filter { it !in shown }
+                    .mapNotNull { byId[it] }
+                    .filter { filterMode == null || it.mode == filterMode }
             }
         }
 
@@ -373,7 +392,7 @@ fun CaptureScreen(
                         ) {
                             item(key = "intro") { IntroGuidanceSection() }
                         }
-                        if (filteredSessions.isEmpty() && searchQuery.isNotBlank()) {
+                        if (filteredSessions.isEmpty() && meaningSessions.isEmpty() && searchQuery.isNotBlank()) {
                             item(key = "no-results") {
                                 AppEmptyState(
                                     icon = Icons.Filled.SearchOff,
@@ -484,6 +503,25 @@ fun CaptureScreen(
                             }
                         } else {
                             items(filteredSessions, key = { it.id }) { session ->
+                                HomeSessionCard(
+                                    session = session,
+                                    isSelected = session.id in uiState.selectedSessionIds,
+                                    isSelecting = uiState.isSelecting,
+                                    onClick = {
+                                        if (uiState.isSelecting) {
+                                            viewModel.toggleSelection(session.id)
+                                        } else {
+                                            onNavigateToSessionDetail(session.id)
+                                        }
+                                    },
+                                    onLongClick = { viewModel.enterSelectionMode(session.id) },
+                                    onToggleFavorite = { viewModel.toggleFavorite(session.id, !session.isFavorite) },
+                                )
+                            }
+                        }
+                        if (meaningSessions.isNotEmpty()) {
+                            item(key = "meaning-header") { MeaningSectionHeader(count = meaningSessions.size) }
+                            items(meaningSessions, key = { "m-${it.id}" }) { session ->
                                 HomeSessionCard(
                                     session = session,
                                     isSelected = session.id in uiState.selectedSessionIds,
@@ -1801,6 +1839,38 @@ private fun TaskNudgeBanner(
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
+    }
+}
+
+/** Heads the recordings that on-device search found by meaning rather than by the words typed. */
+@Composable
+private fun MeaningSectionHeader(count: Int) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .scrybeContentWidth()
+                .padding(top = 16.dp, bottom = 8.dp, start = 4.dp, end = 4.dp)
+                .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            Icons.Filled.AutoAwesome,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = "Related by meaning",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

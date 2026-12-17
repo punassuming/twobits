@@ -3,7 +3,9 @@ package dev.scrybe.core.localai
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import dev.scrybe.core.model.SpeechEngineKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,9 +24,16 @@ internal class LocalTranscriptionTimeoutException(
             "(sherpa-onnx has no cancel/interrupt API for a blocking decode() call)",
     )
 
+/**
+ * Runs one on-device speech model through sherpa-onnx's offline recognizer: a Whisper model, or
+ * a Parakeet (NeMo transducer) model when [engine] says so.
+ */
 internal class WhisperEngine(
     modelDir: File,
     filePrefix: String = "tiny",
+    /** A Whisper language code, or "" to let a multilingual model detect it. See [WhisperLanguage]. Parakeet ignores it. */
+    language: String = "en",
+    engine: SpeechEngineKind = SpeechEngineKind.WHISPER,
 ) : Closeable {
     private val recognizer: OfflineRecognizer
 
@@ -48,18 +57,33 @@ internal class WhisperEngine(
         // process (no JNI exception to catch, so runCatching upstream never sees it) — every
         // inference on that tier crashed the app outright. Falling back to fp32 here keeps
         // construction on the Kotlin side, where a missing model can fail as a normal exception.
-        val encoderPath = resolveModelFile(modelDir, "$filePrefix-encoder").absolutePath
-        val decoderPath = resolveModelFile(modelDir, "$filePrefix-decoder").absolutePath
-        val tokensPath = File(modelDir, "$filePrefix-tokens.txt").absolutePath
+        val modelConfig =
+            when (engine) {
+                SpeechEngineKind.WHISPER ->
+                    OfflineModelConfig(
+                        whisper =
+                            OfflineWhisperModelConfig(
+                                encoder = resolveModelFile(modelDir, "$filePrefix-encoder").absolutePath,
+                                decoder = resolveModelFile(modelDir, "$filePrefix-decoder").absolutePath,
+                                language = language,
+                                task = "transcribe",
+                            ),
+                        tokens = File(modelDir, "$filePrefix-tokens.txt").absolutePath,
+                    )
 
-        val whisperConfig =
-            OfflineWhisperModelConfig(
-                encoder = encoderPath,
-                decoder = decoderPath,
-                language = "en",
-                task = "transcribe",
-            )
-        val modelConfig = OfflineModelConfig(whisper = whisperConfig, tokens = tokensPath)
+                // Same missing-file guard as Whisper's: a bad path aborts the process natively.
+                SpeechEngineKind.NEMO_TRANSDUCER ->
+                    OfflineModelConfig(
+                        transducer =
+                            OfflineTransducerModelConfig(
+                                encoder = resolveModelFile(modelDir, "encoder").absolutePath,
+                                decoder = resolveModelFile(modelDir, "decoder").absolutePath,
+                                joiner = resolveModelFile(modelDir, "joiner").absolutePath,
+                            ),
+                        tokens = requireFile(File(modelDir, "tokens.txt")).absolutePath,
+                        modelType = "nemo_transducer",
+                    )
+            }
         val config = OfflineRecognizerConfig(modelConfig = modelConfig)
         recognizer = OfflineRecognizer(config = config)
     }
@@ -81,6 +105,7 @@ internal class WhisperEngine(
         onChunkDecoded: ((index: Int, total: Int, elapsedMs: Long) -> Unit)? = null,
     ): String {
         require(sampleRate > 0) { "sampleRate must be positive, was $sampleRate" }
+        if (samples.isEmpty()) return ""
         val chunkSize = CHUNK_SECONDS * sampleRate
         if (samples.size <= chunkSize) {
             // Mirrors the between-chunk checkpoint below — a short recording is otherwise the
@@ -110,6 +135,29 @@ internal class WhisperEngine(
             if (chunkText.isNotBlank()) parts += chunkText
             offset = end
             index++
+        }
+        return parts.joinToString(" ")
+    }
+
+    /**
+     * Decodes only the speech that voice detection found: each window holds at most 28 seconds
+     * of speech (see [SpeechWindows.group]). No windows means nobody spoke, so nothing is
+     * decoded and the transcript is empty, where a fixed window would have made text up.
+     */
+    suspend fun transcribeSpeech(
+        samples: FloatArray,
+        sampleRate: Int,
+        windows: List<List<SampleSpan>>,
+        onChunkDecoded: ((index: Int, total: Int, elapsedMs: Long) -> Unit)? = null,
+    ): String {
+        require(sampleRate > 0) { "sampleRate must be positive, was $sampleRate" }
+        val parts = mutableListOf<String>()
+        windows.forEachIndexed { index, window ->
+            currentCoroutineContext().ensureActive()
+            val startedAtMs = System.currentTimeMillis()
+            val text = decodeChunk(SpeechWindows.samplesOf(samples, window), sampleRate)
+            onChunkDecoded?.invoke(index, windows.size, System.currentTimeMillis() - startedAtMs)
+            if (text.isNotBlank()) parts += text
         }
         return parts.joinToString(" ")
     }
@@ -191,6 +239,11 @@ internal class WhisperEngine(
             val fp32 = File(modelDir, "$baseName.onnx")
             if (fp32.exists()) return fp32
             error("No $baseName model file found in ${modelDir.absolutePath} (checked .int8.onnx and .onnx)")
+        }
+
+        fun requireFile(file: File): File {
+            check(file.exists()) { "No ${file.name} found in ${file.parentFile?.absolutePath}" }
+            return file
         }
     }
 }

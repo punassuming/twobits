@@ -2,6 +2,7 @@ package dev.scrybe.core.transforms
 
 import dev.scrybe.core.model.OpenAiTransformModel
 import dev.scrybe.core.model.ProviderType
+import dev.scrybe.core.transcription.ByokVendorText
 import dev.scrybe.core.transcription.OpenAiEndpointResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,12 +22,24 @@ class OpenAiTransformationProvider
         private val okHttpClient: OkHttpClient,
         private val json: Json,
         private val endpointResolver: OpenAiEndpointResolver,
+        private val byokVendorText: ByokVendorText,
     ) : TransformationProvider {
         override val providerType: ProviderType = ProviderType.OPENAI
 
         override suspend fun transform(input: TransformInput): Result<TransformResult> =
             runCatching {
                 withContext(Dispatchers.IO) {
+                    // Anthropic or Gemini with the user's own key. The profile's OpenAI model
+                    // override doesn't apply there: that vendor's model comes from settings.
+                    byokVendorText.routeOrNull()?.let { route ->
+                        val text =
+                            byokVendorText
+                                .generateOrNull(renderInstructions(input), buildUserMessage(input), MAX_OUTPUT_TOKENS)
+                                ?.takeIf { it.isNotBlank() }
+                                ?: throw IOException("${route.vendor.displayName} returned no transformed text")
+                        return@withContext TransformResult(transformedText = text, modelName = route.model)
+                    }
+
                     val endpoint = endpointResolver.resolve()
 
                     val modelName =
@@ -51,7 +64,7 @@ class OpenAiTransformationProvider
                                             ),
                                     ),
                                 ),
-                            maxOutputTokens = 2000,
+                            maxOutputTokens = MAX_OUTPUT_TOKENS,
                         )
 
                     val request =
@@ -180,6 +193,7 @@ class OpenAiTransformationProvider
         )
 
         private companion object {
+            const val MAX_OUTPUT_TOKENS = 2000
             const val TRANSCRIPT_PLACEHOLDER = "{{transcript}}"
             const val COMBINED_TRANSCRIPTS_PLACEHOLDER = "{{combined_transcripts}}"
             const val TEXT_PLACEHOLDER = "{{text}}"

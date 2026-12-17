@@ -38,6 +38,7 @@ dependencies {
     implementation(project(":core:datastore"))
     implementation(project(":core:transcription"))
     implementation(project(":core:transforms"))
+    implementation(project(":core:local-ai"))
     implementation(project(":service:recording"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
