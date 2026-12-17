@@ -13,6 +13,7 @@ import com.twobits.core.pro.UsageCounterPolicy
 object ScrybePlan {
     const val TRANSCRIBE_MONTHLY_LIMIT = 300
     const val TRANSFORM_MONTHLY_LIMIT = 300
+    const val EMBED_MONTHLY_LIMIT = 3000
 
     val plan =
         AppPlan(
@@ -40,6 +41,12 @@ object ScrybePlan {
                         label = "AI transforms",
                         usageCounter = UsageCounterPolicy(TRANSFORM_MONTHLY_LIMIT, "runs"),
                         defaultManagedModel = "gpt-6-luna",
+                    ),
+                    ManagedFeaturePolicy(
+                        opKey = "scrybe.embed",
+                        label = "Search by meaning",
+                        usageCounter = UsageCounterPolicy(EMBED_MONTHLY_LIMIT, "requests"),
+                        defaultManagedModel = "text-embedding-3-small",
                     ),
                 ),
         )

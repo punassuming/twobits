@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +73,7 @@ import com.twobits.design.components.ModelStorageSection
 import com.twobits.design.components.SettingsRowDefaults
 import com.twobits.design.components.SettingsSwitchRow
 import com.twobits.design.components.TwoBitsTopAppBar
+import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
 import dev.scrybe.core.localai.ModelFileDetector
@@ -106,6 +108,9 @@ fun AIConfigScreen(
     val selectedWhisperModel by viewModel.selectedWhisperModel.collectAsState()
     val llmStates by viewModel.llmStates.collectAsState()
     val embeddingStates by viewModel.embeddingStates.collectAsState()
+    val searchByMeaningSource by viewModel.searchByMeaningSource.collectAsState()
+    val cloudEmbeddingModel by viewModel.cloudEmbeddingModel.collectAsState()
+    val cloudEmbeddingKeyMissing by viewModel.cloudEmbeddingKeyMissing.collectAsState()
     val selectedLlmModel by viewModel.selectedLlmModel.collectAsState()
     val orphanedFileDetails by viewModel.orphanedFileDetails.collectAsState()
     val installedFileDetails by viewModel.installedFileDetails.collectAsState()
@@ -150,6 +155,20 @@ fun AIConfigScreen(
                 else -> "byok"
             },
         )
+
+    val searchMode =
+        executionModeFromSegment(
+            when {
+                searchByMeaningSource != "CLOUD" -> "local"
+                hasPro -> "pro"
+                else -> "byok"
+            },
+        )
+    // Keys are saved in two places above (OpenAI's, and the other vendors'), so look again
+    // whenever either changes or another model is picked.
+    LaunchedEffect(cloudEmbeddingModel, uiState.apiKey, byokState.vendor, byokState.hasSavedKey) {
+        viewModel.refreshCloudEmbeddingKeyState(cloudEmbeddingModel)
+    }
 
     Scaffold(
         topBar = {
@@ -233,7 +252,9 @@ fun AIConfigScreen(
                         )
                         LocalModelPanel(
                             sectionLabel = "Search by meaning",
-                            sectionSubtitle = "Find recordings by what they're about, not only the words you type. Runs on this phone.",
+                            sectionSubtitle =
+                                "Find recordings by what they're about, not only the words you type. Runs on this phone; " +
+                                    "a cloud model can be picked instead in Configuration.",
                             models = LocalEmbeddingModel.entries.toList(),
                             status = { (embeddingStates[it] ?: LocalModelState.Absent).toStatus() },
                             selected = LocalEmbeddingModel.default,
@@ -439,6 +460,66 @@ fun AIConfigScreen(
                         }
                     }
 
+                    AiSectionCard(
+                        icon = Icons.Default.Search,
+                        title = "Search by meaning",
+                        chip = { if (searchMode == ExecutionMode.BYOK && cloudEmbeddingKeyMissing) AiNoKeyChip() },
+                    ) {
+                        AiSourceSegment(
+                            selected = searchMode.toSegment(),
+                            hasPro = hasPro,
+                            onChange = { seg ->
+                                val mode = executionModeFromSegment(seg)
+                                viewModel.setSearchByMeaningSource(if (mode == ExecutionMode.LOCAL) "LOCAL" else "CLOUD")
+                            },
+                        )
+                        when (searchMode) {
+                            ExecutionMode.PRO -> {
+                                AiProManagedCard(
+                                    description =
+                                        "Search by meaning through TwoBits Pro. Recording titles, tags and transcript " +
+                                            "text go to OpenAI to be compared.",
+                                )
+                            }
+
+                            ExecutionMode.BYOK, ExecutionMode.OFF -> {
+                                if (cloudEmbeddingKeyMissing) {
+                                    AiNoKeyWarning(text = embeddingKeyHint(cloudEmbeddingModel.vendor))
+                                }
+                                Text(
+                                    "Embedding model",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                ModelRadioList(
+                                    models = CloudEmbeddingModel.entries.toList(),
+                                    selected = cloudEmbeddingModel,
+                                    onSelect = { viewModel.setCloudEmbeddingModel(it) },
+                                    name = { it.title },
+                                    subtitle = { it.supportingText },
+                                    costLabel = { it.costLabel },
+                                )
+                                Text(
+                                    "Recording titles, tags and transcript text go to the model's company with your key.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            ExecutionMode.LOCAL -> {
+                                LocalModelPicker(
+                                    models = LocalEmbeddingModel.entries.toList(),
+                                    status = { (embeddingStates[it] ?: LocalModelState.Absent).toStatus() },
+                                    selected = LocalEmbeddingModel.default,
+                                    onSelect = {},
+                                    name = { it.displayName },
+                                    sizeLabel = { it.sizeLabel },
+                                    onManageModels = { selectedTab = 1 },
+                                )
+                            }
+                        }
+                    }
+
                     AiSectionCard(icon = Icons.Default.Insights, title = "Analysis") {
                         SettingsSwitchRow(
                             contentPadding = SettingsRowDefaults.insetContentPadding,
@@ -490,6 +571,14 @@ fun AIConfigScreen(
         )
     }
 }
+
+/** Where to add the key a cloud embedding model needs: OpenAI's has its own panel, the rest share one. */
+private fun embeddingKeyHint(vendor: CloudLlmVendor): String =
+    if (vendor == CloudLlmVendor.OPENAI) {
+        "No OpenAI key yet. Add it in the credentials panel above."
+    } else {
+        "No ${vendor.displayName} key yet. Pick ${vendor.displayName} under \"Your own key: text AI\" above to add one."
+    }
 
 /**
  * Fallback for a picked file [ModelFileDetector] couldn't identify from its name alone (a

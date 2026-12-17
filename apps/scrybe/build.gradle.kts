@@ -122,4 +122,6 @@ tasks.register("sharedUnitTest") {
     // shared/ passes locally and gates nothing in CI.
     dependsOn(gradle.includedBuild("shared").task(":local-models:test"))
     dependsOn(gradle.includedBuild("shared").task(":debug-log:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":local-ai:testDebugUnitTest"))
 }

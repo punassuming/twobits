@@ -287,6 +287,14 @@ class LocalModelManager
         /** Where a model's per-recording vectors are cached: app-private storage, not the shared models folder. */
         fun embeddingCacheDir(model: LocalEmbeddingModel): File = File(context.filesDir, "embeddings/${model.name}")
 
+        /**
+         * Where vectors made by a cloud embedding model are cached on the phone, one folder per
+         * model and vector size ([vectorId], e.g. "text-embedding-3-small-768").
+         */
+        fun cloudEmbeddingCacheDir(vectorId: String): File = File(cloudEmbeddingCacheRoot(), vectorId.replace(UNSAFE_FILE_CHARS, "_"))
+
+        fun cloudEmbeddingCacheRoot(): File = File(context.filesDir, "embeddings/cloud")
+
         /** LiteRT-LM's own compiled-model cache for the embedding engine. */
         fun embeddingEngineCacheDir(): File = File(context.cacheDir, "litertlm-embedding")
 
@@ -478,6 +486,7 @@ class LocalModelManager
         }
 
         private companion object {
+            val UNSAFE_FILE_CHARS = Regex("[^A-Za-z0-9._-]")
             const val VAD_FILE_NAME = "silero_vad.onnx"
             const val VAD_DOWNLOAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
             const val VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"

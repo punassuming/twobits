@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Shared: a common client for cloud embeddings from OpenAI and Google Gemini (used by Scrybe only), and CI now runs the shared network and on-device AI library tests
+
 ### Fixes
 
 ## 0.24.1 (2026-12-17)

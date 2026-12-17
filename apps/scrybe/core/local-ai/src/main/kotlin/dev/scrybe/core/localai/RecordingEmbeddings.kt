@@ -16,7 +16,13 @@ data class SearchableRecording(
 )
 
 /**
- * The plain parts of on-device "search by meaning": how a recording is split into passages,
+ * How a model wants its text: EmbeddingGemma and Gemini Embedding 2 read search prompts written
+ * into the text ("task: search result | query: …"); OpenAI's models take the text as it is.
+ */
+enum class EmbeddingPromptStyle { TASK_PROMPTS, PLAIN }
+
+/**
+ * The plain parts of "search by meaning", on the phone or in the cloud: how a recording is split into passages,
  * how its vectors are cached on disk, and which scores count as a match. No native code, so
  * all of it is unit-tested; `scripts/local-models/check_embeddings.py` runs the same steps in
  * Python against the real model.
@@ -25,14 +31,34 @@ internal object RecordingEmbeddings {
     /** About 300 tokens, well inside the 512-token input the engine is opened with. */
     const val PASSAGE_CHARS = 1_200
 
-    /** EmbeddingGemma's search prompts: queries and documents are embedded differently. */
-    fun queryText(query: String): String = "task: search result | query: ${query.trim()}"
+    /** With search prompts, queries and documents are embedded differently. */
+    fun queryText(
+        query: String,
+        style: EmbeddingPromptStyle = EmbeddingPromptStyle.TASK_PROMPTS,
+    ): String =
+        when (style) {
+            EmbeddingPromptStyle.TASK_PROMPTS -> "task: search result | query: ${query.trim()}"
+            EmbeddingPromptStyle.PLAIN -> query.trim()
+        }
 
     /** A title passage (title and tags), then the transcript in pieces cut at spaces. */
-    fun passagesOf(recording: SearchableRecording): List<String> {
-        val title = recording.title.ifBlank { "none" }
+    fun passagesOf(
+        recording: SearchableRecording,
+        style: EmbeddingPromptStyle = EmbeddingPromptStyle.TASK_PROMPTS,
+    ): List<String> {
+        val title =
+            recording.title.ifBlank {
+                if (style == EmbeddingPromptStyle.TASK_PROMPTS) "none" else "Untitled recording"
+            }
         val head = if (recording.tags.isEmpty()) title else "$title · ${recording.tags.joinToString(", ")}"
-        val passages = mutableListOf("title: $title | text: $head")
+
+        fun passage(text: String) =
+            when (style) {
+                EmbeddingPromptStyle.TASK_PROMPTS -> "title: $title | text: $text"
+                EmbeddingPromptStyle.PLAIN -> "$title\n$text"
+            }
+        val passages =
+            mutableListOf(if (style == EmbeddingPromptStyle.TASK_PROMPTS) passage(head) else head)
         val text =
             recording.transcript
                 .split(WHITESPACE)
@@ -46,7 +72,7 @@ internal object RecordingEmbeddings {
                 if (cut > start) end = cut
             }
             val piece = text.substring(start, end).trim()
-            if (piece.isNotEmpty()) passages += "title: $title | text: $piece"
+            if (piece.isNotEmpty()) passages += passage(piece)
             start = end
         }
         return passages
@@ -129,11 +155,16 @@ internal object RecordingEmbeddings {
     /**
      * Which recordings count as matches, best first. EmbeddingGemma scores almost any pair of
      * texts around 0.55 to 0.65, so a fixed cut-off can't tell a match from noise. A match
-     * instead has to beat the library's typical (median) score by [MARGIN]. With only a few
-     * recordings the median says little, so [DEFAULT_BASELINE], measured on test recordings,
-     * stands in.
+     * instead has to beat the library's typical (median) score by [margin]. With only a few
+     * recordings the median says little, so [defaultBaseline] stands in. The defaults,
+     * [DEFAULT_BASELINE] and [MARGIN], were measured for EmbeddingGemma on test recordings; cloud
+     * models bring their own.
      */
-    fun matches(scores: Map<String, Float>): List<String> {
+    fun matches(
+        scores: Map<String, Float>,
+        defaultBaseline: Float = DEFAULT_BASELINE,
+        margin: Float = MARGIN,
+    ): List<String> {
         if (scores.isEmpty()) return emptyList()
         val sorted = scores.values.sorted()
         val baseline =
@@ -141,10 +172,10 @@ internal object RecordingEmbeddings {
                 val mid = sorted.size / 2
                 if (sorted.size % 2 == 0) (sorted[mid - 1] + sorted[mid]) / 2 else sorted[mid]
             } else {
-                DEFAULT_BASELINE
+                defaultBaseline
             }
         return scores.entries
-            .filter { it.value >= baseline + MARGIN }
+            .filter { it.value >= baseline + margin }
             .sortedByDescending { it.value }
             .take(MAX_MATCHES)
             .map { it.key }

@@ -63,6 +63,8 @@ class AppPreferencesDataStore
             val TASKFORGE_ACTION = stringPreferencesKey("taskforge_action")
             val CLOUD_TRANSCRIPTION_MODEL = stringPreferencesKey("cloud_transcription_model")
             val BYOK_VENDOR = stringPreferencesKey("byok_vendor")
+            val SEARCH_BY_MEANING_SOURCE = stringPreferencesKey("search_by_meaning_source")
+            val CLOUD_EMBEDDING_MODEL = stringPreferencesKey("cloud_embedding_model")
 
             fun byokVendorModel(vendorWireId: String) = stringPreferencesKey("byok_model_$vendorWireId")
 
@@ -241,6 +243,29 @@ class AppPreferencesDataStore
             modelApiName: String,
         ) {
             context.dataStore.edit { prefs -> prefs[Keys.byokVendorModel(vendorWireId)] = modelApiName }
+        }
+
+        /**
+         * Where "search by meaning" makes its vectors: "LOCAL" (the on-device model, the default,
+         * so nothing leaves the phone unless the person picks otherwise) or "CLOUD" (Pro through
+         * the TwoBits Worker, or the person's own key).
+         */
+        val searchByMeaningSource: Flow<String> =
+            context.dataStore.data.map { prefs -> prefs[Keys.SEARCH_BY_MEANING_SOURCE] ?: "LOCAL" }
+
+        suspend fun setSearchByMeaningSource(source: String) {
+            context.dataStore.edit { prefs -> prefs[Keys.SEARCH_BY_MEANING_SOURCE] = source }
+        }
+
+        /**
+         * The hosted embedding model for the person's own key: an api name from
+         * `com.twobits.network.llm.CloudEmbeddingModel`, or null for its default.
+         */
+        val cloudEmbeddingModel: Flow<String?> =
+            context.dataStore.data.map { prefs -> prefs[Keys.CLOUD_EMBEDDING_MODEL] }
+
+        suspend fun setCloudEmbeddingModel(apiName: String) {
+            context.dataStore.edit { prefs -> prefs[Keys.CLOUD_EMBEDDING_MODEL] = apiName }
         }
 
         val cloudTranscriptionModel: Flow<OpenAiTranscriptionModel> =

@@ -38,6 +38,26 @@ class RecordingEmbeddingsTest {
     }
 
     @Test
+    fun `plain passages carry the title without search prompts`() {
+        val passages =
+            RecordingEmbeddings.passagesOf(
+                recording("hello there", tags = listOf("work")),
+                EmbeddingPromptStyle.PLAIN,
+            )
+        assertEquals(listOf("Team sync · work", "Team sync\nhello there"), passages)
+        assertEquals("Untitled recording", RecordingEmbeddings.passagesOf(recording("", title = ""), EmbeddingPromptStyle.PLAIN)[0])
+        assertEquals("budget", RecordingEmbeddings.queryText("  budget ", EmbeddingPromptStyle.PLAIN))
+        assertEquals("task: search result | query: budget", RecordingEmbeddings.queryText("budget"))
+    }
+
+    @Test
+    fun `a model's own baseline and margin decide small-library matches`() {
+        val scores = mapOf("a" to 0.36f, "b" to 0.30f)
+        assertEquals(emptyList<String>(), RecordingEmbeddings.matches(scores))
+        assertEquals(listOf("a"), RecordingEmbeddings.matches(scores, defaultBaseline = 0.25f, margin = 0.10f))
+    }
+
+    @Test
     fun `the cache key changes with the passages, model and size`() {
         val passages = listOf("a", "b")
         val key = RecordingEmbeddings.cacheKey("M", 256, passages)

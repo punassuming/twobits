@@ -17,6 +17,7 @@ import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.design.ThemeMode
 import com.twobits.localai.work.SharedModelDownloadWorker
+import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.securestore.SharedCredentialId
 import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -183,6 +185,36 @@ class SettingsViewModel
         val selectedWhisperModel: StateFlow<LocalWhisperModel> = localModelManager.selectedWhisperModel
         val llmStates: StateFlow<Map<LocalLlmModel, LocalModelState>> = localModelManager.llmStates
         val embeddingStates: StateFlow<Map<LocalEmbeddingModel, LocalModelState>> = localModelManager.embeddingStates
+
+        /** "LOCAL" or "CLOUD": where search by meaning makes its vectors. */
+        val searchByMeaningSource: StateFlow<String> =
+            preferencesDataStore.searchByMeaningSource
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "LOCAL")
+
+        /** The embedding model used with the person's own key (Pro always uses the Worker's). */
+        val cloudEmbeddingModel: StateFlow<CloudEmbeddingModel> =
+            preferencesDataStore.cloudEmbeddingModel
+                .map { CloudEmbeddingModel.fromApiName(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CloudEmbeddingModel.default)
+
+        private val _cloudEmbeddingKeyMissing = MutableStateFlow(false)
+
+        /** True when there's no saved key for the chosen embedding model's vendor. */
+        val cloudEmbeddingKeyMissing: StateFlow<Boolean> = _cloudEmbeddingKeyMissing.asStateFlow()
+
+        fun refreshCloudEmbeddingKeyState(model: CloudEmbeddingModel) {
+            viewModelScope.launch {
+                _cloudEmbeddingKeyMissing.value = apiKeyProvider.getVendorKey(model.vendor).isNullOrBlank()
+            }
+        }
+
+        fun setSearchByMeaningSource(source: String) {
+            viewModelScope.launch { preferencesDataStore.setSearchByMeaningSource(source) }
+        }
+
+        fun setCloudEmbeddingModel(model: CloudEmbeddingModel) {
+            viewModelScope.launch { preferencesDataStore.setCloudEmbeddingModel(model.apiName) }
+        }
 
         private val _orphanedFileDetails = MutableStateFlow<List<Pair<String, Long>>>(emptyList())
         val orphanedFileDetails: StateFlow<List<Pair<String, Long>>> = _orphanedFileDetails.asStateFlow()
