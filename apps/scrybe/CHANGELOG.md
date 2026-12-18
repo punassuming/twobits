@@ -16,6 +16,7 @@
 * Licences lists the on-device models and open-source software
 
 * Targets Android 16 (API 36); CI and the dev container install platform 36 and build-tools 36.0.0
+* Robolectric screen tests keep rendering at API 35, because Robolectric needs JDK 21 for API 36 and CI runs JDK 17
 
 ### Fixes
 

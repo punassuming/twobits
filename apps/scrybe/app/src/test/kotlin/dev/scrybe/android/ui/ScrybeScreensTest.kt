@@ -33,7 +33,8 @@ import javax.inject.Inject
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
-@Config(application = HiltTestApplication::class, sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+// Robolectric runs API 36 only on JDK 21+, and CI uses JDK 17, so the screens render at API 35.
+@Config(application = HiltTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScrybeScreensTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
