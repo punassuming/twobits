@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -66,7 +67,7 @@ class OpenAiTranscriptionProvider
                                 ),
                             )
                         }
-                        val transcriptText = parts.joinToString(separator = "\n\n")
+                        val transcriptText = TranscriptSeams.join(parts)
 
                         TranscriptResult(
                             text = transcriptText.trim(),
@@ -194,7 +195,31 @@ class OpenAiTranscriptionProvider
                         )
                     }
                     val body = response.body?.string() ?: throw IllegalStateException("Empty response body")
-                    val text = json.decodeFromString<OpenAiTranscriptionResponse>(body).text
+                    val parsed = json.decodeFromString<OpenAiTranscriptionResponse>(body)
+                    val text = parsed.text
+                    val outputTokens = parsed.usage?.outputTokens
+                    if (outputTokens != null && outputTokens >= OUTPUT_TOKEN_WARNING) {
+                        // The gpt-4o family stops writing at about 2,048 output tokens and still
+                        // answers 200, so a cut-off transcript looks like a normal one. Chunks are
+                        // kept short to stay clear of this; a hit means the chunk length needs
+                        // lowering, so it is logged even with debug off.
+                        Log.w(TAG, "Transcription of ${audioFile.name} used $outputTokens output tokens; text may be cut off")
+                        debugLogStore.record(
+                            DebugLogEntry(
+                                timestampMs = System.currentTimeMillis(),
+                                type = DebugLogEntryType.AI_CALL,
+                                op = "transcribe",
+                                endpoint = "/v1/audio/transcriptions",
+                                model = options.model,
+                                requestSummary = "file=${audioFile.name}",
+                                success = false,
+                                httpStatus = response.code,
+                                responseSnippet = "Possibly cut off: $outputTokens output tokens, ${text.length} chars",
+                                durationMs = System.currentTimeMillis() - startedAtMs,
+                            ),
+                        )
+                        recorded = true
+                    }
                     recordOnce(success = true, httpStatus = response.code, snippet = "${text.length} chars")
                     text
                 }
@@ -219,6 +244,12 @@ class OpenAiTranscriptionProvider
         @Serializable
         private data class OpenAiTranscriptionResponse(
             val text: String,
+            val usage: Usage? = null,
+        )
+
+        @Serializable
+        private data class Usage(
+            @SerialName("output_tokens") val outputTokens: Int? = null,
         )
 
         private fun File.toMediaType(): String =
@@ -236,5 +267,6 @@ class OpenAiTranscriptionProvider
             const val TAG = "OpenAiTranscription"
             const val MAX_CHUNK_ATTEMPTS = 3
             const val RETRY_BASE_DELAY_MS = 2_000L
+            const val OUTPUT_TOKEN_WARNING = 2_000
         }
     }

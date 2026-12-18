@@ -32,14 +32,13 @@ class BatchTranscriptionService
             providerType: ProviderType,
             options: TranscriptionOptions = TranscriptionOptions(),
         ): Result<BatchTranscriptResult> {
-            // OpenAiAudioChunker exists for one reason its name gives away: OpenAI's per-request
-            // upload cap (~25 MB, split at 20 MB here). An on-device run uploads nothing, and
-            // WhisperEngine already sub-chunks the decoded samples into 30s windows in memory, so
-            // routing LOCAL through the file chunker was pure harm: every chunk constructed a fresh
-            // WhisperEngine (a full model load from disk each time), and any format the chunker
-            // can't split (WAV/MP3/OGG — all offered as recording formats; WAV at the default
-            // 48 kHz crosses 20 MB in about 3.5 minutes) failed a local transcription with a
-            // "re-record in M4A for upload" error for an upload that was never going to happen.
+            // OpenAiAudioChunker exists for cloud limits: OpenAI's per-request upload cap (~25 MB,
+            // split at 20 MB here) and the newer models' limits on length (see AudioChunkPlan).
+            // An on-device run uploads nothing, and the local provider streams the recording in
+            // segments itself, so routing LOCAL through the file chunker was pure harm: every
+            // chunk constructed a fresh WhisperEngine (a full model load from disk each time),
+            // and any format the chunker can't split failed a local transcription with an
+            // upload error for an upload that was never going to happen.
             val audioChunks =
                 if (providerType == ProviderType.LOCAL) {
                     listOf(audioFile)
@@ -82,6 +81,15 @@ class BatchTranscriptionService
             providerType: ProviderType,
             options: TranscriptionOptions,
         ): Result<BatchTranscriptResult> {
+            // Saved chunks from an attempt cut a different way (an older build split by size
+            // only) don't line up with this attempt's chunks, so stitching them in would repeat
+            // or skip audio. Start over rather than resume in that case.
+            val saved = chunkDao.getChunksForSession(sessionId)
+            if (saved.any { it.totalChunks != totalChunks }) {
+                Log.i(TAG, "Session $sessionId has saved chunks from a different split; starting over")
+                chunkDao.deleteForSession(sessionId)
+            }
+            chunkProgressTracker.update(completed = 0, total = totalChunks)
             for ((index, chunkFile) in audioChunks.withIndex()) {
                 val existing = chunkDao.getChunkByIndex(sessionId, index)
                 if (existing?.status == CHUNK_STATUS_DONE) {
@@ -118,12 +126,15 @@ class BatchTranscriptionService
                 )
                 chunkProgressTracker.update(completed = index + 1, total = totalChunks)
             }
+            // Chunks overlap by a second or two (see AudioChunkPlan), so their edges are merged
+            // rather than just placed side by side.
             val fullText =
-                chunkDao
-                    .getChunksForSession(sessionId)
-                    .sortedBy { it.chunkIndex }
-                    .mapNotNull { it.text }
-                    .joinToString("\n\n")
+                TranscriptSeams.join(
+                    chunkDao
+                        .getChunksForSession(sessionId)
+                        .sortedBy { it.chunkIndex }
+                        .mapNotNull { it.text },
+                )
             chunkDao.deleteForSession(sessionId)
             return Result.success(
                 BatchTranscriptResult(text = fullText.trim(), isPartial = false, completedChunks = totalChunks, totalChunks = totalChunks),
@@ -143,7 +154,7 @@ class BatchTranscriptionService
                     .filter { it.status == CHUNK_STATUS_DONE }
                     .sortedBy { it.chunkIndex }
                     .mapNotNull { it.text }
-            return doneParts.joinToString("\n\n")
+            return TranscriptSeams.join(doneParts)
         }
 
         private companion object {

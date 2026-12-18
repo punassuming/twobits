@@ -8,6 +8,16 @@
 
 ### Fixes
 
+**Transcription** — recordings over 20 minutes now transcribe in full:
+* Cloud transcription cuts long recordings into pieces of up to 5 minutes, with a short overlap so no word is lost at a cut, and joins the text without repeating the overlap
+* Speaker labels work on recordings of any length, with times that line up across the whole recording
+* On-device transcription reads a few minutes at a time, so long recordings no longer run out of memory
+* Progress shows the piece or minute being worked on, and a cut-off answer from the cloud is noted in the debug log
+* Live transcription now says so if the connection closes early, instead of keeping a partial transcript as if it were whole
+
+* OGG recordings can be split for cloud transcription on Android 10 and later; other formats that can't be split get a clear message
+* New unit tests push an hour of synthetic audio through the on-device path and check cut plans and transcript joins
+
 ## 1.54.3 (2026-12-18)
 
 ### Features

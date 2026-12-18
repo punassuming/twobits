@@ -36,6 +36,7 @@ class OpenAiDiarizationService
         private val debugStore: DiarizationDebugStore,
         private val debugLogStore: DebugLogStore,
         private val preferencesDataStore: AppPreferencesDataStore,
+        private val audioChunker: OpenAiAudioChunker,
     ) : DiarizationService {
         override suspend fun diarize(
             sessionId: String,
@@ -48,7 +49,7 @@ class OpenAiDiarizationService
                     val debugEnabled = preferencesDataStore.debugDiarization.first()
                     val endpoint = endpointResolver.resolve()
 
-                    val verboseSegments = transcribeVerbose(audioFile, endpoint, debugEnabled)
+                    val verboseSegments = transcribeVerboseInChunks(audioFile, endpoint, debugEnabled)
                     Log.d(
                         TAG,
                         "verbose transcription: ${verboseSegments.size} segments, " +
@@ -97,6 +98,43 @@ class OpenAiDiarizationService
                 assignments = llmRun.assignments,
                 mergedSegmentCount = mergedSegmentCount,
             )
+
+        /**
+         * The whole recording used to go up in one request, so any recording past OpenAI's 25 MB
+         * cap (about 27 minutes at the default 128 kbps) got no speaker labels at all. It now goes
+         * up in pieces, with each piece's timestamps moved to where it sits in the recording.
+         * whisper-1 has no length limit of its own, so pieces are cut by size with a generous
+         * length cap, and without overlap: overlapping pieces would each report the same
+         * seconds as separate segments.
+         */
+        private suspend fun transcribeVerboseInChunks(
+            audioFile: File,
+            endpoint: OpenAiEndpoint,
+            debugEnabled: Boolean,
+        ): List<VerboseSegment> {
+            val chunks = audioChunker.split(audioFile, maxDurationMs = DIARIZE_CHUNK_MAX_MS, overlapMs = 0L)
+            try {
+                return chunks.flatMap { chunk ->
+                    val offsetSeconds = chunk.startMs / 1000.0
+                    transcribeVerbose(chunk.file, endpoint, debugEnabled).map { segment ->
+                        if (offsetSeconds == 0.0) {
+                            segment
+                        } else {
+                            segment.copy(
+                                start = segment.start + offsetSeconds,
+                                end = segment.end + offsetSeconds,
+                                words =
+                                    segment.words?.map { word ->
+                                        word.copy(start = word.start + offsetSeconds, end = word.end + offsetSeconds)
+                                    },
+                            )
+                        }
+                    }
+                }
+            } finally {
+                audioChunker.cleanupChunks(chunks.map { it.file }, audioFile)
+            }
+        }
 
         private suspend fun transcribeVerbose(
             audioFile: File,
@@ -529,6 +567,9 @@ class OpenAiDiarizationService
         )
 
         private companion object {
+            /** whisper-1 takes any length; this only keeps one failed request from costing too much. */
+            const val DIARIZE_CHUNK_MAX_MS = 20L * 60L * 1_000L
+
             const val TAG = "Diarization"
 
             // Hardcoded on BYOK (the "Transform model" picker in AI configuration does NOT apply

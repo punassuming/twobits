@@ -89,6 +89,7 @@ private class OpenAiRealtimeSession(
     private val _events = MutableSharedFlow<TranscriptEvent>(extraBufferCapacity = 32)
     override val events: Flow<TranscriptEvent> = _events.asSharedFlow()
 
+    @Volatile
     private var webSocket: WebSocket? = null
 
     // Text from fully-completed speech segments (server VAD auto-segments on pauses), plus the
@@ -100,6 +101,7 @@ private class OpenAiRealtimeSession(
     // happened to accumulate before the drop — the caller (RecordingForegroundService) relies on
     // close() failing here to fall back to the full post-stop batch transcription instead of
     // silently truncating the transcript at the point of the drop.
+    @Volatile
     private var failed = false
 
     fun connect(
@@ -194,6 +196,35 @@ private class OpenAiRealtimeSession(
         handshake.complete(Result.failure(t))
     }
 
+    /**
+     * The server ending the stream while we're still recording (it caps how long one realtime
+     * session may run, and a relay can drop it too) used to go unnoticed: no Failed event, so
+     * the text up to that point was accepted at stop as the whole transcript and the rest of a
+     * long recording was never transcribed. Any close we didn't start counts as a drop, which
+     * sends the recording through the full batch transcription after stop instead.
+     */
+    override fun onClosing(
+        webSocket: WebSocket,
+        code: Int,
+        reason: String,
+    ) {
+        if (this.webSocket == null) return
+        Log.w(TAG, "Realtime session closed by server ($code $reason)")
+        failed = true
+        _events.tryEmit(TranscriptEvent.Failed("Live transcription ended early ($code)"))
+        webSocket.close(NORMAL_CLOSURE_CODE, null)
+    }
+
+    override fun onClosed(
+        webSocket: WebSocket,
+        code: Int,
+        reason: String,
+    ) {
+        if (this.webSocket == null || failed) return
+        failed = true
+        _events.tryEmit(TranscriptEvent.Failed("Live transcription ended early ($code)"))
+    }
+
     private fun fullTextSoFar(): String = listOf(completedText, currentSegmentText).filter { it.isNotBlank() }.joinToString(" ")
 
     override suspend fun appendAudio(pcm16: ByteArray) {
@@ -209,8 +240,10 @@ private class OpenAiRealtimeSession(
 
     override suspend fun close(): Result<String> =
         runCatching {
-            webSocket?.close(NORMAL_CLOSURE_CODE, "done")
+            // Cleared first, so the close handshake this starts isn't mistaken for a server drop.
+            val socket = webSocket
             webSocket = null
+            socket?.close(NORMAL_CLOSURE_CODE, "done")
             check(!failed) { "realtime session failed before it could be closed cleanly" }
             fullTextSoFar()
         }
