@@ -197,7 +197,13 @@ fun MarketTab(
                             value = "$" + "%.0f".format(research.averageSoldPrice),
                             label =
                                 stringResource(
-                                    if (hasComps) R.string.avg_sold_price else R.string.ai_estimate_label,
+                                    when {
+                                        !hasComps -> R.string.ai_estimate_label
+                                        // Deep research reports the median, which a lot or an outlier can't drag.
+                                        research.deepResearch?.fallbackReason == null && research.deepResearch != null ->
+                                            R.string.median_sold_price
+                                        else -> R.string.avg_sold_price
+                                    },
                                 ),
                             emphasize = true,
                         )
@@ -242,7 +248,14 @@ fun MarketTab(
         if (research.suggestedPrices.isNotEmpty()) {
             SectionTitle(
                 title = stringResource(R.string.suggested_price_by_platform),
-                subtitle = stringResource(R.string.suggested_price_subtitle),
+                subtitle =
+                    stringResource(
+                        if (research.deepResearch != null && research.deepResearch.fallbackReason == null) {
+                            R.string.suggested_price_subtitle_deep
+                        } else {
+                            R.string.suggested_price_subtitle
+                        },
+                    ),
             )
             research.suggestedPrices.entries
                 .mapNotNull { (key, price) -> Platform.fromKey(key)?.let { it to price } }
@@ -356,6 +369,8 @@ fun MarketTab(
                 }
             }
         }
+
+        research.deepResearch?.let { DeepResearchSection(it) }
 
         research.debug?.let { DebugInfoSection(research = research, debug = it) }
     }

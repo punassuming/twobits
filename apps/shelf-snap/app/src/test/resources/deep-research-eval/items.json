@@ -1,0 +1,305 @@
+{
+  "about": "Evaluation set for Shelf Snap Deep research (design gate: the agent must beat the standard pipeline on price error at no more than 1.5 times the cost). Fill reference_price with a recent typical sold price for each item (USD, same condition, single unit) and note where it came from in reference_source. Items with no reference_price are run but not scored.",
+  "items": [
+    {
+      "id": "kitchen-01",
+      "title": "Instant Pot Duo 6 qt pressure cooker",
+      "brand": "Instant Pot",
+      "model": "Duo 6 qt",
+      "category": "Kitchen",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "kitchen-02",
+      "title": "KitchenAid Artisan 5 qt stand mixer",
+      "brand": "KitchenAid",
+      "model": "Artisan KSM150PS",
+      "category": "Kitchen",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "kitchen-03",
+      "title": "Vitamix 5200 blender",
+      "brand": "Vitamix",
+      "model": "5200",
+      "category": "Kitchen",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "kitchen-04",
+      "title": "Ninja air fryer 4 qt",
+      "brand": "Ninja",
+      "model": "AF101",
+      "category": "Kitchen",
+      "condition": "EXCELLENT",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "kitchen-05",
+      "title": "Breville Barista Express espresso machine",
+      "brand": "Breville",
+      "model": "BES870XL",
+      "category": "Kitchen",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-01",
+      "title": "Apple AirPods Pro 2nd generation",
+      "brand": "Apple",
+      "model": "AirPods Pro 2",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-02",
+      "title": "Nintendo Switch OLED console",
+      "brand": "Nintendo",
+      "model": "Switch OLED",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-03",
+      "title": "Sony WH-1000XM4 noise cancelling headphones",
+      "brand": "Sony",
+      "model": "WH-1000XM4",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-04",
+      "title": "Apple iPad 9th generation 64 GB Wi-Fi",
+      "brand": "Apple",
+      "model": "iPad 9th gen 64GB",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-05",
+      "title": "Kindle Paperwhite 11th generation 8 GB",
+      "brand": "Amazon",
+      "model": "Kindle Paperwhite 11th gen",
+      "category": "Electronics",
+      "condition": "EXCELLENT",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-06",
+      "title": "GoPro HERO9 Black action camera",
+      "brand": "GoPro",
+      "model": "HERO9 Black",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-07",
+      "title": "Bose SoundLink Flex Bluetooth speaker",
+      "brand": "Bose",
+      "model": "SoundLink Flex",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-08",
+      "title": "Canon EF 50mm f/1.8 STM lens",
+      "brand": "Canon",
+      "model": "EF 50mm f/1.8 STM",
+      "category": "Electronics",
+      "condition": "EXCELLENT",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-09",
+      "title": "Logitech MX Master 3 mouse",
+      "brand": "Logitech",
+      "model": "MX Master 3",
+      "category": "Electronics",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "electronics-10",
+      "title": "Garmin Forerunner 245 running watch",
+      "brand": "Garmin",
+      "model": "Forerunner 245",
+      "category": "Electronics",
+      "condition": "FAIR",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "home-01",
+      "title": "Dyson V8 Absolute cordless vacuum",
+      "brand": "Dyson",
+      "model": "V8 Absolute",
+      "category": "Home",
+      "condition": "FAIR",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "home-02",
+      "title": "DeWalt 20V MAX drill driver kit",
+      "brand": "DeWalt",
+      "model": "DCD771C2",
+      "category": "Tools",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "home-03",
+      "title": "Le Creuset 5.5 qt round Dutch oven",
+      "brand": "Le Creuset",
+      "model": "5.5 qt round",
+      "category": "Kitchen",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "clothing-01",
+      "title": "Patagonia Better Sweater fleece jacket men's M",
+      "brand": "Patagonia",
+      "model": "Better Sweater",
+      "category": "Clothing",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "clothing-02",
+      "title": "Levi's 501 original jeans 32x32",
+      "brand": "Levi's",
+      "model": "501",
+      "category": "Clothing",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "clothing-03",
+      "title": "Nike Air Force 1 '07 white men's size 10",
+      "brand": "Nike",
+      "model": "Air Force 1 '07",
+      "category": "Shoes",
+      "condition": "FAIR",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "clothing-04",
+      "title": "Lululemon Align leggings 25 inch size 6",
+      "brand": "Lululemon",
+      "model": "Align 25\"",
+      "category": "Clothing",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "clothing-05",
+      "title": "The North Face 1996 Retro Nuptse jacket men's M",
+      "brand": "The North Face",
+      "model": "1996 Retro Nuptse",
+      "category": "Clothing",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "toys-01",
+      "title": "LEGO Star Wars Millennium Falcon 75257, complete",
+      "brand": "LEGO",
+      "model": "75257",
+      "category": "Toys",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "toys-02",
+      "title": "Pokemon Scarlet Nintendo Switch game",
+      "brand": "Nintendo",
+      "model": "Pokemon Scarlet",
+      "category": "Video games",
+      "condition": "EXCELLENT",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "toys-03",
+      "title": "American Girl Truly Me 18 inch doll",
+      "brand": "American Girl",
+      "model": "Truly Me",
+      "category": "Toys",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "media-01",
+      "title": "Taylor Swift Midnights vinyl LP",
+      "brand": "Republic Records",
+      "model": "Midnights LP",
+      "category": "Music",
+      "condition": "EXCELLENT",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "media-02",
+      "title": "Harry Potter hardcover box set, books 1-7",
+      "brand": "Scholastic",
+      "model": "Hardcover box set",
+      "category": "Books",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "outdoor-01",
+      "title": "Hydro Flask 32 oz wide mouth bottle",
+      "brand": "Hydro Flask",
+      "model": "32 oz Wide Mouth",
+      "category": "Outdoor",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    },
+    {
+      "id": "outdoor-02",
+      "title": "YETI Tundra 45 cooler",
+      "brand": "YETI",
+      "model": "Tundra 45",
+      "category": "Outdoor",
+      "condition": "GOOD",
+      "reference_price": null,
+      "reference_source": ""
+    }
+  ]
+}

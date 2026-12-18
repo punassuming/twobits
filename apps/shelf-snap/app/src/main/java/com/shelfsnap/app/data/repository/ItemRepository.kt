@@ -14,6 +14,7 @@ import com.shelfsnap.app.data.local.LocalVisionService
 import com.shelfsnap.app.data.local.toDomain
 import com.shelfsnap.app.data.local.toEntity
 import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.ReasoningModel
@@ -25,8 +26,11 @@ import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.ResearchProgress
 import com.shelfsnap.app.data.remote.VisionAnalysisService
+import com.shelfsnap.app.data.remote.agent.DeepResearchRequest
+import com.shelfsnap.app.data.remote.agent.ShelfSnapPriceAgent
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.billing.SubscriptionRepository
 import com.twobits.billing.SubscriptionTier
 import com.twobits.core.localmodels.LocalLlmModel
@@ -46,6 +50,7 @@ class ItemRepository
         private val dao: ItemDao,
         private val visionService: VisionAnalysisService,
         private val priceResearchService: PriceResearchService,
+        private val priceAgent: ShelfSnapPriceAgent,
         private val listingGenerationService: ListingGenerationService,
         private val localListingService: LocalListingService,
         private val localVisionService: LocalVisionService,
@@ -83,6 +88,7 @@ class ItemRepository
             private val KEY_AUTO_PRICE_ESTIMATE = booleanPreferencesKey("auto_price_estimate")
             private val KEY_MULTI_PHOTO_ANALYSIS = booleanPreferencesKey("multi_photo_analysis")
             private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+            private val KEY_DEEP_RESEARCH = booleanPreferencesKey("deep_research")
         }
 
         // ── Inventory ─────────────────────────────────────────────────────────────
@@ -235,6 +241,7 @@ class ItemRepository
             return when (mode) {
                 ExecutionMode.PRO -> {
                     val appUserId = subscriptionRepository.getAppUserId()
+                    if (getDeepResearch()) return researchPriceDeepPro(item, appUserId, onProgress)
                     priceResearchService.research(
                         item = item,
                         openAiKey = appUserId,
@@ -262,6 +269,7 @@ class ItemRepository
                 }
 
                 ExecutionMode.BYOK, ExecutionMode.OFF -> {
+                    if (getDeepResearch()) return researchPriceDeepOwnKey(item, onProgress)
                     priceResearchService.research(
                         item = item,
                         openAiKey = getApiKey(),
@@ -279,6 +287,76 @@ class ItemRepository
                     )
                 }
             }
+        }
+
+        /**
+         * Deep research with the user's own OpenAI key and search providers. Runs on the phone,
+         * like the standard pipeline; only the model's role changes.
+         */
+        private suspend fun researchPriceDeepOwnKey(
+            item: Item,
+            onProgress: (ResearchProgress) -> Unit,
+        ): PriceResearchResult {
+            val apiKey = getApiKey()
+            if (!ApiKeyValidator.isValid(apiKey)) return PriceResearchResult(error = PriceResearchService.ERROR_INVALID_KEY)
+            return priceAgent.research(
+                DeepResearchRequest(
+                    item = item,
+                    model = getReasoningModel().apiName,
+                    openAiAuthHeader = "Bearer $apiKey",
+                    searchProviders = enabledSearchProviders(),
+                    readerProvider = getReaderProvider(),
+                    readerKey = getActiveReaderKey().ifBlank { null },
+                ),
+                onProgress,
+            )
+        }
+
+        /**
+         * Deep research on Pro: the worker grants a run (one of the month's deep checks) and a
+         * run token that caps the run's model spend. Without a grant the standard research runs,
+         * with a note saying why.
+         */
+        private suspend fun researchPriceDeepPro(
+            item: Item,
+            appUserId: String,
+            onProgress: (ResearchProgress) -> Unit,
+        ): PriceResearchResult {
+            val auth = "Bearer $appUserId"
+            val grant = priceAgent.startProRun(WORKER_BASE, auth)
+            val token = grant.token
+            if (token == null) {
+                val standard =
+                    priceResearchService.research(
+                        item = item,
+                        openAiKey = appUserId,
+                        model = getReasoningModel().apiName,
+                        openAiBaseUrl = WORKER_BASE,
+                        openAiAuthHeader = auth,
+                        workerSearchUrl = "$WORKER_BASE/v1/shelfsnap/search",
+                        workerAuthHeader = auth,
+                        onProgress = onProgress,
+                    )
+                val note = DeepResearchInfo(fallbackReason = grant.refusal)
+                return standard.copy(research = standard.research.copy(deepResearch = note))
+            }
+            return priceAgent.research(
+                DeepResearchRequest(
+                    item = item,
+                    model = getReasoningModel().apiName,
+                    openAiAuthHeader = auth,
+                    openAiBaseUrl = WORKER_BASE,
+                    extraHeaders =
+                        mapOf(
+                            "X-TwoBits-App" to "shelfsnap",
+                            "X-TwoBits-Op" to "price-agent",
+                            "X-TwoBits-Run" to token,
+                        ),
+                    workerSearchUrl = "$WORKER_BASE/v1/shelfsnap/search",
+                    workerAuthHeader = auth,
+                ),
+                onProgress,
+            )
         }
 
         /**
@@ -591,6 +669,19 @@ class ItemRepository
 
         suspend fun saveMultiPhotoAnalysis(enabled: Boolean) {
             dataStore.edit { it[KEY_MULTI_PHOTO_ANALYSIS] = enabled }
+        }
+
+        /**
+         * Deep research (beta): the tool-using price agent instead of the one-step estimate, for
+         * own-key and Pro market research. Off by default until it beats the standard pipeline on
+         * the evaluation set.
+         */
+        fun observeDeepResearch(): Flow<Boolean> = dataStore.data.map { it[KEY_DEEP_RESEARCH] ?: false }
+
+        suspend fun getDeepResearch(): Boolean = dataStore.data.firstOrNull()?.get(KEY_DEEP_RESEARCH) ?: false
+
+        suspend fun saveDeepResearch(enabled: Boolean) {
+            dataStore.edit { it[KEY_DEEP_RESEARCH] = enabled }
         }
 
         // ── Settings: appearance ─────────────────────────────────────────────────

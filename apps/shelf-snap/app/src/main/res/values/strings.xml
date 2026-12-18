@@ -104,6 +104,18 @@
     <string name="price_analysis_subtitle">Based on %1$d comparable listing(s) across %2$d platform(s)</string>
     <string name="price_analysis_no_comps">No verified sold listings were available for this estimate.</string>
     <string name="avg_sold_price">Avg sold price</string>
+    <string name="median_sold_price">Median sold price</string>
+    <string name="suggested_price_subtitle_deep">The middle price of each platform\'s matching listings.</string>
+    <string name="deep_research_how_priced">How I priced this</string>
+    <string name="deep_research_steps">Steps (%1$d)</string>
+    <plurals name="deep_research_set_aside">
+        <item quantity="one">%1$d listing set aside</item>
+        <item quantity="other">%1$d listings set aside</item>
+    </plurals>
+    <string name="deep_research_usage">%1$d extra searches · %2$d pages opened · about $%3$.3f</string>
+    <string name="deep_research_stopped_at_limit">Reached this run\'s search limit, so the price uses what was found by then.</string>
+    <string name="deep_research_near_match">Close but not the same: %1$s</string>
+    <string name="deep_research_no_reason">Not this item</string>
     <string name="price_range">Price range</string>
     <string name="suggested_price_by_platform">Suggested price by platform</string>
     <string name="suggested_price_subtitle">Adjusted for platform fees and audience.</string>

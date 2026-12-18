@@ -4,6 +4,12 @@
 
 ### Features
 
+**Deep research (beta)** — an optional price check that works like a careful reseller:
+* turn it on in AI configuration → Market research (off by default)
+* checks each listing and sets aside lots, parts and wrong variants
+* searches again on Mercari, OfferUp and others when results are thin
+* the Market tab shows how it priced the item and what it set aside
+
 ### Improvements
 
 ### Fixes

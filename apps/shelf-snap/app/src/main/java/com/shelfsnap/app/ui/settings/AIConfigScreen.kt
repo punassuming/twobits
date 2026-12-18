@@ -359,6 +359,14 @@ fun AIConfigScreen(
                             AiProManagedCard(
                                 description = "Managed pricing & web search API active — no keys required.",
                             )
+                            HorizontalDivider()
+                            DeepResearchRow(
+                                checked = uiState.deepResearch,
+                                onCheckedChange = viewModel::onDeepResearchChange,
+                                subtitle =
+                                    "Checks each listing, searches again when results are thin and shows how it " +
+                                        "priced the item. Uses one of your monthly deep checks.",
+                            )
                         }
 
                         "local" -> {
@@ -375,7 +383,8 @@ fun AIConfigScreen(
                             Text(
                                 "Web search still runs through your configured providers (Settings → " +
                                     "Services) — the local model only writes up the price estimate " +
-                                    "from those results; it can't search the web itself.",
+                                    "from those results; it can't search the web itself. Deep research " +
+                                    "isn't available with on-device models yet.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -399,6 +408,14 @@ fun AIConfigScreen(
                                     costLabel = { it.costLabel },
                                 )
                             }
+                            HorizontalDivider()
+                            DeepResearchRow(
+                                checked = uiState.deepResearch,
+                                onCheckedChange = viewModel::onDeepResearchChange,
+                                subtitle =
+                                    "Checks each listing, searches again when results are thin and shows how it " +
+                                        "priced the item. About 2 to 5 cents of your OpenAI and search credit per run.",
+                            )
                             HorizontalDivider()
                             Text(
                                 "Web search providers, their keys, and which are enabled now live in " +
@@ -524,3 +541,19 @@ private fun maskKey(key: String): String? =
         key.isNotBlank() -> "••••"
         else -> null
     }
+
+/** The opt-in switch for the tool-using price agent, off by default while it's in beta. */
+@Composable
+private fun DeepResearchRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String,
+) {
+    SettingsSwitchRow(
+        contentPadding = SettingsRowDefaults.insetContentPadding,
+        title = "Deep research (beta)",
+        subtitle = subtitle,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+    )
+}

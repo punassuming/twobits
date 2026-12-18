@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Shared: new agent module for tool-using AI research (not used by Scrybe yet)
+
 ### Fixes
 
 ## 1.54.4 (2026-12-18)

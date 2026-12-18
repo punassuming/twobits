@@ -200,6 +200,7 @@ dependencies {
     implementation("com.twobits.core:debug-log")
     implementation("com.twobits.core:debug-log-ui")
     implementation("com.twobits.core:pro")
+    implementation("com.twobits.core:agent")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -1,0 +1,315 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.remote.search.PageReaderService
+import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.search.WebSearchResult
+import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.twobits.agent.AgentTool
+import com.twobits.agent.Evidence
+import com.twobits.agent.NewEvidence
+import com.twobits.agent.Schema
+import com.twobits.agent.ToolContext
+import com.twobits.agent.ToolOutcome
+import com.twobits.agent.ToolSpec
+import com.twobits.agent.compactEvidenceJson
+import com.twobits.agent.dollarAmounts
+import com.twobits.agent.stringArg
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+/**
+ * eBay stays as it is: the agent's seed still runs today's eBay queries, but the agent itself
+ * does not search eBay again or open eBay pages. eBay's API licence limits using eBay content to
+ * suggest prices (section 9.5), and Rich is asking eBay about it before anything new is built on
+ * eBay data. Flip only after that answer.
+ */
+internal const val AGENT_EBAY_FOLLOW_UPS_ALLOWED = false
+
+/** One search backend the agent's search tools can use: an own-key provider or the Pro worker. */
+interface AgentSearchBackend {
+    /** Provider key; two failures in a run turn it off for that run. */
+    val providerKey: String
+    val label: String
+
+    /** Estimated USD per call, for the run's cost cap. */
+    val costUsd: Double
+
+    /** True when `site:` filters are honoured, so marketplace searches return real listings. */
+    val honorsSiteFilter: Boolean
+
+    suspend fun search(query: String): List<WebSearchResult>
+}
+
+/** A search provider the user enabled with their own key. */
+class OwnKeySearchBackend(
+    private val service: WebSearchService,
+    private val apiKey: String,
+) : AgentSearchBackend {
+    override val providerKey: String get() = service.provider.key
+    override val label: String get() = service.provider.displayName
+    override val costUsd: Double get() = searchCostUsd(service.provider)
+    override val honorsSiteFilter: Boolean get() = service.provider.honorsSiteFilter
+
+    override suspend fun search(query: String): List<WebSearchResult> = service.search(query, apiKey, RESULTS_PER_SEARCH)
+}
+
+/** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */
+class WorkerSearchBackend(
+    private val url: String,
+    private val authHeader: String,
+    private val client: OkHttpClient,
+) : AgentSearchBackend {
+    override val providerKey = "worker-search"
+    override val label = "Managed search"
+    override val costUsd = searchCostUsd(SearchProvider.SEARCHAPI)
+    override val honorsSiteFilter = true
+
+    override suspend fun search(query: String): List<WebSearchResult> =
+        withContext(Dispatchers.IO) {
+            val body =
+                JsonObject().apply {
+                    addProperty("query", query)
+                    addProperty("provider", "searchapi")
+                    addProperty("limit", RESULTS_PER_SEARCH)
+                }
+            val request =
+                Request
+                    .Builder()
+                    .url(url)
+                    .addHeader("Authorization", authHeader)
+                    .addHeader("X-TwoBits-App", "shelfsnap")
+                    .addHeader("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Managed search failed: HTTP ${response.code}")
+                parseWorkerResults(response.body?.string().orEmpty())
+            }
+        }
+}
+
+/** Parses the worker's `{results:[{title,url,description,platform,price,sold,date}]}` body. */
+internal fun parseWorkerResults(body: String): List<WebSearchResult> {
+    val root = JsonParser.parseString(body.ifBlank { "{}" }).asJsonObject
+    return root.getAsJsonArray("results")?.mapNotNull { element ->
+        val r = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+        WebSearchResult(
+            title = r.get("title")?.asString.orEmpty(),
+            url = r.get("url")?.asString.orEmpty(),
+            snippet = r.get("description")?.asString.orEmpty(),
+            platformKey = r.get("platform")?.takeIf { it.isJsonPrimitive }?.asString,
+            price = r.get("price")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() },
+            sold = r.get("sold")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() },
+            date =
+                r
+                    .get("date")
+                    ?.takeIf { it.isJsonPrimitive }
+                    ?.asString
+                    .orEmpty(),
+        )
+    } ?: emptyList()
+}
+
+/** Turns a search result into evidence; marketplace keys are filled from the URL when missing. */
+internal fun WebSearchResult.toEvidence(source: String): NewEvidence =
+    NewEvidence(
+        source = source,
+        title = title,
+        url = url,
+        platform = platformKey ?: marketplaceKeyFromUrl(url),
+        price = price?.takeIf { it.isFinite() && it > 0.0 },
+        sold = sold,
+        date = date,
+        snippet = snippet,
+    )
+
+/** True when [query] or a result points at eBay, which the agent doesn't search (see above). */
+internal fun mentionsEbay(text: String): Boolean = text.contains("ebay", ignoreCase = true)
+
+/** Shared search-and-record step for both search tools. */
+private suspend fun searchAndRecord(
+    backend: AgentSearchBackend,
+    toolName: String,
+    query: String,
+    context: ToolContext,
+): ToolOutcome {
+    val found =
+        backend
+            .search(query)
+            .filter { it.url.isNotBlank() }
+            .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceKeyFromUrl(it.url)) != "ebay" }
+            .take(RESULTS_PER_SEARCH)
+    val records = found.map { context.evidence.add(it.toEvidence(toolName)) }
+    val result =
+        JsonObject().apply {
+            addProperty("query", query)
+            add("results", compactEvidenceJson(records))
+        }
+    return ToolOutcome.Ok(result, "${backend.label}: ${records.size} results for \"${query.take(QUERY_LABEL_CHARS)}\"")
+}
+
+/** `web_search(query)`: a general web search for spec checks, other names and prices. */
+class WebSearchTool(
+    private val backend: AgentSearchBackend,
+) : AgentTool {
+    override val spec =
+        ToolSpec(
+            name = "web_search",
+            description =
+                "General web search. Returns titles, short snippets, prices when known and evidence ids. " +
+                    "Use it to confirm specs, find other names for the item, or find listings on other sites.",
+            parameters = Schema.obj(mapOf("query" to Schema.string("Search words, up to about 12")), listOf("query")),
+        )
+    override val providerKey get() = backend.providerKey
+    override val costUsd get() = backend.costUsd
+
+    override fun progressLabel(args: JsonObject): String = "Searching the web for \"${args.stringArg("query").orEmpty().take(QUERY_LABEL_CHARS)}\""
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val query = args.stringArg("query") ?: return ToolOutcome.Failed("query is required", retryable = true)
+        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        return searchAndRecord(backend, spec.name, query, context)
+    }
+}
+
+/** `marketplace_search(platform, query)`: a `site:` search on one resale marketplace. */
+class MarketplaceSearchTool(
+    private val backend: AgentSearchBackend,
+) : AgentTool {
+    private val platforms = AGENT_MARKETPLACES.keys.toList()
+
+    override val spec =
+        ToolSpec(
+            name = "marketplace_search",
+            description =
+                "Search one resale marketplace for listings of the item. Results carry evidence ids, and a " +
+                    "price and sold flag when the source gives them. Try a shorter or different query when " +
+                    "results are off.",
+            parameters =
+                Schema.obj(
+                    mapOf(
+                        "platform" to Schema.string("Marketplace to search", platforms),
+                        "query" to Schema.string("Item words without site: operators, e.g. 'Instant Pot Duo 6 qt'"),
+                    ),
+                    listOf("platform", "query"),
+                ),
+        )
+    override val providerKey get() = backend.providerKey
+    override val costUsd get() = backend.costUsd
+
+    override fun progressLabel(args: JsonObject): String {
+        val platform = Platform.fromKey(args.stringArg("platform").orEmpty())?.displayName ?: "a marketplace"
+        return "Searching $platform for \"${args.stringArg("query").orEmpty().take(QUERY_LABEL_CHARS)}\""
+    }
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val query = args.stringArg("query") ?: return ToolOutcome.Failed("query is required", retryable = true)
+        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        val site =
+            AGENT_MARKETPLACES[args.stringArg("platform")]
+                ?: return ToolOutcome.Failed("platform must be one of ${platforms.joinToString()}", retryable = true)
+        return searchAndRecord(backend, spec.name, "$query site:$site", context)
+    }
+}
+
+/** `read_page(id)`: opens one listing through the user's page reader and records what it says. */
+class ReadPageTool(
+    private val reader: PageReaderService,
+    private val readerKey: String,
+    private val readerLabel: String,
+    private val rejectionReason: (String) -> String?,
+) : AgentTool {
+    override val spec =
+        ToolSpec(
+            name = "read_page",
+            description =
+                "Open one result by evidence id to read the listing itself: price, condition, sold status and " +
+                    "what is included. Use it on the few results that decide the price.",
+            parameters = Schema.obj(mapOf("id" to Schema.string("Evidence id, e.g. e7")), listOf("id")),
+        )
+    override val providerKey get() = "reader"
+    override val costUsd get() = READ_COST_USD
+    override val countsAsPageRead get() = true
+
+    override fun progressLabel(args: JsonObject): String = "Opening listing ${args.stringArg("id").orEmpty()}"
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = true)
+        val record = context.evidence.get(id) ?: return ToolOutcome.Failed("No evidence with id $id", retryable = false)
+        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
+        val text =
+            reader.read(record.url, readerKey, PAGE_CHARS)
+                ?: return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
+        val reason = rejectionReason(text)
+        val excerpt = text.take(EXCERPT_CHARS)
+        context.evidence.update(id) { it.copy(snippet = excerpt, pageVerified = reason == null) }
+        return ToolOutcome.Ok(pageResult(record, excerpt, text, reason), "Opened ${platformName(record)} listing $id")
+    }
+
+    private fun pageResult(
+        record: Evidence,
+        excerpt: String,
+        text: String,
+        reason: String?,
+    ): JsonObject =
+        JsonObject().apply {
+            addProperty("id", record.id)
+            addProperty("live_listing", reason == null)
+            reason?.let { addProperty("problem", it) }
+            add("dollar_amounts_in_page", JsonArray().apply { dollarAmounts(text).take(MAX_AMOUNTS).forEach { add(it) } })
+            addProperty("mentions_sold", Regex("\\bsold\\b", RegexOption.IGNORE_CASE).containsMatchIn(text))
+            addProperty("excerpt", excerpt)
+        }
+
+    private fun platformName(record: Evidence): String = record.platform?.let { Platform.fromKey(it)?.displayName } ?: "a"
+}
+
+private fun ebayRefusal() =
+    ToolOutcome.Failed(
+        "eBay searches and page reads are not available to you. Use the eBay results already in the evidence.",
+        retryable = false,
+    )
+
+/** USD per search call, from the worker's own per-call costs. */
+internal fun searchCostUsd(provider: SearchProvider): Double =
+    when (provider) {
+        SearchProvider.SEARCHAPI -> 0.004
+        SearchProvider.BRAVE -> 0.002
+        SearchProvider.SERPER, SearchProvider.JINA -> 0.001
+        SearchProvider.NONE -> 0.0
+    }
+
+/** Marketplaces the agent may search, by [Platform] key, with the `site:` scope for each. */
+internal val AGENT_MARKETPLACES: Map<String, String> =
+    linkedMapOf(
+        "mercari" to "mercari.com",
+        "offerup" to "offerup.com",
+        "fbmarket" to "facebook.com/marketplace",
+        "craigslist" to "craigslist.org",
+    )
+
+private const val RESULTS_PER_SEARCH = 8
+private const val QUERY_LABEL_CHARS = 48
+private const val READ_COST_USD = 0.001
+private const val PAGE_CHARS = 6_000
+private const val EXCERPT_CHARS = 1_200
+private const val MAX_AMOUNTS = 6

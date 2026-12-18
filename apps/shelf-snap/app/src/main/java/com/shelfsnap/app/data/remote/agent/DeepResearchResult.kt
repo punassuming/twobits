@@ -1,0 +1,150 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.shelfsnap.app.data.model.Citation
+import com.shelfsnap.app.data.model.DeepResearchInfo
+import com.shelfsnap.app.data.model.MarketComp
+import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.remote.PriceResearchResult
+import com.shelfsnap.app.data.remote.SearchEvidence
+import com.shelfsnap.app.data.remote.confidenceFromComps
+import com.twobits.agent.AgentRunResult
+import com.twobits.agent.Evidence
+import com.twobits.agent.EvidenceStore
+import com.twobits.agent.PriceStats
+import com.twobits.agent.StepKind
+import com.twobits.agent.StopReason
+import com.twobits.agent.Verdict
+import com.twobits.agent.textMentionsPrice
+
+/**
+ * Turns a finished agent run into the Market tab's research. Code, not the model, decides every
+ * number here:
+ *
+ * - comps are the ids the model cited in `finish` that a tool really returned and that weren't
+ *   marked a reject or near match;
+ * - a comp's price is the price the source gave, or a price the model read from the listing's own
+ *   text only when that text really shows it;
+ * - the suggested price is the median of the sold comps (all comps when none sold), and each
+ *   platform's price is the median of its own comps;
+ * - confidence uses the same floor and ceiling by comp count as the standard pipeline.
+ */
+internal fun buildDeepResearchResult(
+    run: AgentRunResult,
+    seed: SearchEvidence,
+    retrievedAt: Long = System.currentTimeMillis(),
+): PriceResearchResult {
+    val finish = run.finish
+    val cited =
+        finish
+            ?.getAsJsonArray("matches")
+            ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
+            .orEmpty()
+    val comps = compsFrom(run.evidence, cited)
+    val pricing = PriceStats.of(comps.filter { it.sold }.map { it.price }) ?: PriceStats.of(comps.map { it.price })
+    val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
+    val research =
+        MarketResearch(
+            comps = comps,
+            suggestedPrices = perPlatformPrices(comps),
+            averageSoldPrice = pricing?.median ?: 0.0,
+            lowPrice = pricing?.low ?: 0.0,
+            highPrice = pricing?.high ?: 0.0,
+            confidencePercent = confidenceFromComps(comps, modelConfidence),
+            citations = comps.filter { it.sourceUrl.isNotBlank() }.map { Citation(label = it.title, url = it.sourceUrl) }.take(MAX_CITATIONS),
+            retrievedAt = retrievedAt,
+            searchProviderKey = seed.providerKey,
+            searchResultCount = run.evidence.all().size,
+            searchError = seed.error.takeIf { run.evidence.all().isEmpty() },
+            soldDataUnavailable = run.evidence.all().isNotEmpty() && !seed.soldCapable && comps.none { it.sold },
+            deepResearch =
+                deepResearchInfo(
+                    run,
+                    finish
+                        ?.get("summary")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        .orEmpty(),
+                ),
+        )
+    return PriceResearchResult(
+        research = research,
+        suggestedValue = pricing?.median,
+        hasWebEvidence = run.evidence.all().isNotEmpty(),
+    )
+}
+
+/** The cited, accepted records as comps, each with a price code could confirm. */
+internal fun compsFrom(
+    evidence: EvidenceStore,
+    cited: List<String>,
+): List<MarketComp> =
+    evidence
+        .validMatches(cited)
+        .mapNotNull { record ->
+            val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
+            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: return@mapNotNull null
+            // Unknown sold status counts as an active listing: only a source that says "sold" makes a sale.
+            val sold = record.sold ?: false
+            MarketComp(
+                platformKey = platform,
+                title = record.title,
+                price = price,
+                sold = sold,
+                date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
+                sourceUrl = record.url,
+            )
+        }.distinctBy { it.sourceUrl }
+        .take(MAX_COMPS)
+
+/** The source's own price, or the model's stated price when the record's text really shows it. */
+internal fun confirmedPrice(
+    record: Evidence,
+    statedPrice: Double?,
+): Double? {
+    record.price?.takeIf { it.isFinite() && it > 0.0 }?.let { return it }
+    val stated = statedPrice ?: return null
+    return stated.takeIf { textMentionsPrice(record.title + "\n" + record.snippet, it) }
+}
+
+private fun perPlatformPrices(comps: List<MarketComp>): Map<String, Double> =
+    comps
+        .groupBy { it.platformKey }
+        .mapNotNull { (platform, list) ->
+            val stats = PriceStats.of(list.filter { it.sold }.map { it.price }) ?: PriceStats.of(list.map { it.price })
+            stats?.let { platform to it.median }
+        }.toMap()
+
+private fun deepResearchInfo(
+    run: AgentRunResult,
+    summary: String,
+): DeepResearchInfo {
+    val verdicts = run.evidence.verdicts()
+    val rejected =
+        run.evidence.all().mapNotNull { record ->
+            val verdict = verdicts[record.id] ?: return@mapNotNull null
+            if (verdict.verdict == Verdict.MATCH) return@mapNotNull null
+            RejectedListing(
+                title = record.title,
+                url = record.url,
+                platformKey = record.platform,
+                reason = verdict.note,
+                nearMatch = verdict.verdict == Verdict.NEAR_MATCH,
+            )
+        }
+    return DeepResearchInfo(
+        steps = run.trace.filter { it.kind != StepKind.MODEL }.map { it.label },
+        rejected = rejected,
+        summary = summary.take(MAX_SUMMARY_CHARS),
+        costUsd = run.costUsd,
+        modelTurns = run.modelTurns,
+        toolCalls = run.toolCalls,
+        pageReads = run.pageReads,
+        stoppedAtLimit = run.stopReason == StopReason.FINISHED_AT_LIMIT,
+    )
+}
+
+private const val MAX_COMPS = 15
+private const val MAX_CITATIONS = 8
+private const val MAX_SUMMARY_CHARS = 400

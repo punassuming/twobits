@@ -37,6 +37,7 @@ includeBuild("../../shared") {
         substitute(module("com.twobits.core:debug-log")).using(project(":debug-log"))
         substitute(module("com.twobits.core:debug-log-ui")).using(project(":debug-log-ui"))
         substitute(module("com.twobits.core:pro")).using(project(":pro"))
+        substitute(module("com.twobits.core:agent")).using(project(":agent"))
     }
 }
 

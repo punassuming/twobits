@@ -1,0 +1,337 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.shelfsnap.app.data.model.DeepResearchInfo
+import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.model.MarketResearchDebug
+import com.shelfsnap.app.data.remote.PriceResearchResult
+import com.shelfsnap.app.data.remote.PriceResearchService
+import com.shelfsnap.app.data.remote.ResearchProgress
+import com.shelfsnap.app.data.remote.SearchEvidence
+import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.ReaderProvider
+import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.twobits.agent.AgentBudget
+import com.twobits.agent.AgentHarness
+import com.twobits.agent.AgentRunRequest
+import com.twobits.agent.AgentRunResult
+import com.twobits.agent.AgentTool
+import com.twobits.agent.EvidenceStore
+import com.twobits.agent.ModelAdapter
+import com.twobits.agent.ModelPrice
+import com.twobits.agent.OpenAiResponsesAdapter
+import com.twobits.agent.OpenAiResponsesConfig
+import com.twobits.agent.StepKind
+import com.twobits.agent.TraceStep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Everything one Deep research run needs, resolved from settings by the repository. */
+data class DeepResearchRequest(
+    val item: Item,
+    val model: String,
+    val openAiAuthHeader: String,
+    val openAiBaseUrl: String = "https://api.openai.com",
+    /** Pro: app, operation and run-token headers for the worker. */
+    val extraHeaders: Map<String, String> = emptyMap(),
+    val searchProviders: List<Pair<SearchProvider, String>> = emptyList(),
+    val readerProvider: ReaderProvider? = null,
+    val readerKey: String? = null,
+    val workerSearchUrl: String? = null,
+    val workerAuthHeader: String? = null,
+    val budget: AgentBudget = SHELF_SNAP_PRICE_BUDGET,
+)
+
+/** The design's caps for a Shelf Snap price run: 8 turns, 12 tool calls, 4 page reads, $0.06, 90 s. */
+val SHELF_SNAP_PRICE_BUDGET =
+    AgentBudget(maxTurns = 8, maxToolCalls = 12, maxPageReads = 4, maxCostUsd = 0.06, maxDurationMs = 90_000L)
+
+/**
+ * Deep research for Shelf Snap prices: today's fixed searches run first as the seed, then a
+ * tool-using model judges each result, searches again where results are thin or off, opens the
+ * listings that decide the price and finishes by citing evidence ids. Code computes the prices
+ * (see [buildDeepResearchResult]). When the model can't finish, today's one-step estimate over the
+ * seed evidence is shown instead, so a run is never worse than the standard pipeline.
+ */
+@Singleton
+class ShelfSnapPriceAgent
+    @Inject
+    constructor(
+        private val priceResearchService: PriceResearchService,
+        private val searchResolver: WebSearchResolver,
+        private val pageReaderResolver: PageReaderResolver,
+    ) {
+        private val client =
+            OkHttpClient
+                .Builder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .build()
+
+        /** Test seam: the model adapter for a request. */
+        internal var adapterFactory: (DeepResearchRequest) -> ModelAdapter = { request ->
+            OpenAiResponsesAdapter(
+                OpenAiResponsesConfig(
+                    model = request.model,
+                    authHeader = request.openAiAuthHeader,
+                    baseUrl = request.openAiBaseUrl,
+                    extraHeaders = request.extraHeaders,
+                ),
+                client,
+            )
+        }
+
+        suspend fun research(
+            request: DeepResearchRequest,
+            onProgress: (ResearchProgress) -> Unit = {},
+        ): PriceResearchResult {
+            val startedAt = System.currentTimeMillis()
+            val seed =
+                priceResearchService.gatherSeedEvidence(
+                    item = request.item,
+                    searchProviders = request.searchProviders,
+                    readerProvider = request.readerProvider,
+                    readerKey = request.readerKey,
+                    workerSearchUrl = request.workerSearchUrl,
+                    workerAuthHeader = request.workerAuthHeader,
+                    onProgress = onProgress,
+                )
+            val evidence = EvidenceStore()
+            seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
+            onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
+            val run =
+                AgentHarness(adapterFactory(request)).run(agentRequest(request, seed, evidence)) { label ->
+                    onProgress(progressFor(label, seed))
+                }
+            val result =
+                if (run.finished) {
+                    buildDeepResearchResult(run, seed)
+                } else {
+                    fallback(request, seed, run)
+                }
+            return result.withDebug(seed, run, request, startedAt)
+        }
+
+        private fun agentRequest(
+            request: DeepResearchRequest,
+            seed: SearchEvidence,
+            evidence: EvidenceStore,
+        ): AgentRunRequest =
+            AgentRunRequest(
+                systemPrompt = priceAgentSystemPrompt(),
+                userMessage = priceAgentUserMessage(request.item, evidence.all(), request.budget),
+                tools = buildTools(request),
+                finishSpec = PRICE_FINISH_SPEC,
+                budget = request.budget,
+                modelPrice = modelPriceFor(request.model),
+                evidence = evidence,
+                seedTrace = seedTrace(seed),
+                seedCostUsd = seedCostUsd(seed, request),
+            )
+
+        private fun buildTools(request: DeepResearchRequest): List<AgentTool> {
+            val backend = searchBackend(request) ?: return emptyList()
+            val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), WebSearchTool(backend))
+            val readerProvider = request.readerProvider
+            val readerKey = request.readerKey
+            if (request.workerSearchUrl == null && readerProvider != null && !readerKey.isNullOrBlank()) {
+                tools.add(
+                    ReadPageTool(
+                        reader = pageReaderResolver.resolve(readerProvider),
+                        readerKey = readerKey,
+                        readerLabel = "${readerProvider.displayName} Reader",
+                        rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                    ),
+                )
+            }
+            return tools
+        }
+
+        /** Pro uses the worker's search; own key prefers a provider that honours `site:`. */
+        private fun searchBackend(request: DeepResearchRequest): AgentSearchBackend? {
+            val workerUrl = request.workerSearchUrl
+            val workerAuth = request.workerAuthHeader
+            if (workerUrl != null && workerAuth != null) return WorkerSearchBackend(workerUrl, workerAuth, client)
+            val candidates =
+                request.searchProviders.mapNotNull { (provider, key) ->
+                    searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) }
+                }
+            return candidates.firstOrNull { it.honorsSiteFilter } ?: candidates.firstOrNull()
+        }
+
+        private suspend fun fallback(
+            request: DeepResearchRequest,
+            seed: SearchEvidence,
+            run: AgentRunResult,
+        ): PriceResearchResult {
+            val reason =
+                if (run.error != null) {
+                    "The research model stopped partway, so this is the standard one-step estimate."
+                } else {
+                    "The research model didn't write up an answer, so this is the standard one-step estimate."
+                }
+            val standard =
+                priceResearchService.synthesizeFromEvidence(
+                    item = request.item,
+                    evidence = seed,
+                    model = request.model,
+                    openAiBaseUrl = request.openAiBaseUrl,
+                    openAiAuthHeader = request.openAiAuthHeader,
+                    readerProvider = request.readerProvider,
+                )
+            if (standard.error != null) return standard
+            val info =
+                DeepResearchInfo(
+                    steps = run.trace.filter { it.kind != StepKind.MODEL }.map { it.label },
+                    costUsd = run.costUsd,
+                    modelTurns = run.modelTurns,
+                    toolCalls = run.toolCalls,
+                    pageReads = run.pageReads,
+                    fallbackReason = reason,
+                )
+            return standard.copy(research = standard.research.copy(deepResearch = info))
+        }
+
+        private fun PriceResearchResult.withDebug(
+            seed: SearchEvidence,
+            run: AgentRunResult,
+            request: DeepResearchRequest,
+            startedAt: Long,
+        ): PriceResearchResult {
+            if (error != null) return this
+            val debug =
+                MarketResearchDebug(
+                    queries = seed.queries,
+                    pagesRead = seed.pagesRead + run.pageReads,
+                    pageOutcomes = seed.pageOutcomes,
+                    totalApiCalls = seed.queries.size + seed.readAttempts + run.toolCalls + run.modelTurns,
+                    servicesUsed = (seed.queries.map { it.label } + listOf("OpenAI (Deep research)")).distinct(),
+                    searchMs = seed.searchMs,
+                    readMs = seed.readMs,
+                    synthesisMs = run.durationMs,
+                    totalMs = System.currentTimeMillis() - startedAt,
+                    synthesisPrompt = priceAgentSystemPrompt().take(DEBUG_PROMPT_CHARS),
+                )
+            return copy(research = research.copy(debug = research.debug ?: debug))
+        }
+
+        /**
+         * Pro only: asks the worker for a Deep research run. The worker counts it against the
+         * month's deep checks and returns a run token that caps what the run's model calls may
+         * spend. Returns the token, or why no run was granted.
+         */
+        suspend fun startProRun(
+            workerBase: String,
+            authHeader: String,
+        ): ProRunGrant =
+            withContext(Dispatchers.IO) {
+                val body =
+                    JsonObject().apply {
+                        addProperty("app", "shelfsnap")
+                        addProperty("kind", "price")
+                    }
+                val request =
+                    Request
+                        .Builder()
+                        .url("${workerBase.trimEnd('/')}/v1/agent/run")
+                        .addHeader("Authorization", authHeader)
+                        .addHeader("X-TwoBits-App", "shelfsnap")
+                        .addHeader("Content-Type", "application/json")
+                        .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                runCatching {
+                    client.newCall(request).execute().use { response ->
+                        parseProRunGrant(response.code, response.body?.string().orEmpty())
+                    }
+                }.getOrElse { ProRunGrant(token = null, refusal = "Deep research couldn't reach the Pro service.") }
+            }
+
+        private companion object {
+            const val SEED_SOURCE = "seed"
+            const val DEBUG_PROMPT_CHARS = 800
+        }
+    }
+
+/** The worker's answer to a Pro run request. */
+data class ProRunGrant(
+    val token: String?,
+    val remaining: Int? = null,
+    val refusal: String? = null,
+)
+
+internal fun parseProRunGrant(
+    code: Int,
+    body: String,
+): ProRunGrant {
+    val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+    val token = json?.get("run_token")?.takeIf { it.isJsonPrimitive }?.asString
+    return when {
+        code in HTTP_OK_RANGE && token != null ->
+            ProRunGrant(token, json.get("remaining")?.takeIf { it.isJsonPrimitive }?.asInt)
+        code == HTTP_TOO_MANY -> ProRunGrant(null, 0, "You've used this month's Deep research checks.")
+        else -> ProRunGrant(null, refusal = "Deep research isn't available on Pro right now.")
+    }
+}
+
+private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
+    buildList {
+        add(TraceStep(StepKind.SEED, "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"))
+        if (seed.pagesRead > 0) add(TraceStep(StepKind.SEED, "Opened ${seed.pagesRead} listings to confirm them"))
+    }
+
+private fun seedCostUsd(
+    seed: SearchEvidence,
+    request: DeepResearchRequest,
+): Double {
+    val perQuery =
+        if (request.workerSearchUrl != null) {
+            searchCostUsd(SearchProvider.SEARCHAPI)
+        } else {
+            request.searchProviders
+                .map { searchCostUsd(it.first) }
+                .average()
+                .takeIf { it.isFinite() } ?: 0.0
+        }
+    return seed.queries.size * perQuery + seed.readAttempts * SEED_READ_COST_USD
+}
+
+private fun progressFor(
+    label: String,
+    seed: SearchEvidence,
+): ResearchProgress {
+    val phase =
+        when {
+            label.startsWith("Opening") -> ResearchProgress.Phase.VERIFYING
+            label.startsWith("Searching") -> ResearchProgress.Phase.SEARCHING
+            else -> ResearchProgress.Phase.SYNTHESIZING
+        }
+    return ResearchProgress(
+        phase = phase,
+        detail = label,
+        queriesRun = seed.queries.size,
+        resultsFound = seed.legitResultsFound,
+        pagesConfirmed = seed.pagesRead,
+        pagesTarget = seed.pagesTarget,
+    )
+}
+
+/** Token prices for the cost cap. Unknown models use the dearest listed price to stay safe. */
+internal fun modelPriceFor(model: String): ModelPrice =
+    when {
+        model.startsWith("gpt-6-luna") -> ModelPrice(0.10, 0.50)
+        model.startsWith("gpt-5.4-mini") -> ModelPrice(0.75, 4.50)
+        else -> ModelPrice(1.00, 5.00)
+    }
+
+private val HTTP_OK_RANGE = 200..299
+private const val HTTP_TOO_MANY = 429
+private const val SEED_READ_COST_USD = 0.001
