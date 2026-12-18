@@ -65,6 +65,7 @@ import com.twobits.design.components.AiSectionCard
 import com.twobits.design.components.AiSourceSegment
 import com.twobits.design.components.CallBudgetCard
 import com.twobits.design.components.CallBudgetEntry
+import com.twobits.design.components.LocalModelBackendInfo
 import com.twobits.design.components.LocalModelPanel
 import com.twobits.design.components.LocalModelPicker
 import com.twobits.design.components.LocalModelStatus
@@ -73,6 +74,7 @@ import com.twobits.design.components.ModelStorageSection
 import com.twobits.design.components.SettingsRowDefaults
 import com.twobits.design.components.SettingsSwitchRow
 import com.twobits.design.components.TwoBitsTopAppBar
+import com.twobits.localai.LocalBackendUiState
 import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
@@ -89,6 +91,21 @@ private fun LocalModelState.toStatus(): LocalModelStatus =
         is LocalModelState.Ready -> LocalModelStatus.Ready
         is LocalModelState.Error -> LocalModelStatus.Error(message)
     }
+
+private fun LocalBackendUiState.toInfo(
+    onCheck: () -> Unit,
+    onRetryGpu: () -> Unit,
+): LocalModelBackendInfo =
+    LocalModelBackendInfo(
+        headline = headline,
+        detail = detail,
+        onGpu = onGpu,
+        checking = checking,
+        checkResult = checkResult,
+        checkFailed = checkFailed,
+        onCheck = onCheck,
+        onRetryGpu = if (canRetryGpu) onRetryGpu else null,
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +124,7 @@ fun AIConfigScreen(
     var spokenLanguagesText by remember { mutableStateOf<String?>(null) }
     val selectedWhisperModel by viewModel.selectedWhisperModel.collectAsState()
     val llmStates by viewModel.llmStates.collectAsState()
+    val llmBackends by viewModel.llmBackends.collectAsState()
     val embeddingStates by viewModel.embeddingStates.collectAsState()
     val searchByMeaningSource by viewModel.searchByMeaningSource.collectAsState()
     val cloudEmbeddingModel by viewModel.cloudEmbeddingModel.collectAsState()
@@ -123,7 +141,10 @@ fun AIConfigScreen(
     var selectedTab by rememberSaveable { mutableStateOf(0) }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 1) viewModel.refreshModelStorage()
+        if (selectedTab == 1) {
+            viewModel.refreshModelStorage()
+            viewModel.refreshLlmBackends()
+        }
     }
 
     // A single picker for the whole Models tab — the target model is identified from the picked
@@ -227,7 +248,16 @@ fun AIConfigScreen(
                         )
                         LocalModelPanel(
                             sectionLabel = "On-device LLM",
+                            sectionSubtitle =
+                                "Text models try the GPU first and stay on the CPU if it fails. " +
+                                    "Speech-to-text and search by meaning always run on the CPU.",
                             models = LocalLlmModel.entries.toList(),
+                            backend = { model ->
+                                llmBackends[model]?.toInfo(
+                                    onCheck = { viewModel.checkLlmBackend(model) },
+                                    onRetryGpu = { viewModel.retryLlmGpu(model) },
+                                )
+                            },
                             status = { (llmStates[it] ?: LocalModelState.Absent).toStatus() },
                             selected = selectedLlmModel,
                             onSelect = { viewModel.selectLlmModel(it) },

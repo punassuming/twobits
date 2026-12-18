@@ -57,6 +57,22 @@ sealed class LocalModelStatus {
     ) : LocalModelStatus()
 }
 
+/**
+ * Where a downloaded on-device model runs (GPU or CPU) and why, shown under its row in
+ * [LocalModelPanel], with a Check that runs it now and, after a GPU failure, Try GPU again.
+ */
+data class LocalModelBackendInfo(
+    val headline: String,
+    val detail: String?,
+    /** True on the GPU, false on the CPU, null when not known yet. */
+    val onGpu: Boolean?,
+    val checking: Boolean = false,
+    val checkResult: String? = null,
+    val checkFailed: Boolean = false,
+    val onCheck: (() -> Unit)? = null,
+    val onRetryGpu: (() -> Unit)? = null,
+)
+
 @Composable
 fun <T : Any> LocalModelPanel(
     sectionLabel: String,
@@ -84,6 +100,8 @@ fun <T : Any> LocalModelPanel(
      * action instead of the usual secondary button alongside Download.
      */
     isImportOnly: (T) -> Boolean = { false },
+    /** Where a downloaded model runs; null (the default) shows nothing. */
+    backend: ((T) -> LocalModelBackendInfo?)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -127,6 +145,7 @@ fun <T : Any> LocalModelPanel(
                     onDelete = { onDelete(model) },
                     onImport = onImport?.let { action -> { action(model) } },
                     isImportOnly = isImportOnly(model),
+                    backend = backend?.invoke(model),
                 )
             }
         }
@@ -149,6 +168,7 @@ private fun LocalModelRow(
     onDelete: () -> Unit,
     onImport: (() -> Unit)?,
     isImportOnly: Boolean,
+    backend: LocalModelBackendInfo?,
 ) {
     val isReady = modelStatus is LocalModelStatus.Ready
     val isSelectedAndReady = isSelected && isReady
@@ -284,6 +304,9 @@ private fun LocalModelRow(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (isReady && backend != null) {
+                    LocalModelBackendLine(backend)
+                }
             }
 
             Row(
@@ -394,6 +417,74 @@ private fun LocalModelRow(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalModelBackendLine(info: LocalModelBackendInfo) {
+    Column(
+        modifier = Modifier.padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val (badge, badgeColor, badgeText) =
+                when (info.onGpu) {
+                    true -> Triple("GPU", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                    false -> Triple("CPU", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                    null -> Triple("?", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            Surface(shape = RoundedCornerShape(4.dp), color = badgeColor) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeText,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+            Text(
+                text = info.headline,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        info.detail?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        info.checkResult?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (info.checkFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            info.onCheck?.let { onCheck ->
+                TextButton(
+                    onClick = onCheck,
+                    enabled = !info.checking,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(if (info.checking) "Checking…" else "Check", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            info.onRetryGpu?.let { onRetry ->
+                TextButton(
+                    onClick = onRetry,
+                    enabled = !info.checking,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Try GPU again", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

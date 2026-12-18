@@ -17,7 +17,10 @@ import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.core.pro.ExecutionMode
 import com.twobits.core.pro.ProPricing
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.design.ThemeMode
+import com.twobits.localai.LocalBackendStatusController
+import com.twobits.localai.LocalBackendUiState
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.pricedrop.R
 import com.twobits.pricedrop.data.local.LocalModelManager
@@ -95,6 +98,7 @@ class SettingsViewModel
         private val credentialClient: SharedCredentialClient,
         private val providerKeyValidator: ProviderKeyValidator,
         private val localModelManager: LocalModelManager,
+        debugLogStore: DebugLogStore,
     ) : ViewModel() {
         private val purchaseDelegate = PurchaseDelegate(billingManager, viewModelScope)
 
@@ -118,6 +122,24 @@ class SettingsViewModel
         fun selectLlmModel(model: LocalLlmModel) {
             localModelManager.selectLlm(model)
         }
+
+        private val llmBackend =
+            LocalBackendStatusController(
+                context,
+                viewModelScope,
+                localModelManager.llmStates,
+                localModelManager::llmFile,
+                debugLogStore,
+            )
+
+        /** Where each downloaded on-device model runs (GPU or CPU), and why. */
+        val llmBackends: StateFlow<Map<LocalLlmModel, LocalBackendUiState>> = llmBackend.states
+
+        fun checkLlmBackend(model: LocalLlmModel) = llmBackend.check(model)
+
+        fun retryLlmGpu(model: LocalLlmModel) = llmBackend.retryGpu(model)
+
+        fun refreshLlmBackends() = llmBackend.refresh()
 
         private val _orphanedFileDetails = MutableStateFlow<List<Pair<String, Long>>>(emptyList())
         val orphanedFileDetails: StateFlow<List<Pair<String, Long>>> = _orphanedFileDetails.asStateFlow()

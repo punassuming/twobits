@@ -87,6 +87,16 @@ class LiteRtLmEngine internal constructor(
     /** The backend the text model actually loaded on: the GPU when it worked, else the CPU. */
     val backend: LiteRtBackend
 
+    /** How long the model took to load, the failed GPU attempt included when there was one. */
+    val loadMs: Long
+
+    /** Why the model is on the CPU: the GPU error now, or the one remembered from an earlier load. */
+    val gpuFallbackReason: String?
+
+    /** One line for the Debug Log, e.g. "GPU, loaded in 2.1 s" or "CPU (GPU failed: ...), loaded in 6.0 s". */
+    val loadSummary: String
+        get() = LocalBackendText.loadSummary(backend == LiteRtBackend.GPU, loadMs, gpuFallbackReason)
+
     init {
         fun config(textBackend: Backend) =
             EngineConfig(
@@ -101,24 +111,36 @@ class LiteRtLmEngine internal constructor(
             )
 
         // GPU first, CPU if the GPU load fails or failed before on this device for this model.
+        val startedAtMs = System.currentTimeMillis()
         val gpuMemory = GpuBackendMemory.from(context)
         val gpuKey = GpuBackendMemory.keyFor(modelFile)
+        gpuMemory.settleAbandonedAttempt(gpuKey)
         var loaded: Engine? = null
         var loadedOn = LiteRtBackend.CPU
+        var fallbackReason: String? = null
         if (gpuMemory.shouldTryGpu(gpuKey)) {
             gpuMemory.recordAttempt(gpuKey)
             runCatching { loadEngine(config(Backend.GPU())) }
                 .onSuccess {
-                    gpuMemory.recordSuccess(gpuKey)
+                    gpuMemory.recordSuccess(gpuKey, System.currentTimeMillis() - startedAtMs)
                     loaded = it
                     loadedOn = LiteRtBackend.GPU
                 }.onFailure {
-                    gpuMemory.recordFailure(gpuKey)
+                    fallbackReason = GpuBackendMemory.describeFailure(it)
+                    gpuMemory.recordFailure(gpuKey, fallbackReason)
                     Log.w(TAG, "GPU backend failed for ${modelFile.name}; using CPU", it)
                 }
+        } else {
+            fallbackReason = (gpuMemory.state(gpuKey) as? GpuBackendState.OnCpu)?.reason
         }
-        engine = loaded ?: loadEngine(config(Backend.CPU()))
+        val cpuStartedAtMs = System.currentTimeMillis()
+        engine = loaded ?: loadEngine(config(Backend.CPU())).also {
+            gpuMemory.recordCpuLoad(gpuKey, System.currentTimeMillis() - cpuStartedAtMs)
+        }
         backend = loadedOn
+        loadMs = System.currentTimeMillis() - startedAtMs
+        gpuFallbackReason = fallbackReason
+        Log.i(TAG, "${modelFile.name}: $loadSummary")
         conversation =
             runCatching {
                 engine.createConversation(conversationConfig(systemInstruction))

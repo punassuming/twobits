@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* AI settings > Models shows where each downloaded on-device text model runs (GPU or CPU), why it fell back to the CPU, and how long the last load took; **Check** loads the model and times a short reply, **Try GPU again** clears a remembered GPU failure, and the Debug Log's engine-loaded entries now name the backend and load time
+
 ### Fixes
 
 **Transcription** — recordings over 20 minutes now transcribe in full:

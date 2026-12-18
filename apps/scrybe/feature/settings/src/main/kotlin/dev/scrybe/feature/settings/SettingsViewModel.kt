@@ -16,7 +16,10 @@ import com.twobits.common.ReleaseNotesParser
 import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.core.pro.ProPricing
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.design.ThemeMode
+import com.twobits.localai.LocalBackendStatusController
+import com.twobits.localai.LocalBackendUiState
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.securestore.SharedCredentialId
@@ -164,6 +167,7 @@ class SettingsViewModel
         private val billingManager: BillingManager,
         private val credentialClient: SharedCredentialClient,
         private val coordinator: SessionTranscriptionCoordinator,
+        debugLogStore: DebugLogStore,
     ) : ViewModel() {
         val persons: StateFlow<List<PersonEntity>> =
             personDao
@@ -186,6 +190,24 @@ class SettingsViewModel
         val selectedWhisperModel: StateFlow<LocalWhisperModel> = localModelManager.selectedWhisperModel
         val llmStates: StateFlow<Map<LocalLlmModel, LocalModelState>> = localModelManager.llmStates
         val embeddingStates: StateFlow<Map<LocalEmbeddingModel, LocalModelState>> = localModelManager.embeddingStates
+
+        private val llmBackend =
+            LocalBackendStatusController(
+                context,
+                viewModelScope,
+                localModelManager.llmStates,
+                localModelManager::llmModelFile,
+                debugLogStore,
+            )
+
+        /** Where each downloaded on-device text model runs (GPU or CPU), and why. */
+        val llmBackends: StateFlow<Map<LocalLlmModel, LocalBackendUiState>> = llmBackend.states
+
+        fun checkLlmBackend(model: LocalLlmModel) = llmBackend.check(model)
+
+        fun retryLlmGpu(model: LocalLlmModel) = llmBackend.retryGpu(model)
+
+        fun refreshLlmBackends() = llmBackend.refresh()
 
         /** "LOCAL" or "CLOUD": where search by meaning makes its vectors. */
         val searchByMeaningSource: StateFlow<String> =

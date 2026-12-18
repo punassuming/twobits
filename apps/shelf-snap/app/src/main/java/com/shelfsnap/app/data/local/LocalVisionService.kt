@@ -109,7 +109,9 @@ class LocalVisionService
                                         startMarker = true,
                                         endpoint = "on-device",
                                         model = modelFile.name,
-                                        requestSummary = LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown",
+                                        requestSummary =
+                                            "${engine.loadSummary} · " +
+                                                (LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown"),
                                         success = true,
                                         durationMs = System.currentTimeMillis() - startedAtMs,
                                     ),
@@ -246,8 +248,11 @@ class LocalVisionService
                         startMarker = true,
                         endpoint = "on-device",
                         model = modelFile.name,
+                        // The first photo's entry also says where the model loaded (GPU or CPU),
+                        // since this batch path has no separate engine-loaded entry.
                         requestSummary =
-                            "$label photo=${File(downscaledPath).name} (${File(downscaledPath).length()} bytes) · $memorySummary",
+                            (if (index == 0) "${engine.loadSummary} · " else "") +
+                                "$label photo=${File(downscaledPath).name} (${File(downscaledPath).length()} bytes) · $memorySummary",
                         success = true,
                     ),
                 )
