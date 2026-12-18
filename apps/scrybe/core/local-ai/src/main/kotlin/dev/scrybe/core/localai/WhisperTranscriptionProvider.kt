@@ -100,10 +100,9 @@ class WhisperTranscriptionProvider
                 // coroutine), but that's an easy contract to break for a new one, so it's
                 // enforced here instead of trusted at every call site.
                 withContext(Dispatchers.IO) {
-                    val decoded = AudioDecoder.decode(audioFile)
-                    // Recorded — and awaited — immediately before the risky native call below, not
-                    // after: a native crash in WhisperEngine's ONNX model load/decode kills the
-                    // process with zero chance for any Kotlin try/catch to run, so this entry
+                    // Recorded — and awaited — immediately before the risky native work below,
+                    // not after: a native crash in WhisperEngine's ONNX model load/decode kills
+                    // the process with zero chance for any Kotlin try/catch to run, so this entry
                     // already being safely on disk is the only way to later see, from the debug
                     // log alone, that a transcription was in flight when it crashed — there's no
                     // matching "transcribe" entry after it if so (see DebugLogStore.staleStartWarning).
@@ -121,13 +120,6 @@ class WhisperTranscriptionProvider
                             success = true,
                         ),
                     )
-                    // Whisper is a native model like any other, and until now it was the one
-                    // engine that ignored the process-wide gate — so a transcription could hold a
-                    // Whisper model resident while a diarization or insight pass loaded a
-                    // multi-gigabyte LiteRT-LM model alongside it, which is exactly the combined
-                    // footprint the gate exists to prevent. Safe to wait here: the LiteRT follow-up
-                    // work takes the finished transcript as input, so it never runs inside this
-                    // block and the two can only ever queue, never deadlock.
                     // Parakeet detects the language itself and has no setting for it.
                     val language =
                         when (model.engine) {
@@ -135,41 +127,27 @@ class WhisperTranscriptionProvider
                                 WhisperLanguage.forModel(model.filePrefix, preferencesDataStore.spokenLanguages.first())
                             SpeechEngineKind.NEMO_TRANSDUCER -> ""
                         }
+                    // Whisper is a native model like any other, and until now it was the one
+                    // engine that ignored the process-wide gate — so a transcription could hold a
+                    // Whisper model resident while a diarization or insight pass loaded a
+                    // multi-gigabyte LiteRT-LM model alongside it, which is exactly the combined
+                    // footprint the gate exists to prevent. Safe to wait here: the LiteRT follow-up
+                    // work takes the finished transcript as input, so it never runs inside this
+                    // block and the two can only ever queue, never deadlock.
                     LocalInferenceGate.withGate {
-                        // Null means "no voice detection": the model file isn't here yet (it's
-                        // fetched for next time) or it failed, so the fixed windows below run.
-                        val speechWindows = speechWindowsOrNull(decoded.samples, decoded.sampleRateHz)
                         WhisperEngine(modelDir, model.filePrefix, language, model.engine).use { engine ->
-                            // Per-window timings are the one measurement that separates "the
-                            // model is slow on this device" from "a window is stuck" — a run that
-                            // hangs leaves no trace otherwise, and a run that finishes says
-                            // nothing about how the time was spent. The one piece of detail still
-                            // gated on the toggle, since it costs work on every decode window.
-                            val chunkTimingsMs = mutableListOf<Long>()
-                            val onChunk: (Int, Int, Long) -> Unit = { index, total, elapsedMs ->
-                                // Unconditional, unlike the timing collection below: progress
-                                // is a status signal, not a debugging aid, so it isn't gated
-                                // behind the same toggle.
-                                chunkProgressTracker.update(completed = index + 1, total = total)
-                                if (debugEnabled) chunkTimingsMs += elapsedMs
-                            }
-                            val text =
-                                if (speechWindows != null) {
-                                    engine.transcribeSpeech(decoded.samples, decoded.sampleRateHz, speechWindows, onChunk)
-                                } else {
-                                    engine.transcribe(decoded.samples, decoded.sampleRateHz, onChunk)
-                                }
+                            val run = transcribeInStretches(audioFile, engine, debugEnabled)
                             record(
                                 success = true,
                                 snippet =
-                                    "${text.length} chars${speechSummary(speechWindows, decoded.sampleRateHz)}" +
-                                        chunkTimingSummary(chunkTimingsMs),
+                                    "${run.text.length} chars · ${run.minutes} min in ${run.stretches} parts" +
+                                        speechSummary(run) + chunkTimingSummary(run.chunkTimingsMs),
                                 durationMs = System.currentTimeMillis() - startedAtMs,
                             )
                             TranscriptResult(
-                                text = text,
+                                text = run.text,
                                 language = language.ifEmpty { null },
-                                durationSeconds = null,
+                                durationSeconds = run.durationMs?.let { it / 1_000.0 },
                             )
                         }
                     }
@@ -189,34 +167,81 @@ class WhisperTranscriptionProvider
             }
         }
 
+        private class LocalRun(
+            val text: String,
+            val durationMs: Long?,
+            val minutes: Int,
+            val stretches: Int,
+            /** Null when voice detection didn't run (no model yet, or it failed). */
+            val speechSeconds: Long?,
+            val chunkTimingsMs: List<Long>,
+        )
+
         /**
-         * Speech windows from voice detection, or null to fall back to fixed windows. Detection
-         * failing is never a reason to fail the transcription.
+         * Decodes the recording a few minutes at a time and transcribes each stretch as it
+         * arrives, so memory use stays the same for a 5-minute and a 3-hour recording. The whole
+         * recording used to be decoded into memory first, several copies at once, which ran the
+         * phone out of memory past about 20 minutes at the default 48 kHz. Speech still running
+         * at the end of a stretch is carried into the next one (see [SegmentCuts]), so no
+         * sentence is cut in two.
          */
-        private fun speechWindowsOrNull(
-            samples: FloatArray,
-            sampleRate: Int,
-        ): List<List<SampleSpan>>? {
-            val vadFile =
-                modelManager.vadModelFile() ?: run {
-                    modelManager.ensureVadModelInBackground()
-                    return null
+        private suspend fun transcribeInStretches(
+            audioFile: File,
+            engine: WhisperEngine,
+            debugEnabled: Boolean,
+        ): LocalRun {
+            val vadFile = modelManager.vadModelFile()
+            if (vadFile == null) modelManager.ensureVadModelInBackground()
+
+            var sampleRate = 0
+            var durationMs: Long? = null
+            var runner: StretchRunner? = null
+            val parts = mutableListOf<String>()
+            val chunkTimingsMs = mutableListOf<Long>()
+            val totalMinutes = { durationMs?.let { ((it + 59_999) / 60_000).toInt() } ?: 0 }
+            val detectSpeech: ((FloatArray, Int) -> List<SampleSpan>)? =
+                vadFile?.let { file ->
+                    { samples, length -> SileroSpeechDetector(file).use { it.detect(samples, sampleRate, length) } }
                 }
-            return runCatching {
-                val spans = SileroSpeechDetector(vadFile).use { it.detect(samples, sampleRate) }
-                SpeechWindows.group(spans, samples.size, sampleRate)
-            }.getOrNull()
+
+            AudioDecoder.stream(
+                audioFile,
+                onInfo = { info ->
+                    sampleRate = info.sampleRateHz
+                    durationMs = info.durationMs
+                    runner =
+                        StretchRunner(info.sampleRateHz, STRETCH_SECONDS, detectSpeech) { samples, windows, offsetSamples ->
+                            val text =
+                                engine.transcribeSpeech(samples, info.sampleRateHz, windows) { index, _, elapsedMs ->
+                                    if (debugEnabled) chunkTimingsMs += elapsedMs
+                                    // Unconditional, unlike the timing collection: progress is a
+                                    // status signal, not a debugging aid.
+                                    val doneSamples = offsetSamples + windows[index].last().end
+                                    chunkProgressTracker.updateMinutes((doneSamples / info.sampleRateHz / 60).toInt(), totalMinutes())
+                                }
+                            if (text.isNotBlank()) parts += text
+                        }
+                    chunkProgressTracker.updateMinutes(0, totalMinutes())
+                },
+            ) { block -> checkNotNull(runner).accept(block) }
+            val done = checkNotNull(runner) { "The recording has no audio to transcribe." }
+            done.finish()
+            val processedSamples = done.processedSamples
+            chunkProgressTracker.updateMinutes(totalMinutes(), totalMinutes())
+
+            val decodedMs = if (sampleRate > 0) processedSamples * 1_000L / sampleRate else 0L
+            return LocalRun(
+                text = parts.joinToString(" "),
+                durationMs = durationMs ?: decodedMs,
+                minutes = ((decodedMs + 30_000) / 60_000).toInt(),
+                stretches = done.stretches,
+                speechSeconds = if (done.usedVoiceDetection) done.speechSamples / sampleRate else null,
+                chunkTimingsMs = chunkTimingsMs,
+            )
         }
 
-        /** e.g. ` · speech 41s of 300s`, or ` · no voice detection`. */
-        private fun speechSummary(
-            windows: List<List<SampleSpan>>?,
-            sampleRate: Int,
-        ): String {
-            if (windows == null) return " · no voice detection"
-            val speechSeconds = windows.sumOf { window -> window.sumOf { it.length.toLong() } } / sampleRate
-            return " · speech ${speechSeconds}s in ${windows.size} windows"
-        }
+        /** e.g. ` · speech 41s`, or ` · no voice detection`. */
+        private fun speechSummary(run: LocalRun): String = run.speechSeconds?.let { " · speech ${it}s" } ?: " · no voice detection"
 
         /** e.g. ` · 11 chunks · avg 4.2s/chunk · max 6.1s`; empty when nothing was collected. */
         private fun chunkTimingSummary(chunkTimingsMs: List<Long>): String {
@@ -228,5 +253,11 @@ class WhisperTranscriptionProvider
 
         private companion object {
             const val MS_PER_SECOND = 1_000.0
+
+            /**
+             * How much of the recording is held at once: 3 minutes is about 35 MB of samples at
+             * 48 kHz, plus a quarter more for speech carried from the stretch before.
+             */
+            const val STRETCH_SECONDS = 180
         }
     }

@@ -98,20 +98,27 @@ internal object SpeechWindows {
         return out
     }
 
-    /** Linear-interpolation resample; only feeds voice detection, never the speech model. */
+    /**
+     * Linear-interpolation resample of the first [length] samples; only feeds voice detection,
+     * never the speech model.
+     */
     fun resampleLinear(
         samples: FloatArray,
         fromRate: Int,
         toRate: Int,
+        length: Int = samples.size,
     ): FloatArray {
         require(fromRate > 0 && toRate > 0) { "rates must be positive, were $fromRate and $toRate" }
-        if (fromRate == toRate || samples.isEmpty()) return samples
-        val outLength = (samples.size.toLong() * toRate / fromRate).toInt()
+        require(length in 0..samples.size) { "length $length is outside 0..${samples.size}" }
+        if (length == 0) return FloatArray(0)
+        if (fromRate == toRate) return if (length == samples.size) samples else samples.copyOf(length)
+        val lastIndex = length - 1
+        val outLength = (length.toLong() * toRate / fromRate).toInt()
         val step = fromRate.toDouble() / toRate
         return FloatArray(outLength) { i ->
             val position = i * step
-            val left = position.toInt().coerceAtMost(samples.lastIndex)
-            val right = (left + 1).coerceAtMost(samples.lastIndex)
+            val left = position.toInt().coerceAtMost(lastIndex)
+            val right = (left + 1).coerceAtMost(lastIndex)
             val fraction = (position - left).toFloat()
             samples[left] + (samples[right] - samples[left]) * fraction
         }

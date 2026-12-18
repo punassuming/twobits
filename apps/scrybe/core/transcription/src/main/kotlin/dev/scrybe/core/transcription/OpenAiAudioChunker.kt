@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.os.Build
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -13,7 +14,12 @@ import java.nio.ByteBuffer
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.roundToLong
+
+/** One file to upload and where it starts in the original recording. */
+data class AudioChunk(
+    val file: File,
+    val startMs: Long,
+)
 
 @Singleton
 class OpenAiAudioChunker
@@ -21,28 +27,43 @@ class OpenAiAudioChunker
     constructor(
         @ApplicationContext private val context: Context,
     ) {
-        fun createChunksIfNeeded(audioFile: File): List<File> {
-            if (audioFile.length() <= MAX_DIRECT_UPLOAD_BYTES) return listOf(audioFile)
-
-            val outputFormat = muxerOutputFormatFor(audioFile)
-            if (outputFormat == null) {
-                val sizeMb = audioFile.length() / (1024 * 1024)
+        /**
+         * The recording as one or more files short and small enough for one transcription call,
+         * each with where it starts in the original. A recording within both limits comes back as
+         * itself, so callers can compare paths to tell a split from no split.
+         */
+        fun split(
+            audioFile: File,
+            maxDurationMs: Long = MAX_CHUNK_DURATION_MS,
+            maxBytes: Long = MAX_DIRECT_UPLOAD_BYTES,
+            overlapMs: Long = CHUNK_OVERLAP_MS,
+        ): List<AudioChunk> {
+            val durationMs = readDurationMs(audioFile)
+            if (durationMs == null || durationMs <= 0L) {
+                if (audioFile.length() <= maxBytes) return listOf(AudioChunk(audioFile, 0L))
                 throw UnsupportedOperationException(
-                    "Recording is $sizeMb MB but '${audioFile.extension}' cannot be split for upload. " +
-                        "Re-record in M4A format, or reduce bit rate so the file stays under ${MAX_DIRECT_UPLOAD_MB} MB.",
+                    "Could not read the length of ${audioFile.name}, so it can't be split for upload. " +
+                        "The file may be damaged.",
                 )
             }
-            val durationMs =
-                readDurationMs(audioFile)
-                    ?: throw UnsupportedOperationException(
-                        "Could not read duration from ${audioFile.name} — file may be corrupt.",
-                    )
-            val chunkDurationMs = computeChunkDurationMs(audioFile.length(), durationMs)
+            val plan =
+                AudioChunkPlan.plan(
+                    durationMs = durationMs,
+                    fileSizeBytes = audioFile.length(),
+                    maxBytes = maxBytes,
+                    maxDurationMs = maxDurationMs,
+                    overlapMs = overlapMs,
+                )
+            if (plan.size == 1) return listOf(AudioChunk(audioFile, 0L))
 
-            Log.i(
-                TAG,
-                "Chunking ${audioFile.name} (${audioFile.length()} bytes) into about ${chunkDurationMs}ms segments",
-            )
+            val outputFormat =
+                muxerOutputFormatFor(audioFile)
+                    ?: throw UnsupportedOperationException(
+                        "This ${durationMs / 60_000}-minute recording is too long to send in one piece, and " +
+                            "'${audioFile.extension}' files can't be split. Record in M4A (AAC) to transcribe it.",
+                    )
+
+            Log.i(TAG, "Splitting ${audioFile.name} (${audioFile.length()} bytes, ${durationMs}ms) into ${plan.size} chunks")
 
             val chunkDirectory =
                 context.cacheDir
@@ -50,13 +71,16 @@ class OpenAiAudioChunker
                     .resolve(UUID.randomUUID().toString())
                     .apply { mkdirs() }
 
-            return splitAudioFile(
-                audioFile = audioFile,
-                outputFormat = outputFormat,
-                outputDirectory = chunkDirectory,
-                chunkDurationMs = chunkDurationMs,
-            )
+            return try {
+                splitAudioFile(audioFile, outputFormat, chunkDirectory, plan)
+            } catch (e: Exception) {
+                chunkDirectory.deleteRecursively()
+                throw e
+            }
         }
+
+        /** Files only, for callers that don't need start times. Same rules as [split]. */
+        fun createChunksIfNeeded(audioFile: File): List<File> = split(audioFile).map { it.file }
 
         fun cleanupChunks(
             files: List<File>,
@@ -72,15 +96,6 @@ class OpenAiAudioChunker
                 }
         }
 
-        private fun computeChunkDurationMs(
-            fileSizeBytes: Long,
-            durationMs: Long,
-        ): Long {
-            val safeTargetBytes = (MAX_DIRECT_UPLOAD_BYTES * CHUNK_TARGET_RATIO).roundToLong()
-            val proportionalDuration = (durationMs * safeTargetBytes.toDouble() / fileSizeBytes).roundToLong()
-            return proportionalDuration.coerceIn(MIN_CHUNK_DURATION_MS, durationMs)
-        }
-
         private fun readDurationMs(audioFile: File): Long? =
             runCatching {
                 val retriever = MediaMetadataRetriever()
@@ -92,12 +107,16 @@ class OpenAiAudioChunker
                 }
             }.getOrNull()
 
+        /**
+         * Copies each planned stretch into its own file without re-encoding. Audio frames are all
+         * sync frames, so seeking to a chunk's start lands within one frame (about 21 ms) of it.
+         */
         private fun splitAudioFile(
             audioFile: File,
             outputFormat: Int,
             outputDirectory: File,
-            chunkDurationMs: Long,
-        ): List<File> {
+            plan: List<PlannedChunk>,
+        ): List<AudioChunk> {
             val extractor = MediaExtractor()
             extractor.setDataSource(audioFile.absolutePath)
 
@@ -109,55 +128,47 @@ class OpenAiAudioChunker
                 val trackFormat = requireNotNull(extractor.getTrackFormat(trackIndex))
                 val buffer = ByteBuffer.allocateDirect(BUFFER_SIZE_BYTES)
                 val bufferInfo = MediaCodec.BufferInfo()
-                val outputFiles = mutableListOf<File>()
+                val chunks = mutableListOf<AudioChunk>()
 
-                var muxerState: ChunkMuxerState? = null
-                var chunkStartTimeUs = -1L
-                val targetChunkDurationUs = chunkDurationMs * 1_000L
-
-                while (true) {
-                    val sampleTimeUs = extractor.sampleTime
-                    if (sampleTimeUs < 0L) break
-
-                    if (muxerState == null) {
-                        chunkStartTimeUs = sampleTimeUs
-                        muxerState =
-                            openChunkMuxer(
-                                audioFile = audioFile,
-                                outputDirectory = outputDirectory,
-                                outputFormat = outputFormat,
-                                trackFormat = trackFormat,
-                                index = outputFiles.size,
-                            ).also { outputFiles.add(it.file) }
-                    } else if ((sampleTimeUs - chunkStartTimeUs) >= targetChunkDurationUs && muxerState.hasSamples) {
+                plan.forEachIndexed { index, planned ->
+                    extractor.seekTo(planned.startMs * 1_000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    val endUs = planned.endMs * 1_000L
+                    var firstSampleUs = -1L
+                    val muxerState =
+                        openChunkMuxer(
+                            audioFile = audioFile,
+                            outputDirectory = outputDirectory,
+                            outputFormat = outputFormat,
+                            trackFormat = trackFormat,
+                            index = index,
+                        )
+                    try {
+                        while (true) {
+                            val sampleTimeUs = extractor.sampleTime
+                            if (sampleTimeUs < 0L || sampleTimeUs >= endUs) break
+                            buffer.clear()
+                            val sampleSize = extractor.readSampleData(buffer, 0)
+                            if (sampleSize <= 0) break
+                            if (firstSampleUs < 0L) firstSampleUs = sampleTimeUs
+                            bufferInfo.set(
+                                0,
+                                sampleSize,
+                                sampleTimeUs - firstSampleUs,
+                                toCodecBufferFlags(extractor.sampleFlags),
+                            )
+                            muxerState.writeSampleData(buffer, bufferInfo)
+                            extractor.advance()
+                        }
+                    } finally {
                         muxerState.close()
-                        chunkStartTimeUs = sampleTimeUs
-                        muxerState =
-                            openChunkMuxer(
-                                audioFile = audioFile,
-                                outputDirectory = outputDirectory,
-                                outputFormat = outputFormat,
-                                trackFormat = trackFormat,
-                                index = outputFiles.size,
-                            ).also { outputFiles.add(it.file) }
                     }
-
-                    buffer.clear()
-                    val sampleSize = extractor.readSampleData(buffer, 0)
-                    if (sampleSize <= 0) break
-
-                    bufferInfo.set(
-                        0,
-                        sampleSize,
-                        sampleTimeUs - chunkStartTimeUs,
-                        toCodecBufferFlags(extractor.sampleFlags),
-                    )
-                    muxerState.writeSampleData(buffer, bufferInfo)
-                    extractor.advance()
+                    if (muxerState.hasSamples) {
+                        chunks += AudioChunk(muxerState.file, startMs = firstSampleUs / 1_000L)
+                    } else {
+                        muxerState.file.delete()
+                    }
                 }
-
-                muxerState?.close()
-                return outputFiles.ifEmpty { listOf(audioFile) }
+                return chunks.ifEmpty { listOf(AudioChunk(audioFile, 0L)) }
             } finally {
                 extractor.release()
             }
@@ -196,6 +207,8 @@ class OpenAiAudioChunker
             when (audioFile.extension.lowercase()) {
                 "aac", "m4a", "mp4" -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
                 "webm" -> MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+                "ogg", "opus" ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG else null
                 else -> null
             }
 
@@ -230,12 +243,22 @@ class OpenAiAudioChunker
             }
         }
 
-        private companion object {
-            const val TAG = "OpenAiAudioChunker"
-            const val BUFFER_SIZE_BYTES = 1 shl 20
-            const val MAX_DIRECT_UPLOAD_MB = 20
-            const val MAX_DIRECT_UPLOAD_BYTES = MAX_DIRECT_UPLOAD_MB.toLong() * 1024L * 1024L
-            const val MIN_CHUNK_DURATION_MS = 60_000L
-            const val CHUNK_TARGET_RATIO = 0.8
+        companion object {
+            /** OpenAI takes 25 MB per request; this leaves room for the multipart wrapper. */
+            const val MAX_DIRECT_UPLOAD_BYTES: Long = 20L * 1024L * 1024L
+
+            /**
+             * Short enough that no model OpenAI serves stops early: gpt-4o-transcribe refuses
+             * audio over 25 minutes, and the gpt-4o family stops after about 2,000 output tokens,
+             * which fast or non-English speech reaches in under 10 minutes. gpt-transcribe's own
+             * limits aren't published, so it gets the same margin.
+             */
+            const val MAX_CHUNK_DURATION_MS: Long = 5L * 60L * 1_000L
+
+            /** How far each chunk after the first reaches back into the one before it. */
+            const val CHUNK_OVERLAP_MS: Long = 1_500L
+
+            private const val TAG = "OpenAiAudioChunker"
+            private const val BUFFER_SIZE_BYTES = 1 shl 20
         }
     }

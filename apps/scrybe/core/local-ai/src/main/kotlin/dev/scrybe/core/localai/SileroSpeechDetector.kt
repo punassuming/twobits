@@ -32,12 +32,17 @@ internal class SileroSpeechDetector(
                 ),
         )
 
-    /** Speech spans in [samples], at [sampleRate]. Empty when nobody speaks. */
+    /**
+     * Speech spans in the first [length] samples of [samples], at [sampleRate]. Empty when
+     * nobody speaks. The detector counts samples from its creation, so use a fresh one for each
+     * stretch of audio.
+     */
     fun detect(
         samples: FloatArray,
         sampleRate: Int,
+        length: Int = samples.size,
     ): List<SampleSpan> {
-        val audio = SpeechWindows.resampleLinear(samples, sampleRate, SpeechWindows.VAD_SAMPLE_RATE)
+        val audio = SpeechWindows.resampleLinear(samples, sampleRate, SpeechWindows.VAD_SAMPLE_RATE, length)
         val spans = mutableListOf<SampleSpan>()
 
         // Drained after every block, not once at the end: the detector keeps found speech in a
@@ -59,7 +64,7 @@ internal class SileroSpeechDetector(
         }
         vad.flush()
         drain()
-        return spans.map { SpeechWindows.rescale(it, SpeechWindows.VAD_SAMPLE_RATE, sampleRate, samples.size) }
+        return spans.map { SpeechWindows.rescale(it, SpeechWindows.VAD_SAMPLE_RATE, sampleRate, length) }
     }
 
     override fun close() = vad.release()

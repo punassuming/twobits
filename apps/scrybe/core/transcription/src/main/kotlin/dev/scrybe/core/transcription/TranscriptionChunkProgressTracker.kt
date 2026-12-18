@@ -26,7 +26,15 @@ class TranscriptionChunkProgressTracker
         data class Progress(
             val completed: Int,
             val total: Int,
+            val unit: ProgressUnit = ProgressUnit.CHUNKS,
         )
+
+        /**
+         * CHUNKS for the cloud path, which knows its chunk count up front. MINUTES for the
+         * on-device path, which reads a long recording a few minutes at a time and can't know
+         * how many speech windows lie ahead, but does know how far into the recording it is.
+         */
+        enum class ProgressUnit { CHUNKS, MINUTES }
 
         private val _progress = MutableStateFlow<Progress?>(null)
         val progress: StateFlow<Progress?> = _progress.asStateFlow()
@@ -42,6 +50,15 @@ class TranscriptionChunkProgressTracker
             total: Int,
         ) {
             _progress.value = if (total > 1) Progress(completed, total) else null
+        }
+
+        /** Minutes of the recording done out of its length; shown as "12 of 45 min". */
+        fun updateMinutes(
+            completed: Int,
+            total: Int,
+        ) {
+            _progress.value =
+                if (total > 1) Progress(completed.coerceIn(0, total), total, ProgressUnit.MINUTES) else null
         }
 
         /**

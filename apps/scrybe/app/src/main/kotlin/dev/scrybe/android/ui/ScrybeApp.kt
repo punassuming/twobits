@@ -247,7 +247,13 @@ private fun TranscriptionChunkProgressTracker.Progress.asFraction(): Float = com
  * only two the footer has room for once [primaryText] is spent on the plain status word.
  */
 private fun TranscriptionProgressUiState.progressDetailText(): String? {
-    val chunkText = chunkProgress?.let { "chunk ${it.completed} of ${it.total}" }
+    val chunkText =
+        chunkProgress?.let {
+            when (it.unit) {
+                TranscriptionChunkProgressTracker.ProgressUnit.CHUNKS -> "chunk ${it.completed} of ${it.total}"
+                TranscriptionChunkProgressTracker.ProgressUnit.MINUTES -> "${it.completed} of ${it.total} min"
+            }
+        }
     val queuedText = queuedCount.takeIf { it > 0 }?.let { "$it more queued" }
     return listOfNotNull(chunkText, queuedText).joinToString(" · ").ifBlank { null }
 }
