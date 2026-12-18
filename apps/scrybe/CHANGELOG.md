@@ -4,6 +4,11 @@
 
 ### Features
 
+**Bottom bar** — Capture, Tasks, Profiles and Settings are now one tap away at the bottom of the screen:
+* The Tasks inbox is reachable again; before this, nothing in the app opened it
+* The record button stays where it was, and the bar hides while a recording is on screen
+* The Settings gear is gone from Capture's top bar, since Settings is on the bar
+
 ### Improvements
 
 ### Fixes

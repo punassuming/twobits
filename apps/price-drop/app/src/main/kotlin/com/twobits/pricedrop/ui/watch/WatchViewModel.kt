@@ -37,11 +37,6 @@ class WatchViewModel
                 .observeActiveDrops()
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-        val activeDropCount: StateFlow<Int> =
-            dropsRepo
-                .observeActiveCount()
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
         /** Unfiltered watchlist size, to distinguish a truly empty list from a filtered-empty one. */
         val totalCount: StateFlow<Int> =
             allProducts

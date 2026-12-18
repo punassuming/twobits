@@ -73,7 +73,7 @@ private fun groupTasks(tasks: List<InboxTask>): Map<String, List<InboxTask>> =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskInboxScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     onNavigateToSession: (String) -> Unit,
     viewModel: TaskInboxViewModel = hiltViewModel(),
 ) {

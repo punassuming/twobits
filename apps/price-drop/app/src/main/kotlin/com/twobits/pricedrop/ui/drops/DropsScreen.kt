@@ -75,7 +75,7 @@ private fun buildSections(drops: List<Drop>): List<DropSection> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DropsScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     onNavigateToProduct: (Long) -> Unit,
     viewModel: DropsViewModel = hiltViewModel(),
 ) {

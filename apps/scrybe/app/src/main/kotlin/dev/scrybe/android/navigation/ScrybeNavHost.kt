@@ -1,17 +1,28 @@
 package dev.scrybe.android.navigation
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.twobits.debuglogui.DebugLogScreen
 import com.twobits.design.TwoBitsMotion
+import com.twobits.design.components.TwoBitsBottomBarItem
 import dev.scrybe.android.ui.ScrybeWhatsNewScreen
 import dev.scrybe.feature.capture.CaptureScreen
 import dev.scrybe.feature.filemanager.FileManagerScreen
@@ -57,10 +68,40 @@ sealed class Screen(
     object Pro : Screen("pro")
 }
 
+/** The four destinations on Scrybe's bottom bar; every other route is pushed on top of these. */
+object ScrybeTabs {
+    val items =
+        listOf(
+            TwoBitsBottomBarItem(Screen.Capture.route, "Capture", Icons.Outlined.Mic, Icons.Filled.Mic),
+            TwoBitsBottomBarItem(Screen.Tasks.route, "Tasks", Icons.Outlined.TaskAlt, Icons.Filled.TaskAlt),
+            TwoBitsBottomBarItem(Screen.Profiles.route, "Profiles", Icons.Outlined.Tune, Icons.Filled.Tune),
+            TwoBitsBottomBarItem(Screen.Settings.route, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
+        )
+
+    private val routes = items.map { it.route }.toSet()
+
+    fun isTab(route: String?): Boolean = route in routes
+}
+
+/**
+ * Switches to a bottom-bar tab: back to the home tab with each tab's own stack saved and restored,
+ * so returning to a tab shows it as it was left and Back from any tab goes home first. Pops to the
+ * home tab's route rather than the graph's start destination, because the start destination can be
+ * onboarding, which is no longer on the back stack once it finishes.
+ */
+fun NavController.navigateToTab(route: String) {
+    navigate(route) {
+        popUpTo(ScrybeTabs.items.first().route) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 fun ScrybeNavHost(
     navController: NavHostController,
     startDestination: String = Screen.Capture.route,
+    onRecordingViewShownChange: (Boolean) -> Unit = {},
 ) {
     val recordingCompletionViewModel: RecordingCompletionViewModel = hiltViewModel()
 
@@ -102,9 +143,7 @@ fun ScrybeNavHost(
                 onNavigateToSessionDetail = { sessionId ->
                     navController.navigate(Screen.SessionDetail.createRoute(sessionId))
                 },
-                onNavigateToSettings = {
-                    navController.navigate(Screen.Settings.route)
-                },
+                onRecordingViewShownChange = onRecordingViewShownChange,
             )
         }
         composable(Screen.SessionDetail.route) { backStackEntry ->
@@ -112,14 +151,14 @@ fun ScrybeNavHost(
             SessionDetailScreen(sessionId = sessionId, onNavigateBack = { navController.popBackStack() })
         }
         composable(Screen.Profiles.route) {
-            ProfilesScreen(onNavigateBack = { navController.popBackStack() })
+            ProfilesScreen(onNavigateBack = null)
         }
         composable(Screen.FileManager.route) {
             FileManagerScreen(onNavigateBack = { navController.popBackStack() })
         }
         composable(Screen.Tasks.route) {
             TaskInboxScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = null,
                 onNavigateToSession = { sessionId ->
                     navController.navigate(Screen.SessionDetail.createRoute(sessionId))
                 },
@@ -127,9 +166,9 @@ fun ScrybeNavHost(
         }
         composable(Screen.Settings.route) {
             SettingsScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = null,
                 onNavigateToFileManager = { navController.navigate(Screen.FileManager.route) },
-                onNavigateToProfiles = { navController.navigate(Screen.Profiles.route) },
+                onNavigateToProfiles = { navController.navigateToTab(Screen.Profiles.route) },
                 onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.route) },
                 onNavigateToWhatsNew = { navController.navigate(Screen.WhatsNew.route) },
                 onNavigateToPeople = { navController.navigate(Screen.People.route) },
@@ -163,8 +202,8 @@ fun ScrybeNavHost(
                 onBack = { navController.popBackStack() },
                 onNavigate = { target ->
                     when (target) {
-                        "settings" -> navController.navigate(Screen.Settings.route)
-                        "profiles" -> navController.navigate(Screen.Profiles.route)
+                        "settings" -> navController.navigateToTab(Screen.Settings.route)
+                        "profiles" -> navController.navigateToTab(Screen.Profiles.route)
                         "ai_config" -> navController.navigate(Screen.AiConfig.route)
                         else -> Unit
                     }

@@ -2,10 +2,12 @@ package com.shelfsnap.app.ui
 
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -74,18 +76,20 @@ class ShelfSnapScreensTest {
     }
 
     @Test
-    fun inventoryToolbarNavigatesToSummaryAndSettings() {
+    fun bottomBarNavigatesToSummaryAndSettings() {
         launch(route = "inventory")
         waitForText("Snap your first item")
+        screenshot("shelfsnap-inventory-bottom-bar")
 
-        composeRule.onNodeWithContentDescription("Total summary").performClick()
+        tapTab("Summary")
         waitForText("Total Estimated Value")
         screenshot("shelfsnap-summary")
 
+        // Back from a tab returns to Inventory, the home tab.
         pressBack()
         waitForText("Snap your first item")
 
-        composeRule.onNodeWithContentDescription("Settings").performClick()
+        tapTab("Settings")
         waitForText("AI configuration")
         screenshot("shelfsnap-settings")
     }
@@ -150,6 +154,13 @@ class ShelfSnapScreensTest {
     private fun screenshot(name: String) {
         composeRule.waitForIdle()
         scenario?.saveScreenshot(name)
+    }
+
+    /** Taps a bottom-bar tab by its label; bar items carry the Tab role, unlike same-named text. */
+    private fun tapTab(label: String) {
+        composeRule
+            .onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .performClick()
     }
 
     private fun pressBack() {

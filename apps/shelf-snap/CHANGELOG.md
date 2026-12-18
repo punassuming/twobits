@@ -4,6 +4,10 @@
 
 ### Features
 
+**Bottom bar** — Inventory, Summary and Settings are now at the bottom of the screen:
+* The Summary and Settings icons are gone from Inventory's top bar, since both are on the bar
+* The camera button stays where it was; Settings opened from the camera still has a back arrow
+
 ### Improvements
 
 ### Fixes

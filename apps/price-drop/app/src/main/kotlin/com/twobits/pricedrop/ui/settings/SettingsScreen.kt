@@ -62,7 +62,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     onNavigateToPro: () -> Unit,
     onNavigateToAiConfig: () -> Unit,
     onNavigateToServices: () -> Unit,

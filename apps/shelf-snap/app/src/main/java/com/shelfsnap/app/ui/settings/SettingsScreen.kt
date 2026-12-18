@@ -51,7 +51,7 @@ import com.twobits.design.twoBitsContentWidth
 
 @Composable
 fun SettingsScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onWhatsNew: () -> Unit = {},
     onAiConfig: () -> Unit = {},
     onNavigateToServices: () -> Unit = {},

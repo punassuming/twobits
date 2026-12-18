@@ -4,6 +4,10 @@
 
 ### Features
 
+**Bottom bar** — Watch, Drops, Ask and Settings are now at the bottom of the screen:
+* Drops shows the count of new drops as a badge on its tab, in place of the bell in Watch's top bar
+* The floating button is now "Add", for searching or scanning a barcode; Ask AI has its own tab
+
 ### Improvements
 
 ### Fixes

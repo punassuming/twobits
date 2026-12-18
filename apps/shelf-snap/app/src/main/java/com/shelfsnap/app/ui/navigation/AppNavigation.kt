@@ -2,6 +2,7 @@ package com.shelfsnap.app.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -15,6 +16,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shelfsnap.app.data.remote.ResearchProgress
@@ -41,6 +43,7 @@ import com.twobits.design.components.AppLoadingState
 import com.twobits.design.components.AppWhatsNewDialog
 import com.twobits.design.components.MultiTaskProgressFooter
 import com.twobits.design.components.ProgressFooterTask
+import com.twobits.design.components.TwoBitsBottomBarWithFooter
 
 @Composable
 fun AppNavigation(
@@ -80,64 +83,79 @@ fun AppNavigation(
     // space for), so this Scaffold's only job is reserving bottom space for the toast — letting it
     // also fold system-bar insets into innerPadding would double up with what each screen already
     // applies on its own.
+    val currentRoute =
+        navController
+            .currentBackStackEntryAsState()
+            .value
+            ?.destination
+            ?.route
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            // AnimatedVisibility inside each footer collapses it to zero height when not showing,
-            // so innerPadding's bottom value shrinks back to zero the moment both disappear, and
-            // grows to whichever's measured height while one is visible — this is what actually
-            // reduces the content area and makes a footer come up from the real bottom edge,
-            // instead of floating over content that has no idea it exists (the previous
-            // Box+align(BottomCenter) overlay).
-            // No navigationBarsPadding() here — MultiTaskProgressFooter applies gesture-nav
-            // clearance to its own inner content instead, so its card can reach the true bottom
-            // edge unconditionally. See its own doc comment for why.
-            //
-            // Local analysis and market research are unrelated features that can genuinely run
-            // at once (e.g. background photo analysis while researching a different item's
-            // price) — MultiTaskProgressFooter collapses both into one "N tasks running" card
-            // when that happens, rather than either merging their state (one starting mid-run
-            // would wipe out whatever the other was showing) or stacking two full-size cards.
-            MultiTaskProgressFooter(
-                tasks =
-                    buildList {
-                        if (localAnalysisProgressState.label != null) {
-                            add(
-                                ProgressFooterTask(
-                                    id = "local-analysis",
-                                    primaryText = localAnalysisProgressState.label ?: "",
-                                    tertiaryText =
-                                        localAnalysisProgressState.otherActiveCount
-                                            .takeIf { it > 0 }
-                                            ?.let { "and $it more also running" },
-                                    startedAtMs = localAnalysisProgressState.startedAtMs,
-                                    onCancel = localAnalysisProgressViewModel::cancel,
-                                ),
-                            )
-                        }
-                        if (marketResearchProgressState.itemId != null) {
-                            add(
-                                ProgressFooterTask(
-                                    id = "market-research",
-                                    primaryText = marketResearchProgressState.progress.phaseLabel(),
-                                    secondaryText = marketResearchProgressState.progress?.detail?.takeIf { it.isNotBlank() },
-                                    tertiaryText = marketResearchProgressState.progress?.countsLabel()?.takeIf { it.isNotBlank() },
-                                    startedAtMs = marketResearchProgressState.startedAtMs,
-                                    onCancel = marketResearchProgressViewModel::cancel,
-                                    onViewDetails = {
-                                        marketResearchProgressState.itemId?.let {
-                                            navController.navigate(Screen.MarketResearch.createRoute(it))
-                                        }
-                                    },
-                                ),
-                            )
-                        }
-                    },
-            )
+            TwoBitsBottomBarWithFooter(
+                items = ShelfSnapTabs.items,
+                selectedRoute = currentRoute,
+                onSelect = { navController.navigateToTab(it.route) },
+                barVisible = ShelfSnapTabs.isTab(currentRoute),
+            ) {
+                // AnimatedVisibility inside each footer collapses it to zero height when not showing,
+                // so innerPadding's bottom value shrinks back to zero the moment both disappear, and
+                // grows to whichever's measured height while one is visible — this is what actually
+                // reduces the content area and makes a footer come up from the real bottom edge,
+                // instead of floating over content that has no idea it exists (the previous
+                // Box+align(BottomCenter) overlay).
+                // No navigationBarsPadding() here — MultiTaskProgressFooter applies gesture-nav
+                // clearance to its own inner content instead, so its card can reach the true bottom
+                // edge unconditionally. See its own doc comment for why.
+                //
+                // Local analysis and market research are unrelated features that can genuinely run
+                // at once (e.g. background photo analysis while researching a different item's
+                // price) — MultiTaskProgressFooter collapses both into one "N tasks running" card
+                // when that happens, rather than either merging their state (one starting mid-run
+                // would wipe out whatever the other was showing) or stacking two full-size cards.
+                MultiTaskProgressFooter(
+                    tasks =
+                        buildList {
+                            if (localAnalysisProgressState.label != null) {
+                                add(
+                                    ProgressFooterTask(
+                                        id = "local-analysis",
+                                        primaryText = localAnalysisProgressState.label ?: "",
+                                        tertiaryText =
+                                            localAnalysisProgressState.otherActiveCount
+                                                .takeIf { it > 0 }
+                                                ?.let { "and $it more also running" },
+                                        startedAtMs = localAnalysisProgressState.startedAtMs,
+                                        onCancel = localAnalysisProgressViewModel::cancel,
+                                    ),
+                                )
+                            }
+                            if (marketResearchProgressState.itemId != null) {
+                                add(
+                                    ProgressFooterTask(
+                                        id = "market-research",
+                                        primaryText = marketResearchProgressState.progress.phaseLabel(),
+                                        secondaryText = marketResearchProgressState.progress?.detail?.takeIf { it.isNotBlank() },
+                                        tertiaryText = marketResearchProgressState.progress?.countsLabel()?.takeIf { it.isNotBlank() },
+                                        startedAtMs = marketResearchProgressState.startedAtMs,
+                                        onCancel = marketResearchProgressViewModel::cancel,
+                                        onViewDetails = {
+                                            marketResearchProgressState.itemId?.let {
+                                                navController.navigate(Screen.MarketResearch.createRoute(it))
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                )
+            }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        // consumeWindowInsets: the footer and tabs already clear the system nav bar, so screens'
+        // own Scaffolds mustn't add that clearance again above them.
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -164,8 +182,8 @@ fun AppNavigation(
                         onItemClick = { itemId ->
                             navController.navigate(Screen.ItemDetail.createRoute(itemId))
                         },
-                        onSummaryClick = { navController.navigate(Screen.Summary.route) },
-                        onSettingsClick = { navController.navigate(Screen.Settings.route) },
+                        onSummaryClick = { navController.navigateToTab(Screen.Summary.route) },
+                        onSettingsClick = { navController.navigateToTab(Screen.Settings.route) },
                     )
                 }
 
@@ -256,14 +274,12 @@ fun AppNavigation(
                 }
 
                 composable(Screen.Summary.route) {
-                    SummaryScreen(
-                        onBack = { navController.popBackStack() },
-                    )
+                    SummaryScreen(onBack = null)
                 }
 
                 composable(Screen.Settings.route) {
                     SettingsScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = navController.backIfPushedOverNonTab(),
                         onWhatsNew = { navController.navigate(Screen.WhatsNew.route) },
                         onAiConfig = { navController.navigate(Screen.AiConfig.route) },
                         onNavigateToServices = { navController.navigate(Screen.Services.route) },

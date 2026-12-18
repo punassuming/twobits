@@ -19,21 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,16 +79,12 @@ import java.util.concurrent.TimeUnit
 @Composable
 fun WatchScreen(
     onNavigateToProduct: (Long) -> Unit,
-    onNavigateToDrops: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToBarcode: () -> Unit,
-    onNavigateToAsk: () -> Unit,
-    onNavigateToSettings: () -> Unit,
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchlist by viewModel.watchlist.collectAsState()
     val totalCount by viewModel.totalCount.collectAsState()
-    val dropCount by viewModel.activeDropCount.collectAsState()
     val filter by viewModel.activeFilter.collectAsState()
     val refreshingId by viewModel.refreshingId.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
@@ -127,25 +118,14 @@ fun WatchScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("PriceDrop", fontWeight = FontWeight.SemiBold) },
-                actions = {
-                    IconButton(onClick = onNavigateToDrops) {
-                        BadgedBox(badge = { if (dropCount > 0) Badge { Text("$dropCount") } }) {
-                            Icon(Icons.Filled.Notifications, contentDescription = "Drops")
-                        }
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                    }
-                },
-            )
+            // Drops, Ask and Settings are on the bottom bar, so the top bar carries only the title.
+            TopAppBar(title = { Text("PriceDrop", fontWeight = FontWeight.SemiBold) })
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddSheet = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add or ask") },
+                text = { Text("Add") },
             )
         },
     ) { padding ->
@@ -174,7 +154,7 @@ fun WatchScreen(
                         icon = Icons.Filled.Bookmark,
                         title = "Watch your first product",
                         subtitle =
-                            "Search by name or URL, scan a barcode, or ask AI — " +
+                            "Search by name or URL or scan a barcode — " +
                                 "PriceDrop alerts you when the price falls.",
                         primaryActionLabel = "Add your first product",
                         onPrimaryAction = { showAddSheet = true },
@@ -209,7 +189,7 @@ fun WatchScreen(
     }
 
     if (showAddSheet) {
-        AddOrAskSheet(
+        AddProductSheet(
             onDismiss = { showAddSheet = false },
             onSearch = {
                 showAddSheet = false
@@ -218,10 +198,6 @@ fun WatchScreen(
             onBarcode = {
                 showAddSheet = false
                 onNavigateToBarcode()
-            },
-            onAsk = {
-                showAddSheet = false
-                onNavigateToAsk()
             },
         )
     }
@@ -435,11 +411,10 @@ private fun LastCheckedRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddOrAskSheet(
+private fun AddProductSheet(
     onDismiss: () -> Unit,
     onSearch: () -> Unit,
     onBarcode: () -> Unit,
-    onAsk: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -447,7 +422,7 @@ private fun AddOrAskSheet(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                "Add or ask",
+                "Add a product",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -456,7 +431,6 @@ private fun AddOrAskSheet(
             listOf(
                 Triple(Icons.Filled.Search, "Search by name or URL", onSearch),
                 Triple(Icons.Filled.QrCodeScanner, "Scan barcode", onBarcode),
-                Triple(Icons.Filled.AutoAwesome, "Ask AI", onAsk),
             ).forEach { (icon, label, action) ->
                 ListItem(
                     leadingContent = { Icon(icon, contentDescription = null) },
