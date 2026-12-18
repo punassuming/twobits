@@ -72,6 +72,7 @@ import com.twobits.design.components.AiSourceSegment
 import com.twobits.design.components.AppSectionLabel
 import com.twobits.design.components.CallBudgetCard
 import com.twobits.design.components.CallBudgetEntry
+import com.twobits.design.components.LocalModelBackendInfo
 import com.twobits.design.components.LocalModelPanel
 import com.twobits.design.components.LocalModelPicker
 import com.twobits.design.components.LocalModelStatus
@@ -80,6 +81,7 @@ import com.twobits.design.components.ModelStorageSection
 import com.twobits.design.components.ProviderToggleRow
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
+import com.twobits.localai.LocalBackendUiState
 import com.twobits.pricedrop.data.pro.PriceDropPlan
 import com.twobits.pricedrop.data.provider.AiFeature
 import com.twobits.pricedrop.data.provider.AiModelOption
@@ -92,6 +94,21 @@ private fun LocalModelState.toStatus(): LocalModelStatus =
         is LocalModelState.Ready -> LocalModelStatus.Ready
         is LocalModelState.Error -> LocalModelStatus.Error(message)
     }
+
+private fun LocalBackendUiState.toInfo(
+    onCheck: () -> Unit,
+    onRetryGpu: () -> Unit,
+): LocalModelBackendInfo =
+    LocalModelBackendInfo(
+        headline = headline,
+        detail = detail,
+        onGpu = onGpu,
+        checking = checking,
+        checkResult = checkResult,
+        checkFailed = checkFailed,
+        onCheck = onCheck,
+        onRetryGpu = if (canRetryGpu) onRetryGpu else null,
+    )
 
 private fun AiFeature.icon(): ImageVector =
     when (this) {
@@ -159,7 +176,11 @@ fun AIConfigScreen(
                     val selectedLlm by viewModel.selectedLlm.collectAsState()
                     val orphanedFileDetails by viewModel.orphanedFileDetails.collectAsState()
                     val installedFileDetails by viewModel.installedFileDetails.collectAsState()
-                    LaunchedEffect(Unit) { viewModel.refreshModelStorage() }
+                    val llmBackends by viewModel.llmBackends.collectAsState()
+                    LaunchedEffect(Unit) {
+                        viewModel.refreshModelStorage()
+                        viewModel.refreshLlmBackends()
+                    }
                     LazyColumn(
                         modifier =
                             Modifier
@@ -171,8 +192,15 @@ fun AIConfigScreen(
                         item {
                             LocalModelPanel(
                                 sectionLabel = "On-device models",
+                                sectionSubtitle = "Models try the GPU first and stay on the CPU if it fails.",
                                 models = LocalLlmModel.entries.toList(),
                                 status = { (llmStates[it] ?: LocalModelState.Absent).toStatus() },
+                                backend = { model ->
+                                    llmBackends[model]?.toInfo(
+                                        onCheck = { viewModel.checkLlmBackend(model) },
+                                        onRetryGpu = { viewModel.retryLlmGpu(model) },
+                                    )
+                                },
                                 selected = selectedLlm,
                                 onSelect = { viewModel.selectLlmModel(it) },
                                 onPrimaryAction = { viewModel.downloadLlmModel(it) },

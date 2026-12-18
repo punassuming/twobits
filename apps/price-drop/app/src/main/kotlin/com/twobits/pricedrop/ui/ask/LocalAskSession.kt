@@ -157,7 +157,9 @@ class LocalAskSession
                     startMarker = true,
                     endpoint = "on-device",
                     model = modelFile.name,
-                    requestSummary = LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown",
+                    requestSummary =
+                        "${engine?.loadSummary ?: "backend=unknown"} · " +
+                            (LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown"),
                     success = true,
                     durationMs = System.currentTimeMillis() - startedAtMs,
                 ),

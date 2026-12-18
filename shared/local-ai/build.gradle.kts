@@ -32,6 +32,7 @@ kotlin {
 
 dependencies {
     implementation("com.twobits.core:local-models")
+    implementation("com.twobits.core:debug-log")
     implementation(libs.litertlm.android) {
         // 0.20.1 brings litert-api 2.4.1, which asks for androidx.lifecycle 2.10.0. Lifecycle 2.10
         // lifts every app's Compose to 1.9 at run time only, while the apps still compile against

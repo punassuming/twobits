@@ -62,6 +62,7 @@ import com.twobits.design.components.CallBudgetCard
 import com.twobits.design.components.CallBudgetEntry
 import com.twobits.design.components.CollapsibleProviderRow
 import com.twobits.design.components.CredentialRequirement
+import com.twobits.design.components.LocalModelBackendInfo
 import com.twobits.design.components.LocalModelPanel
 import com.twobits.design.components.LocalModelPicker
 import com.twobits.design.components.LocalModelStatus
@@ -71,6 +72,7 @@ import com.twobits.design.components.SettingsRowDefaults
 import com.twobits.design.components.SettingsSwitchRow
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
+import com.twobits.localai.LocalBackendUiState
 
 private fun LocalModelState.toStatus(): LocalModelStatus =
     when (this) {
@@ -79,6 +81,21 @@ private fun LocalModelState.toStatus(): LocalModelStatus =
         is LocalModelState.Ready -> LocalModelStatus.Ready
         is LocalModelState.Error -> LocalModelStatus.Error(message)
     }
+
+private fun LocalBackendUiState.toInfo(
+    onCheck: () -> Unit,
+    onRetryGpu: () -> Unit,
+): LocalModelBackendInfo =
+    LocalModelBackendInfo(
+        headline = headline,
+        detail = detail,
+        onGpu = onGpu,
+        checking = checking,
+        checkResult = checkResult,
+        checkFailed = checkFailed,
+        onCheck = onCheck,
+        onRetryGpu = if (canRetryGpu) onRetryGpu else null,
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,8 +126,12 @@ fun AIConfigScreen(
 
     val orphanedFileDetails by viewModel.orphanedFileDetails.collectAsState()
     val installedFileDetails by viewModel.installedFileDetails.collectAsState()
+    val llmBackends by viewModel.llmBackends.collectAsState()
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 1) viewModel.refreshModelStorage()
+        if (selectedTab == 1) {
+            viewModel.refreshModelStorage()
+            viewModel.refreshLlmBackends()
+        }
     }
 
     Scaffold(
@@ -139,7 +160,16 @@ fun AIConfigScreen(
                 ) {
                     LocalModelPanel(
                         sectionLabel = "On-device models",
+                        sectionSubtitle =
+                            "Models try the GPU first and stay on the CPU if it fails. " +
+                                "The photo-reading part of a vision model always runs on the CPU.",
                         models = LocalLlmModel.entries.toList(),
+                        backend = { model ->
+                            llmBackends[model]?.toInfo(
+                                onCheck = { viewModel.checkLlmBackend(model) },
+                                onRetryGpu = { viewModel.retryLlmGpu(model) },
+                            )
+                        },
                         status = { (uiState.llmStates[it] ?: LocalModelState.Absent).toStatus() },
                         selected = uiState.selectedLlm,
                         onSelect = { viewModel.selectLlmModel(it) },

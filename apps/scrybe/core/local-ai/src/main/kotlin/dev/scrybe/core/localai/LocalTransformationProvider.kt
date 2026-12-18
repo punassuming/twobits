@@ -71,7 +71,9 @@ class LocalTransformationProvider
                                     startMarker = true,
                                     endpoint = "on-device",
                                     model = modelFile.name,
-                                    requestSummary = LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown",
+                                    requestSummary =
+                                        "${engine.loadSummary} · " +
+                                            (LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown"),
                                     success = true,
                                     durationMs = System.currentTimeMillis() - startedAtMs,
                                 ),
