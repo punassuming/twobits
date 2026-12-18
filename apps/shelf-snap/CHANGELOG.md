@@ -6,6 +6,17 @@
 
 ### Improvements
 
+**Pro screen** — prices now come from Google Play, in your currency:
+* The monthly and yearly plans show the price Google Play will charge, with the yearly total first and the per-month figure as a note
+* A line under the Upgrade button says the plan renews automatically until you cancel in Google Play
+* Terms of use and Privacy policy links at the bottom of the screen
+
+**Settings** — new Terms of use and Licences rows under About:
+* Terms of use covers subscriptions, renewals, refunds and AI results
+* Licences lists the on-device models and open-source software
+
+* Targets Android 16 (API 36); CI and the dev container install platform 36 and build-tools 36.0.0
+
 ### Fixes
 
 ## 1.33.2 (2026-12-18)

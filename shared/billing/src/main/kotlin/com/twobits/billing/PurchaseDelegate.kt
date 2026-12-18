@@ -1,10 +1,14 @@
 package com.twobits.billing
 
 import android.app.Activity
+import com.twobits.core.pro.ProPricing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -23,6 +27,23 @@ class PurchaseDelegate(
 
     private val _purchaseError = MutableStateFlow<String?>(null)
     val purchaseError: StateFlow<String?> = _purchaseError.asStateFlow()
+
+    /** Play's prices for the Pro plans; null until [loadStorePrices] has reached RevenueCat. */
+    val storePrices: StateFlow<StorePrices?> = billingManager.storePrices
+
+    /**
+     * Play's prices as display labels; null until loaded, so callers fall back to their plan's
+     * defaults (`plan.pricing`).
+     */
+    val storePricing: StateFlow<ProPricing?> =
+        billingManager.storePrices
+            .map { it?.toProPricing() }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Fetches Play's prices for the paywall. Safe to call repeatedly. */
+    fun loadStorePrices() {
+        scope.launch { billingManager.refreshStorePrices() }
+    }
 
     /** Start a Pro purchase. [plan] is `"annual"` or `"monthly"` (defaults to monthly). */
     fun startPurchase(

@@ -15,6 +15,7 @@ import com.twobits.common.ReleaseNotes
 import com.twobits.common.ReleaseNotesParser
 import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
+import com.twobits.core.pro.ProPricing
 import com.twobits.design.ThemeMode
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.network.llm.CloudEmbeddingModel
@@ -318,6 +319,9 @@ class SettingsViewModel
         private val apiKeyValidationStatus = MutableStateFlow(ApiKeyValidationStatus.Unknown)
         private val apiKeyValidationMessage = MutableStateFlow<String?>(null)
         private val purchaseDelegate = PurchaseDelegate(billingManager, viewModelScope)
+
+        /** Play's prices for the Pro plans, or null until they load (show the plan defaults). */
+        val storePricing: StateFlow<ProPricing?> = purchaseDelegate.storePricing
         private val profileSuggestionModelTestState =
             MutableStateFlow<ProfileSuggestionModelTestUiState>(ProfileSuggestionModelTestUiState.Idle)
         private val localMetadata =
@@ -608,6 +612,7 @@ class SettingsViewModel
             )
 
         init {
+            purchaseDelegate.loadStorePrices()
             viewModelScope.launch {
                 var loaded = apiKeyProvider.getApiKey(ProviderType.OPENAI).orEmpty()
                 if (loaded.isBlank()) {

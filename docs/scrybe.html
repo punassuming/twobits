@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Scrybe — Voice-to-document pipeline for Android</title>
-<meta name="description" content="Record any conversation and get back a clean transcript, summary, and action items. Seven recording modes. On-device Whisper + Gemma or OpenAI. BYOK or Pro ($1.99/mo).">
+<meta name="description" content="Record any conversation and get back a clean transcript, summary, and action items. Seven recording modes. On-device models or cloud AI. Your own key or Pro ($3.99/mo or $35.88/yr).">
 <link rel="stylesheet" href="site.css">
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
 <style>
@@ -329,7 +329,7 @@
           <span class="material-icons-round" style="color: #C4ABFF;">smartphone</span>
         </div>
         <h3 class="t-h3">On-device AI</h3>
-        <p class="t-body-sm">Whisper tiny/base/small for transcription (via Sherpa-ONNX). Gemma 2 2B for transforms, rename, clustering, and tag suggestions (via MediaPipe). No internet required.</p>
+        <p class="t-body-sm">Whisper or Parakeet v3 for transcription (via sherpa-onnx). Gemma 4, Qwen, LFM or SmolLM for transforms, rename, clustering, and tag suggestions (via LiteRT-LM). No internet required once a model is downloaded.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon" style="background: rgba(255,213,128,0.12);">
@@ -375,10 +375,10 @@
       <div style="display: flex; flex-direction: column; gap: 12px;">
         <div class="pro-option">
           <h4 class="text-signal">Bring your own key</h4>
-          <p>Paste your OpenAI API key in Settings. Audio goes directly from your phone to OpenAI's API. You pay the provider at their published rates — typically pennies per recording.</p>
+          <p>Paste your OpenAI, Anthropic or Google Gemini key in Settings. Requests go directly from your phone to that provider, and you pay its published rates — typically pennies per recording. Transcription uses OpenAI.</p>
         </div>
         <div class="pro-option">
-          <h4 style="color: var(--brand-soft);">Scrybe Pro — $1.99/mo</h4>
+          <h4 style="color: var(--brand-soft);">Scrybe Pro — $3.99/mo or $35.88/yr</h4>
           <p>Subscribe via Google Play. AI calls route through the TwoBits Worker (api.twobits.app) — the OpenAI key stays server-side, never on your device. A monthly spend cap keeps usage in check.</p>
         </div>
         <div class="pro-option">
@@ -506,12 +506,12 @@
               </div>
               <div class="ss-card">
                 <span style="font-size: 7px; color: var(--t3); letter-spacing: 0.05em;">AI FEATURES</span>
-                <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;"><span class="material-icons-round" style="font-size: 9px; color: var(--signal);">auto_awesome</span><span style="font-size: 9px; font-weight: 500; color: var(--signal);">GPT-4o mini</span></div>
-                <div style="display: flex; align-items: center; gap: 4px; opacity: 0.5;"><span class="material-icons-round" style="font-size: 9px;">terminal</span><span style="font-size: 9px;">Gemma 2 2B (local)</span></div>
+                <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;"><span class="material-icons-round" style="font-size: 9px; color: var(--signal);">auto_awesome</span><span style="font-size: 9px; font-weight: 500; color: var(--signal);">GPT-6 Luna</span></div>
+                <div style="display: flex; align-items: center; gap: 4px; opacity: 0.5;"><span class="material-icons-round" style="font-size: 9px;">terminal</span><span style="font-size: 9px;">Gemma 4 E2B (local)</span></div>
               </div>
               <div class="ss-card">
                 <span style="font-size: 7px; color: var(--t3); letter-spacing: 0.05em;">PRO</span>
-                <div style="display: flex; align-items: center; gap: 4px;"><span class="material-icons-round" style="font-size: 9px; color: var(--brand-soft);">workspace_premium</span><span style="font-size: 9px; color: var(--brand-soft);">Upgrade — $1.99/mo</span></div>
+                <div style="display: flex; align-items: center; gap: 4px;"><span class="material-icons-round" style="font-size: 9px; color: var(--brand-soft);">workspace_premium</span><span style="font-size: 9px; color: var(--brand-soft);">Upgrade — $3.99/mo</span></div>
               </div>
               <div class="ss-card">
                 <div style="display: flex; align-items: center; gap: 4px;"><span class="material-icons-round" style="font-size: 9px; color: var(--glow);">vpn_key</span><span style="font-size: 9px; color: var(--glow);">API key connected</span></div>
@@ -528,7 +528,7 @@
 
 Seven built-in modes — Meeting, Idea, Tasks, Conversation, Story, Interview, Journal — each shape AI output differently. Recording types are first-class: create unlimited custom types with their own icon and system prompt.
 
-AI provider choice: OpenAI Whisper (cloud) or on-device Whisper tiny/base/small for transcription. OpenAI GPT models or on-device Gemma 2 2B for transforms. Swap providers anytime. Bring your own API key (billed directly to OpenAI) or subscribe to Scrybe Pro ($1.99/mo) for managed API access.
+AI provider choice: OpenAI (cloud) or on-device Whisper and Parakeet for transcription. OpenAI, Anthropic or Google Gemini, or on-device Gemma, Qwen and LFM models, for transforms. Swap providers anytime. Bring your own API key (billed directly by your provider) or subscribe to Scrybe Pro ($3.99/mo or $35.88/yr) for managed API access.
 
 Key capabilities:
 • Speaker diarization — color-coded waveform bars and inline transcript labels per speaker
@@ -586,7 +586,7 @@ Key capabilities:
   <div class="wrap text-center reveal">
     <h2 class="t-h2 mb-16">Record smarter. Own your data.</h2>
     <p class="t-body mb-24" style="max-width: 520px; margin-left: auto; margin-right: auto;">
-      Free with your own API key, or $1.99/mo for managed Pro access. On-device mode is completely free.
+      Free with your own API key, or $3.99/mo or $35.88/yr for managed Pro access. On-device mode is completely free.
     </p>
     <a href="#" class="btn btn-signal" style="font-size: 17px; padding: 14px 32px;">
       <span class="material-icons-round" style="font-size: 20px;">play_arrow</span>

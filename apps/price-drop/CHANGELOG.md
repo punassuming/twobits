@@ -6,6 +6,17 @@
 
 ### Improvements
 
+**Pro screen** — prices now come from Google Play, in your currency:
+* The monthly and yearly plans show the price Google Play will charge, with the yearly total first and the per-month figure as a note
+* A line under the Upgrade button says the plan renews automatically until you cancel in Google Play
+* Terms of use and Privacy policy links at the bottom of the screen
+
+**Settings** — new Terms of use and Licences rows under About:
+* Terms of use covers subscriptions, renewals, refunds and AI results
+* Licences lists the on-device models and open-source software
+
+* Compiles against API 36 (target stays 35); shared Pro pricing now has its own unit tests in CI
+
 ### Fixes
 
 ## 0.24.2 (2026-12-18)

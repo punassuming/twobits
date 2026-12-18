@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "dev.scrybe.core.base"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

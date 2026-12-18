@@ -27,6 +27,11 @@ class BillingManager(
     private val _subscriptionTier = MutableStateFlow<SubscriptionTier>(SubscriptionTier.Free)
     val subscriptionTier: StateFlow<SubscriptionTier> = _subscriptionTier.asStateFlow()
 
+    private val storePricesState = MutableStateFlow<StorePrices?>(null)
+
+    /** Play's prices for the Pro plans, null until [refreshStorePrices] succeeds. */
+    val storePrices: StateFlow<StorePrices?> = storePricesState.asStateFlow()
+
     init {
         Purchases.configure(PurchasesConfiguration.Builder(context, config.revenueCatPublicKey).build())
     }
@@ -37,20 +42,30 @@ class BillingManager(
             .onSuccess { _subscriptionTier.value = it.toTier() }
             .isSuccess
 
+    /**
+     * Loads the monthly and annual Pro prices from the current offering, so the paywall can show
+     * Play's price in the user's own currency. Keeps the last good value on failure.
+     */
+    suspend fun refreshStorePrices(): StorePrices? =
+        runCatching {
+            val packages = fetchOfferings().current?.availablePackages.orEmpty()
+            StorePrices(
+                monthly = packages.firstOrNull { it.isMonthly() }?.storePrice(),
+                annual = packages.firstOrNull { it.isAnnual() }?.storePrice(),
+            )
+        }.onSuccess { storePricesState.value = it }
+            .getOrNull()
+
     suspend fun getMonthlyPackage(): Package? =
         runCatching {
             val offerings = fetchOfferings()
-            offerings.current?.availablePackages?.firstOrNull {
-                it.identifier == "\$rc_monthly" || it.product.sku.contains("monthly")
-            }
+            offerings.current?.availablePackages?.firstOrNull { it.isMonthly() }
         }.getOrNull()
 
     suspend fun getAnnualPackage(): Package? =
         runCatching {
             val offerings = fetchOfferings()
-            offerings.current?.availablePackages?.firstOrNull {
-                it.identifier == "\$rc_annual" || it.product.sku.contains("annual")
-            }
+            offerings.current?.availablePackages?.firstOrNull { it.isAnnual() }
         }.getOrNull()
 
     suspend fun purchase(
@@ -135,6 +150,17 @@ class BillingManager(
                 },
             )
         }
+
+    private fun Package.isMonthly(): Boolean = identifier == "\$rc_monthly" || product.sku.contains("monthly")
+
+    private fun Package.isAnnual(): Boolean = identifier == "\$rc_annual" || product.sku.contains("annual")
+
+    private fun Package.storePrice(): StorePrice =
+        StorePrice(
+            formatted = product.price.formatted,
+            amountMicros = product.price.amountMicros,
+            currencyCode = product.price.currencyCode,
+        )
 
     private fun CustomerInfo.toTier(): SubscriptionTier =
         if (entitlements[config.proEntitlementId]?.isActive == true) {

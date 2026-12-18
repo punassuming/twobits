@@ -233,7 +233,7 @@ docker compose run --rm android-dev ./gradlew assembleDebug
 docker compose run --rm android-dev ./gradlew testDebugUnitTest
 ```
 
-The container includes Gradle 8.9 on JDK 17, Android SDK platform tools, API 35, and build-tools 35.0.0.
+The container includes Gradle 8.9 on JDK 17, Android SDK platform tools, API 36, and build-tools 36.0.0.
 
 ---
 
