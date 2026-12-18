@@ -2,6 +2,7 @@ package com.twobits.pricedrop.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -17,6 +18,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.twobits.debuglogui.CrashWarningDialog
@@ -27,6 +29,7 @@ import com.twobits.design.components.AppLoadingState
 import com.twobits.design.components.AppWhatsNewDialog
 import com.twobits.design.components.MultiTaskProgressFooter
 import com.twobits.design.components.ProgressFooterTask
+import com.twobits.design.components.TwoBitsBottomBarWithFooter
 import com.twobits.pricedrop.ui.ask.AskProgressViewModel
 import com.twobits.pricedrop.ui.ask.AskScreen
 import com.twobits.pricedrop.ui.barcode.BarcodeScanScreen
@@ -79,6 +82,14 @@ fun AppNavigation(
     val priceCheckProgressState by priceCheckProgressViewModel.state.collectAsState()
     val crashWarningViewModel: CrashWarningViewModel = hiltViewModel()
     val staleStartWarning by crashWarningViewModel.staleStartWarning.collectAsState()
+    val activeDropCountViewModel: ActiveDropCountViewModel = hiltViewModel()
+    val activeDropCount by activeDropCountViewModel.count.collectAsState()
+    val currentRoute =
+        navController
+            .currentBackStackEntryAsState()
+            .value
+            ?.destination
+            ?.route
     DisposableEffect(navController) {
         val listener =
             NavController.OnDestinationChangedListener { _, destination, _ ->
@@ -112,40 +123,50 @@ fun AppNavigation(
             // Ask and a price-check refresh are unrelated features that can genuinely run at
             // once — MultiTaskProgressFooter collapses both into one "N tasks running" card when
             // that happens, for the same reason Shelf Snap's nav root does the same for its two.
-            MultiTaskProgressFooter(
-                tasks =
-                    buildList {
-                        if (askProgressState != null) {
-                            add(
-                                ProgressFooterTask(
-                                    id = "ask",
-                                    primaryText = askProgressState?.label ?: "",
-                                    startedAtMs = askProgressState?.startedAtMs,
-                                    onCancel = askProgressViewModel::cancel,
-                                    onViewDetails = { navController.navigate(Screen.Ask.route) },
-                                ),
-                            )
-                        }
-                        if (priceCheckProgressState != null) {
-                            add(
-                                ProgressFooterTask(
-                                    id = "price-check",
-                                    primaryText = priceCheckProgressState?.step ?: "",
-                                    startedAtMs = priceCheckProgressState?.startedAtMs,
-                                    onCancel = priceCheckProgressViewModel::cancel,
-                                    onViewDetails = {
-                                        priceCheckProgressState?.productId?.let {
-                                            navController.navigate(Screen.ProductDetail.createRoute(it))
-                                        }
-                                    },
-                                ),
-                            )
-                        }
-                    },
-            )
+            //
+            // The bottom bar sits under the footer and shows only on its four tab screens; while
+            // it shows, the footer leaves gesture-nav clearance to it.
+            TwoBitsBottomBarWithFooter(
+                items = PriceDropTabs.items(activeDropCount),
+                selectedRoute = currentRoute,
+                onSelect = { navController.navigateToTab(it.route) },
+                barVisible = PriceDropTabs.isTab(currentRoute),
+            ) {
+                MultiTaskProgressFooter(
+                    tasks =
+                        buildList {
+                            if (askProgressState != null) {
+                                add(
+                                    ProgressFooterTask(
+                                        id = "ask",
+                                        primaryText = askProgressState?.label ?: "",
+                                        startedAtMs = askProgressState?.startedAtMs,
+                                        onCancel = askProgressViewModel::cancel,
+                                        onViewDetails = { navController.navigateToTab(Screen.Ask.route) },
+                                    ),
+                                )
+                            }
+                            if (priceCheckProgressState != null) {
+                                add(
+                                    ProgressFooterTask(
+                                        id = "price-check",
+                                        primaryText = priceCheckProgressState?.step ?: "",
+                                        startedAtMs = priceCheckProgressState?.startedAtMs,
+                                        onCancel = priceCheckProgressViewModel::cancel,
+                                        onViewDetails = {
+                                            priceCheckProgressState?.productId?.let {
+                                                navController.navigate(Screen.ProductDetail.createRoute(it))
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                )
+            }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -158,16 +179,13 @@ fun AppNavigation(
                 composable(Screen.Watch.route) {
                     WatchScreen(
                         onNavigateToProduct = { id -> navController.navigate(Screen.ProductDetail.createRoute(id)) },
-                        onNavigateToDrops = { navController.navigate(Screen.Drops.route) },
                         onNavigateToSearch = { navController.navigate(Screen.Search.route) },
                         onNavigateToBarcode = { navController.navigate(Screen.BarcodeScan.route) },
-                        onNavigateToAsk = { navController.navigate(Screen.Ask.route) },
-                        onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                     )
                 }
                 composable(Screen.Drops.route) {
                     DropsScreen(
-                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateBack = navController.backIfPushedOverNonTab(),
                         onNavigateToProduct = { id -> navController.navigate(Screen.ProductDetail.createRoute(id)) },
                     )
                 }
@@ -185,7 +203,7 @@ fun AppNavigation(
                     )
                 }
                 composable(Screen.Ask.route) {
-                    AskScreen(onNavigateBack = { navController.popBackStack() })
+                    AskScreen(onNavigateBack = navController.backIfPushedOverNonTab())
                 }
                 composable(
                     route = Screen.ProductDetail.route,
@@ -198,7 +216,7 @@ fun AppNavigation(
                 }
                 composable(Screen.Settings.route) {
                     SettingsScreen(
-                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateBack = navController.backIfPushedOverNonTab(),
                         onNavigateToPro = { navController.navigate(Screen.Pro.route) },
                         onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.route) },
                         onNavigateToServices = { navController.navigate(Screen.Services.route) },
@@ -228,12 +246,14 @@ fun AppNavigation(
                         onNavigate = { target ->
                             when (target) {
                                 Screen.Settings.route,
+                                Screen.Drops.route,
+                                Screen.Ask.route,
+                                -> navController.navigateToTab(target)
+
                                 Screen.AiConfig.route,
                                 Screen.Services.route,
                                 Screen.Pro.route,
                                 Screen.Search.route,
-                                Screen.Drops.route,
-                                Screen.Ask.route,
                                 -> navController.navigate(target)
 
                                 else -> Unit

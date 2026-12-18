@@ -65,7 +65,7 @@ private val SUGGESTIONS =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AskScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     viewModel: AskViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()

@@ -144,7 +144,8 @@ import kotlinx.coroutines.flow.filterNotNull
 @Composable
 fun CaptureScreen(
     onNavigateToSessionDetail: (String) -> Unit,
-    onNavigateToSettings: () -> Unit = {},
+    onNavigateToSettings: (() -> Unit)? = null,
+    onRecordingViewShownChange: (Boolean) -> Unit = {},
     unminimizeRequested: Boolean = false,
     onUnminimizeConsumed: () -> Unit = {},
     viewModel: CaptureViewModel = hiltViewModel(),
@@ -253,6 +254,10 @@ fun CaptureScreen(
         viewModel.clearSelection()
     }
 
+    val recordingViewShown = uiState.phase != CapturePhase.IDLE && !uiState.minimized
+    LaunchedEffect(recordingViewShown) { onRecordingViewShownChange(recordingViewShown) }
+    DisposableEffect(Unit) { onDispose { onRecordingViewShownChange(false) } }
+
     BackHandler(enabled = uiState.phase != CapturePhase.IDLE && !uiState.minimized) {
         viewModel.minimize()
     }
@@ -305,8 +310,12 @@ fun CaptureScreen(
                                 contentDescription = if (folderModeEnabled) "List view" else "Folder view",
                             )
                         }
-                        IconButton(onClick = onNavigateToSettings) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        // Settings has its own bottom-bar tab; the gear only shows when a
+                        // caller has no tabs to offer it from.
+                        if (onNavigateToSettings != null) {
+                            IconButton(onClick = onNavigateToSettings) {
+                                Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                            }
                         }
                     }
                 },

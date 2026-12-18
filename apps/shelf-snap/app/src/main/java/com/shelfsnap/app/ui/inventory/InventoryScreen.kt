@@ -28,9 +28,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -118,12 +116,6 @@ fun InventoryScreen(
                 actions = {
                     IconButton(onClick = { showSortSheet = true }) {
                         Icon(Icons.Default.Sort, contentDescription = "Sort")
-                    }
-                    IconButton(onClick = onSummaryClick) {
-                        Icon(Icons.Default.Summarize, contentDescription = stringResource(R.string.donation_summary))
-                    }
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
                     }
                 },
             )

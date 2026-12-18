@@ -4,6 +4,10 @@
 
 ### Features
 
+**Bottom bar** — Watch, Drops, Ask and Settings are now at the bottom of the screen:
+* Drops shows the count of new drops as a badge on its tab, in place of the bell in Watch's top bar
+* The floating button is now "Add", for searching or scanning a barcode; Ask AI has its own tab
+
 ### Improvements
 
 * AI settings > Models shows where each downloaded on-device model runs (GPU or CPU), why it fell back to the CPU, and how long the last load took; **Check** loads the model and times a short reply, **Try GPU again** clears a remembered GPU failure, and the Debug Log's ask-engine-loaded entry now names the backend and load time

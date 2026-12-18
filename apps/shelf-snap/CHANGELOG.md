@@ -4,6 +4,10 @@
 
 ### Features
 
+**Bottom bar** — Inventory, Summary and Settings are now at the bottom of the screen:
+* The Summary and Settings icons are gone from Inventory's top bar, since both are on the bar
+* The camera button stays where it was; Settings opened from the camera still has a back arrow
+
 ### Improvements
 
 * AI settings > Models shows where each downloaded on-device model runs (GPU or CPU), why it fell back to the CPU, and how long the last load took; **Check** loads the model and times a short reply, **Try GPU again** clears a remembered GPU failure, and the Debug Log's engine-loaded entries now name the backend and load time

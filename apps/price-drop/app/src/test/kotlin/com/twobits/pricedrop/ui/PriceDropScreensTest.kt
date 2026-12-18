@@ -1,9 +1,11 @@
 package com.twobits.pricedrop.ui
 
 import android.content.Intent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -72,20 +74,36 @@ class PriceDropScreensTest {
     }
 
     @Test
-    fun watchToolbarNavigatesToDropsAndSettings() {
+    fun bottomBarNavigatesBetweenTabs() {
         launch(route = "watch")
         waitForText("Watch your first product")
+        screenshot("pricedrop-watch-bottom-bar")
 
-        composeRule.onNodeWithContentDescription("Drops").performClick()
+        tapTab("Drops")
         waitForText("No active drops")
         screenshot("pricedrop-drops-empty")
 
+        // Back from a tab returns to Watch, the home tab.
         pressBack()
         waitForText("Watch your first product")
 
-        composeRule.onNodeWithContentDescription("Settings").performClick()
+        tapTab("Ask")
+        waitForText("Ask about any product")
+
+        tapTab("Settings")
         waitForText("AI configuration")
         screenshot("pricedrop-settings")
+    }
+
+    @Test
+    fun addButtonOffersSearchAndScanOnly() {
+        launch(route = "watch")
+        waitForText("Watch your first product")
+
+        composeRule.onNodeWithText("Add", useUnmergedTree = true).performClick()
+        waitForText("Add a product")
+        composeRule.onNodeWithText("Scan barcode").assertExists()
+        composeRule.onNodeWithText("Ask AI").assertDoesNotExist()
     }
 
     @Test
@@ -98,6 +116,8 @@ class PriceDropScreensTest {
         composeRule.onNodeWithText(PRODUCT_TITLE).performClick()
         waitForText("above your target")
         waitForText("Tracking rules")
+        // The bottom bar is only on the four tab screens, not on a pushed detail screen.
+        composeRule.onNodeWithText("Drops").assertDoesNotExist()
         screenshot("pricedrop-product-detail")
     }
 
@@ -140,6 +160,13 @@ class PriceDropScreensTest {
     private fun screenshot(name: String) {
         composeRule.waitForIdle()
         scenario?.saveScreenshot(name)
+    }
+
+    /** Taps a bottom-bar tab by its label; bar items carry the Tab role, unlike same-named text. */
+    private fun tapTab(label: String) {
+        composeRule
+            .onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .performClick()
     }
 
     private fun pressBack() {

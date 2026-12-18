@@ -75,7 +75,7 @@ import dev.scrybe.core.model.PostStopDestination
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     onNavigateToFileManager: () -> Unit = {},
     onNavigateToProfiles: () -> Unit = {},
     onNavigateToAiConfig: () -> Unit = {},

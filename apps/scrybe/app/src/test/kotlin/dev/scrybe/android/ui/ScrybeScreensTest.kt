@@ -2,9 +2,13 @@ package dev.scrybe.android.ui
 
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -71,6 +75,23 @@ class ScrybeScreensTest {
     }
 
     @Test
+    fun bottomBarReachesTasksProfilesAndSettings() {
+        renders("capture", "Start with a confident first recording", "scrybe-capture-bottom-bar")
+
+        tapTab("Tasks")
+        waitForText("All clear")
+
+        tapTab("Profiles")
+        waitForText("No profiles configured")
+
+        tapTab("Settings")
+        waitForText("AI configuration")
+
+        tapTab("Capture")
+        waitForText("Start with a confident first recording")
+    }
+
+    @Test
     fun profilesScreenRenders() = renders("profiles", "No profiles configured", "scrybe-profiles")
 
     @Test
@@ -118,6 +139,13 @@ class ScrybeScreensTest {
     private fun screenshot(name: String) {
         composeRule.waitForIdle()
         scenario?.saveScreenshot(name)
+    }
+
+    /** Taps a bottom-bar tab by its label; bar items carry the Tab role, unlike same-named text. */
+    private fun tapTab(label: String) {
+        composeRule
+            .onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .performClick()
     }
 
     private fun waitForText(text: String) {
