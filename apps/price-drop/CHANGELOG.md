@@ -15,9 +15,10 @@
 ### Improvements
 
 **Pro screen** — prices now come from Google Play, in your currency:
-* The monthly and yearly plans show the price Google Play will charge, with the yearly total first and the per-month figure as a note
-* A line under the Upgrade button says the plan renews automatically until you cancel in Google Play
-* Terms of use and Privacy policy links at the bottom of the screen
+* Plans show the price Google Play will charge
+* Yearly plans show the total first, then the monthly figure
+* A line under Upgrade says the plan renews until you cancel
+* Terms of use and Privacy policy links at the bottom
 
 **Settings** — new Terms of use and Licences rows under About:
 * Terms of use covers subscriptions, renewals, refunds and AI results
