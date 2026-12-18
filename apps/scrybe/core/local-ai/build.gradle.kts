@@ -34,6 +34,7 @@ kotlin {
 dependencies {
     implementation("com.twobits.core:debug-log")
     implementation("com.twobits.core:local-models")
+    implementation("com.twobits.core:network")
     // api, not implementation: LocalModelManager publicly implements LlmDownloadSource, so
     // consumers of this module (e.g. feature:settings, which references LocalModelManager
     // directly) need that supertype on their own compile classpath too.

@@ -26,7 +26,7 @@ tar xjf sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
 .venv/bin/python -I scripts/local-models/check_vad.py silero_vad.onnx parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 recording.wav
 ```
 
-`check_embeddings.py` runs Scrybe's "search by meaning" the way `LocalSemanticSearch` does:
+`check_embeddings.py` runs Scrybe's "search by meaning" the way `SearchByMeaning` does on the phone:
 EmbeddingGemma 2 Text on the CPU, 256 numbers per passage, recordings cut into passages by the
 same rule as `RecordingEmbeddings.passagesOf`, and a match kept only when it beats the
 library's median score by 0.08 (`RecordingEmbeddings.matches`). Without a file it runs eight

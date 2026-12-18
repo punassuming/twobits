@@ -4,6 +4,8 @@
 
 ### Features
 
+* Search by meaning in the cloud: AI settings has a new "Search by meaning" choice of Pro, your own key (OpenAI text-embedding-3-small or -large, or Google's Gemini Embedding 2) or the on-device model, which stays the default; the cloud choices send recording titles, tags and transcript text to be compared, and vectors are kept on the phone so each recording is only sent again when it changes
+
 ### Improvements
 
 ### Fixes
