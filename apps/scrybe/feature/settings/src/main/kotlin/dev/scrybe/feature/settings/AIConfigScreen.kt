@@ -284,7 +284,7 @@ fun AIConfigScreen(
                 ) {
                     AiCredentialsDock(
                         proLabel = "Scrybe Pro",
-                        proPrice = ScrybePlan.plan.pricing.annualPerMonthLabel,
+                        proPrice = ScrybePlan.plan.pricing.monthlyLabel,
                         hasPro = hasPro,
                         apiKey = uiState.apiKey,
                         isValidating = uiState.apiKeyValidationStatus == ApiKeyValidationStatus.Validating,

@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.twobits.billing.SubscriptionTier
+import com.twobits.core.pro.ProPricing
 import com.twobits.design.components.ProScreenActions
 import com.twobits.design.components.ProScreenContent
 import com.twobits.design.components.ProScreenPricing
@@ -29,9 +30,11 @@ fun ProScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val storePricing by viewModel.storePricing.collectAsState()
+    val pricing = storePricing ?: ScrybePlan.plan.pricing
     val activity = LocalContext.current as? Activity
     ProScreenScaffold(
-        content = remember { scrybeProContent() },
+        content = remember(pricing) { scrybeProContent(pricing) },
         state =
             ProScreenState(
                 hasPro = uiState.subscriptionTier is SubscriptionTier.Pro,
@@ -48,16 +51,16 @@ fun ProScreen(
     )
 }
 
-private fun scrybeProContent(): ProScreenContent {
+private fun scrybeProContent(pricing: ProPricing): ProScreenContent {
     val plan = ScrybePlan.plan
     return ProScreenContent(
         appName = "Scrybe",
         pricing =
             ProScreenPricing(
-                monthlyLabel = plan.pricing.monthlyLabel,
-                annualPerMonthLabel = plan.pricing.annualPerMonthLabel,
-                annualNote = plan.pricing.annualNote,
-                annualPerMonthPrice = plan.pricing.annualPerMonthPrice,
+                monthlyPrice = pricing.monthlyPrice,
+                monthlyLabel = pricing.monthlyLabel,
+                annualLabel = pricing.annualLabel,
+                annualNote = pricing.annualNote,
                 monthlySpendCapUsd = plan.monthlySpendCapUsd,
             ),
         infraNote =

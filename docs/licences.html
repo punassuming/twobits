@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Licences — twobits</title>
+<meta name="description" content="Licences for the on-device AI models and open-source software used in Scrybe, Shelf Snap and PriceDrop.">
+<link rel="stylesheet" href="site.css">
+<style>
+  .terms { max-width: 720px; margin: 0 auto; padding: 100px 0 64px; }
+  .terms h1 { margin-bottom: 12px; }
+  .terms h2 { font-size: 20px; font-weight: 700; color: var(--t1); margin: 40px 0 12px; }
+  .terms p, .terms li { font-size: 15px; line-height: 1.75; color: var(--t2); }
+  .terms p { margin: 0 0 14px; }
+  .terms ul { margin: 0 0 14px; padding-left: 22px; }
+  .terms li { margin-bottom: 6px; }
+  .terms a { color: var(--brand-soft); }
+  .terms .data-table { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+
+<nav class="site-nav">
+  <div class="site-nav-inner">
+    <a href="index.html" class="site-logo"><span class="dot"></span> twobits</a>
+    <div class="site-nav-links">
+      <a href="scrybe.html">Scrybe</a>
+      <a href="shelf-snap.html">Shelf-Snap</a>
+      <a href="price-drop.html">PriceDrop</a>
+      <a href="privacy.html">Privacy</a>
+    </div>
+  </div>
+</nav>
+
+<main class="wrap">
+  <article class="terms">
+    <h1 class="t-display">Licences</h1>
+    <p class="t-caption">Last updated: December 18, 2026</p>
+
+    <p>Scrybe, Shelf Snap and PriceDrop can download on-device AI models made by other companies and researchers. Each model is offered under its own licence, which applies when you download it. The model page linked below has the full licence text.</p>
+
+    <h2>On-device models</h2>
+    <table class="data-table">
+      <thead><tr><th>Model</th><th>Made by</th><th>Licence</th><th>Used in</th></tr></thead>
+      <tbody>
+          <tr><td><a href="https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models">Whisper (Tiny, Base, Small, Medium)</a></td><td>OpenAI</td><td>MIT</td><td>Scrybe</td></tr>
+          <tr><td><a href="https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models">Parakeet TDT 0.6B v3</a></td><td>NVIDIA</td><td>CC BY 4.0</td><td>Scrybe</td></tr>
+          <tr><td><a href="https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models">Silero VAD</a></td><td>Silero</td><td>MIT</td><td>Scrybe</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm">EmbeddingGemma 2 Text</a></td><td>Google</td><td>See model page</td><td>Scrybe</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm">Gemma 4 E2B and E4B</a></td><td>Google</td><td>See model page</td><td>All three apps</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/Qwen3-0.6B">Qwen 3 0.6B and 1.7B</a></td><td>Alibaba Qwen</td><td>Apache 2.0</td><td>All three apps</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/Qwen3.5-0.8B">Qwen 3.5 0.8B and 2B Vision</a></td><td>Alibaba Qwen</td><td>Apache 2.0</td><td>All three apps</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/SmolLM2-360M-Instruct">SmolLM2 360M</a></td><td>Hugging Face</td><td>Apache 2.0</td><td>All three apps</td></tr>
+          <tr><td><a href="https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct">LFM 2.5 1.2B and 1.6B Vision</a></td><td>Liquid AI</td><td>LFM Open License v1.0</td><td>All three apps</td></tr>
+      </tbody>
+    </table>
+    <p>Parakeet TDT 0.6B v3 is by NVIDIA, licensed under Creative Commons Attribution 4.0, and is used here as converted to ONNX by the sherpa-onnx project. Liquid AI's LFM models are used under the LFM Open License v1.0.</p>
+
+    <h2>Open-source software</h2>
+    <p>The apps are built with open-source software, including Kotlin, AndroidX and Jetpack Compose, Hilt, Room, OkHttp, Retrofit, sherpa-onnx, LiteRT-LM, CameraX and the RevenueCat SDK. Each is used under its own licence, most often the Apache License 2.0. The full list of libraries is in the build files of the <a href="https://github.com/punassuming/twobits">twobits source code</a>.</p>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-col">
+
+      <a class="site-logo" href="index.html"><span class="dot"></span> twobits</a>
+      <span class="t-caption" style="margin-top: 4px;">AI tools that respect your intelligence.</span>
+    </div>
+    <div class="footer-col"><h5>Products</h5><a href="scrybe.html">Scrybe</a><a href="shelf-snap.html">Shelf-Snap</a><a href="price-drop.html">PriceDrop</a></div>
+    <div class="footer-col"><h5>Company</h5><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="https://github.com/punassuming/twobits">GitHub</a></div>
+  </div>
+  <div class="footer-bottom">© 2026 twobits. All rights reserved.</div>
+</footer>
+
+<script>
+  const obs = new IntersectionObserver(entries => {
+    entries.forEach(e => { if(e.isIntersecting) e.target.classList.add('visible'); });
+  }, { threshold: 0.12 });
+  document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ group = "com.twobits.core"
 
 android {
     namespace = "com.twobits.debuglogui"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

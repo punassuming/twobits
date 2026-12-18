@@ -32,12 +32,12 @@ if (releaseKeystorePath != null) {
 
 android {
     namespace = "dev.scrybe.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.scrybe.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1054002
         versionName = "1.54.2"
 

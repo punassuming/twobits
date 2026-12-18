@@ -71,6 +71,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val storePricing by viewModel.storePricing.collectAsState()
     val context = LocalContext.current
     val activity = context as? Activity
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
@@ -129,7 +130,7 @@ fun SettingsScreen(
                 SettingsProStatusCard(
                     appName = "PriceDrop",
                     isPro = uiState.hasPro,
-                    upgradeLabel = PriceDropPlan.plan.pricing.upgradeLabel,
+                    upgradeLabel = (storePricing ?: PriceDropPlan.plan.pricing).upgradeLabel,
                     upgradeDescription = "Shopping search · coupons · AI — no keys needed.",
                     activeDescription = "Managed connectors are active — no key setup needed.",
                     isPurchasing = uiState.isPurchasing,

@@ -43,8 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.twobits.design.twoBitsContentWidth
 
@@ -56,17 +58,33 @@ const val PRO_PLAN_MONTHLY: String = "monthly"
 
 private const val PLAY_SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions"
 
+/** Where the apps' privacy policy is published. */
+const val TWOBITS_PRIVACY_URL: String = "https://punassuming.github.io/twobits/privacy.html"
+
+/** Where the apps' terms of use are published. */
+const val TWOBITS_TERMS_URL: String = "https://punassuming.github.io/twobits/terms.html"
+
+/** On-device model and open-source licences, linked from each app's Settings. */
+const val TWOBITS_LICENCES_URL: String = "https://punassuming.github.io/twobits/licences.html"
+
 /**
- * Pricing values for the Pro screen. Apps map their `shared/pro` `AppPlan` into this (design does
- * not depend on `:pro`): `pricing.monthlyLabel`, `pricing.annualPerMonthLabel`, `pricing.annualNote`,
- * `pricing.annualPerMonthPrice` and `monthlySpendCapUsd`.
+ * Pricing values for the Pro screen. Apps map their `shared/pro` `ProPricing` into this (design
+ * does not depend on `:pro`), preferring Play's own prices once they load: `monthlyPrice`,
+ * `monthlyLabel`, `annualLabel`, `annualNote` and the plan's `monthlySpendCapUsd`.
+ *
+ * Billed amounts lead (the monthly price, the annual total); the annual plan's per-month
+ * equivalent only appears in [annualNote], beside its total.
  */
 @Immutable
 data class ProScreenPricing(
+    /** e.g. "$3.99" — the Pro tier card's headline price. */
+    val monthlyPrice: String,
+    /** e.g. "$3.99/mo" */
     val monthlyLabel: String,
-    val annualPerMonthLabel: String,
+    /** e.g. "$35.88/yr" — what the annual plan bills. */
+    val annualLabel: String,
+    /** e.g. "About $2.99/mo · save 25%" */
     val annualNote: String,
-    val annualPerMonthPrice: String,
     val monthlySpendCapUsd: Double,
 )
 
@@ -99,6 +117,8 @@ data class ProScreenContent(
     val byokFeatures: List<String>,
     val usageMetrics: List<ProUsageMetric>,
     val whyPro: List<ProWhyItem>,
+    val privacyUrl: String = TWOBITS_PRIVACY_URL,
+    val termsUrl: String = TWOBITS_TERMS_URL,
 )
 
 /** Live billing state for [ProScreenScaffold]. */
@@ -200,6 +220,7 @@ private fun ProScreenBody(
     }
     ProWhySection(items = content.whyPro)
     ProByokNote(onConfigureByok = actions.onConfigureByok)
+    ProLegalLinks(privacyUrl = content.privacyUrl, termsUrl = content.termsUrl)
 }
 
 @Composable
@@ -276,8 +297,8 @@ private fun ProTierComparison(
             modifier = Modifier.weight(1f),
             compact = true,
             title = "Pro",
-            price = content.pricing.annualPerMonthPrice,
-            priceNote = "/mo · billed annually",
+            price = content.pricing.monthlyPrice,
+            priceNote = "/mo, or ${content.pricing.annualLabel}",
             badge = "Zero setup",
             accentColor = MaterialTheme.colorScheme.primary,
             isHighlighted = hasPro,
@@ -312,7 +333,7 @@ private fun ProBillingSection(
         ProPlanOption(
             modifier = Modifier.weight(1f),
             label = "Annual",
-            price = pricing.annualPerMonthLabel,
+            price = pricing.annualLabel,
             note = pricing.annualNote,
             badge = "Best value",
             selected = selectedPlan == PRO_PLAN_ANNUAL,
@@ -340,8 +361,42 @@ private fun ProBillingSection(
         }
         Text(if (isPurchasing) "Processing…" else "Upgrade to Pro")
     }
+    Text(
+        text = proRenewalTerms(if (selectedPlan == PRO_PLAN_ANNUAL) pricing.annualLabel else pricing.monthlyLabel),
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
     TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
         Text("Restore purchase")
+    }
+}
+
+/**
+ * The renewal line shown beside the Upgrade button, before anyone pays: the amount and how often
+ * it's billed, that it renews on its own, and where to cancel (Play subscription policy).
+ */
+fun proRenewalTerms(billedLabel: String): String = "$billedLabel, renews automatically until you cancel. Cancel anytime in Google Play."
+
+@Composable
+private fun ProLegalLinks(
+    privacyUrl: String,
+    termsUrl: String,
+) {
+    val uriHandler = LocalUriHandler.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = { runCatching { uriHandler.openUri(termsUrl) } }) {
+            Text("Terms of use", style = MaterialTheme.typography.labelMedium)
+        }
+        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { runCatching { uriHandler.openUri(privacyUrl) } }) {
+            Text("Privacy policy", style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

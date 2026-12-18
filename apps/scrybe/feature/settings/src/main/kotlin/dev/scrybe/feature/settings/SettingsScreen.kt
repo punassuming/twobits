@@ -88,6 +88,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val storePricing by viewModel.storePricing.collectAsState()
     val activity = LocalContext.current as? Activity
     var showPostStopPicker by remember { mutableStateOf(false) }
     var showFormatPicker by remember { mutableStateOf(false) }
@@ -143,7 +144,7 @@ fun SettingsScreen(
                 SettingsProStatusCard(
                     appName = "Scrybe",
                     isPro = uiState.subscriptionTier is SubscriptionTier.Pro,
-                    upgradeLabel = ScrybePlan.plan.pricing.upgradeLabel,
+                    upgradeLabel = (storePricing ?: ScrybePlan.plan.pricing).upgradeLabel,
                     upgradeDescription = "Skip the API key — Pro includes managed OpenAI access for transcription and transforms.",
                     activeDescription = "Managed API keys are active — no personal key required for transcription or AI features.",
                     isPurchasing = uiState.isPurchasing,

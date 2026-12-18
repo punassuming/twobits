@@ -257,7 +257,7 @@ jobs:
         if: steps.release_target.outputs.stale != 'true' && steps.version.outputs.new_tag != ''
         uses: android-actions/setup-android@v4
         with:
-          packages: "platforms;android-35 build-tools;35.0.0"
+          packages: "platforms;android-36 build-tools;36.0.0"
 
       - name: Grant execute permission for gradlew
         if: steps.release_target.outputs.stale != 'true' && steps.version.outputs.new_tag != ''
@@ -449,7 +449,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platforms;android-35 build-tools;35.0.0"
+          packages: "platforms;android-36 build-tools;36.0.0"
 
       - name: Grant execute permission for gradlew
         run: chmod +x ${{ inputs.app_root }}/gradlew

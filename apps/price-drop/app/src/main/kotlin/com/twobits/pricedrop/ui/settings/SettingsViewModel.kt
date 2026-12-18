@@ -16,6 +16,7 @@ import com.twobits.billing.SubscriptionTier
 import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.core.pro.ExecutionMode
+import com.twobits.core.pro.ProPricing
 import com.twobits.design.ThemeMode
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.pricedrop.R
@@ -97,6 +98,9 @@ class SettingsViewModel
     ) : ViewModel() {
         private val purchaseDelegate = PurchaseDelegate(billingManager, viewModelScope)
 
+        /** Play's prices for the Pro plans, or null until they load (show the plan defaults). */
+        val storePricing: StateFlow<ProPricing?> = purchaseDelegate.storePricing
+
         private val _exportEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val exportEvent: SharedFlow<String> = _exportEvent.asSharedFlow()
 
@@ -150,6 +154,7 @@ class SettingsViewModel
         }
 
         init {
+            purchaseDelegate.loadStorePrices()
             viewModelScope.launch {
                 if (providerStore.migrateCouponProvider()) {
                     credentialClient.mirror(SharedCredentialId.COUPON, "")

@@ -11,7 +11,7 @@ group = "com.twobits.core"
 
 android {
     namespace = "com.twobits.billing"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         minSdk = 26
     }
@@ -30,6 +30,7 @@ kotlin {
 dependencies {
     implementation(libs.kotlinx.coroutines.android)
     api(libs.revenuecat.purchases)
+    api(project(":pro"))
 }
 
 // Applied per module, not from the root build file: see the comment there on why

@@ -60,6 +60,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val storePricing by viewModel.storePricing.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val activity = LocalContext.current as? Activity
 
@@ -85,7 +86,7 @@ fun SettingsScreen(
             SettingsProStatusCard(
                 appName = "Shelf Snap",
                 isPro = uiState.subscriptionTier is SubscriptionTier.Pro,
-                upgradeLabel = ShelfSnapPlan.plan.pricing.upgradeLabel,
+                upgradeLabel = (storePricing ?: ShelfSnapPlan.plan.pricing).upgradeLabel,
                 upgradeDescription = "Skip the API key — Pro includes managed OpenAI access so vision analysis and price research work out of the box.",
                 activeDescription = "You have Pro. Managed API keys are active — no personal key required.",
                 isPurchasing = uiState.isPurchasing,

@@ -110,7 +110,7 @@ docker compose run --rm android-dev ./gradlew testDebugUnitTest
 docker compose run --rm android-dev python3 ../../scripts/validate-manifests.py
 ```
 
-The `android-dev` service mounts the repository into `/workspace`, uses `apps/scrybe/` as its working directory, and persists the Gradle cache in a named Docker volume. The image provides Gradle 8.9 on JDK 17 together with the Android SDK platform tools, API 35, and build-tools 35.0.0.
+The `android-dev` service mounts the repository into `/workspace`, uses `apps/scrybe/` as its working directory, and persists the Gradle cache in a named Docker volume. The image provides Gradle 8.9 on JDK 17 together with the Android SDK platform tools, API 36, and build-tools 36.0.0.
 
 If your environment blocks Gradle wrapper downloads, you can replace `./gradlew` with `gradle` inside the container because the matching Gradle version is preinstalled.
 

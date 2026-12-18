@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material3.HorizontalDivider
@@ -20,7 +22,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The Settings-screen "About" section shared by all three apps: version line, a What's New row,
- * a Debug log row, and a Privacy policy row. Built on [AppSectionLabel]/[AppSectionCard]/
+ * a Debug log row, Privacy policy, Terms of use and Licences rows, and an optional Contact support
+ * rows. Built on [AppSectionLabel]/[AppSectionCard]/
  * [SettingsRow] (which previously had zero call sites anywhere) instead of each app hand-rolling
  * its own.
  *
@@ -40,8 +43,11 @@ fun SettingsAppInfoSection(
     title: String = "About",
     whatsNewSubtitle: String = "Recent changes & release notes",
     debugLogSubtitle: String = "Crashes, AI calls, and service calls — captured automatically",
-    privacyUrl: String = "https://punassuming.github.io/twobits/privacy.html",
+    privacyUrl: String = TWOBITS_PRIVACY_URL,
     privacySubtitle: String = "punassuming.github.io/twobits/privacy",
+    termsUrl: String = TWOBITS_TERMS_URL,
+    licencesUrl: String? = TWOBITS_LICENCES_URL,
+    supportEmail: String? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -100,8 +106,51 @@ fun SettingsAppInfoSection(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
-                onClick = { uriHandler.openUri(privacyUrl) },
+                onClick = { runCatching { uriHandler.openUri(privacyUrl) } },
             )
+            HorizontalDivider()
+            SettingsRow(
+                title = "Terms of use",
+                subtitle = "Subscriptions, refunds and AI output",
+                trailing = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                onClick = { runCatching { uriHandler.openUri(termsUrl) } },
+            )
+            if (licencesUrl != null) {
+                HorizontalDivider()
+                SettingsRow(
+                    title = "Licences",
+                    subtitle = "On-device models and open-source software",
+                    trailing = {
+                        Icon(
+                            Icons.Filled.Gavel,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    onClick = { runCatching { uriHandler.openUri(licencesUrl) } },
+                )
+            }
+            if (!supportEmail.isNullOrBlank()) {
+                HorizontalDivider()
+                SettingsRow(
+                    title = "Contact support",
+                    subtitle = supportEmail,
+                    trailing = {
+                        Icon(
+                            Icons.Filled.Email,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    onClick = { runCatching { uriHandler.openUri("mailto:$supportEmail") } },
+                )
+            }
         }
     }
 }

@@ -17,8 +17,8 @@ All three apps live in this monorepo. They share a design system, billing infras
 
 | App | Tagline | What it does |
 |-----|---------|-------------|
-| [Scrybe](apps/scrybe/) | Voice to Document | Record any conversation → Whisper transcription → LLM transformation → structured notes. Seven recording modes shape AI output differently. On-device Whisper + Gemma or cloud GPT. BYOK or Pro ($1.99/mo). |
-| [Shelf Snap](apps/shelf-snap/) | What you have, what you give | Snap a photo → GPT-4o vision analysis → inventory draft with category, condition, and estimated value → market research with cited sources → cross-list or donate. |
+| [Scrybe](apps/scrybe/) | Voice to Document | Record any conversation → Whisper transcription → LLM transformation → structured notes. Seven recording modes shape AI output differently. On-device Whisper, Parakeet and Gemma/Qwen/LFM, or cloud OpenAI, Anthropic or Gemini. BYOK or Pro ($3.99/mo or $35.88/yr). |
+| [Shelf Snap](apps/shelf-snap/) | What you have, what you give | Snap a photo → GPT vision analysis (or experimental on-device vision) → inventory draft with category, condition, and estimated value → market research with cited sources → cross-list or donate. |
 | [PriceDrop](apps/price-drop/) | Never overpay again | Add a product by name, URL, or barcode scan → background price tracking → drop alerts when your target is hit → AI shopping assistant → coupon discovery. BYOK or Pro ($2.99/mo). |
 
 ---
@@ -42,9 +42,9 @@ All three apps support multiple tiers:
 
 | Tier | Description |
 |------|-------------|
-| **BYOK** | Paste your own OpenAI key. Requests go directly from your phone to OpenAI. You pay provider rates. |
-| **Pro** | Requests route through `api.twobits.app`. Your key never touches your device. Per-app spend cap enforced atomically server-side (Scrybe: $1.99/mo · Shelf Snap: $1.99/mo · PriceDrop: $2.99/mo). |
-| **Fully local** (Scrybe) | On-device Whisper (Sherpa-ONNX) for transcription; Gemma 2 2B (MediaPipe) for transforms. Zero network calls. |
+| **BYOK** | Paste your own OpenAI key (Scrybe also takes Anthropic or Google Gemini keys). Requests go directly from your phone to the provider. You pay provider rates. |
+| **Pro** | Requests route through `api.twobits.app`. Your key never touches your device. US prices: Scrybe and Shelf Snap $3.99/mo or $35.88/yr, PriceDrop $5.99/mo or $59.88/yr; Google Play shows local prices. Per-user monthly spend cap enforced atomically server-side (Scrybe and Shelf Snap $2.00, PriceDrop $3.00). |
+| **Fully local** (Scrybe, Shelf Snap) | On-device Whisper or Parakeet (sherpa-onnx) for transcription; Gemma 4, Qwen, LFM or SmolLM (LiteRT-LM) for text and experimental vision. Zero network calls once models are downloaded. |
 
 Pro entitlement IDs: `scrybe_pro`, `shelfsnap_pro`, `pricedrop_pro`.
 
@@ -93,9 +93,9 @@ The worker lives in the separate **[punassuming/twobits-worker](https://github.c
 
 ## Tech stack
 
-Kotlin · Jetpack Compose · Hilt · Room · DataStore · OkHttp · Retrofit · Kotlinx Coroutines/Flow · Material 3. minSdk 26, targetSdk 35. MIT licensed.
+Kotlin · Jetpack Compose · Hilt · Room · DataStore · OkHttp · Retrofit · Kotlinx Coroutines/Flow · Material 3. minSdk 26, targetSdk 36 (PriceDrop: 35). MIT licensed.
 
-Scrybe also uses Sherpa-ONNX (on-device Whisper) and MediaPipe (Gemma 2 2B).
+Scrybe also uses sherpa-onnx (on-device Whisper, Parakeet, Silero VAD) and LiteRT-LM (Gemma 4, Qwen, LFM, SmolLM, EmbeddingGemma).
 
 PriceDrop also uses WorkManager (background price checks) and ML Kit Barcode Scanning (product lookup by barcode/QR).
 

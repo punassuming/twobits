@@ -24,6 +24,7 @@ import com.twobits.billing.SubscriptionRepository
 import com.twobits.billing.SubscriptionTier
 import com.twobits.core.localmodels.LocalLlmModel
 import com.twobits.core.localmodels.LocalModelState
+import com.twobits.core.pro.ProPricing
 import com.twobits.design.ThemeMode
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.securestore.SharedCredentialId
@@ -152,7 +153,11 @@ class SettingsViewModel
         private val _storage = MutableStateFlow(StorageInfo())
         private val purchaseDelegate = PurchaseDelegate(billingManager, viewModelScope)
 
+        /** Play's prices for the Pro plans, or null until they load (show the plan defaults). */
+        val storePricing: StateFlow<ProPricing?> = purchaseDelegate.storePricing
+
         init {
+            purchaseDelegate.loadStorePrices()
             viewModelScope.launch {
                 _storage.value = computeStorage()
                 subscriptionRepository.refresh()

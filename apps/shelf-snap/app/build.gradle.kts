@@ -10,12 +10,12 @@ plugins {
 
 android {
     namespace = "com.shelfsnap.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.shelfsnap.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1033002
         versionName = "1.33.2"
 
