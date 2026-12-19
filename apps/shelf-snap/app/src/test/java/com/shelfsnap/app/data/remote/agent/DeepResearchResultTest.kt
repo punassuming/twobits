@@ -1,0 +1,126 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.shelfsnap.app.data.remote.SearchEvidence
+import com.twobits.agent.AgentRunResult
+import com.twobits.agent.EvidenceStore
+import com.twobits.agent.NewEvidence
+import com.twobits.agent.StepKind
+import com.twobits.agent.StopReason
+import com.twobits.agent.TraceStep
+import com.twobits.agent.Verdict
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeepResearchResultTest {
+    @Test
+    fun pricesComeFromCitedMatchesOnly() {
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Instant Pot Duo 6qt", "https://www.ebay.com/itm/1", "ebay", 45.0, true))
+        store.add(NewEvidence("seed", "Instant Pot Duo 6qt used", "https://www.ebay.com/itm/2", "ebay", 55.0, true))
+        store.add(NewEvidence("seed", "LOT of 3 Instant Pots", "https://www.ebay.com/itm/3", "ebay", 140.0, true))
+        store.add(NewEvidence("seed", "Instant Pot Duo 6 qt", "https://www.mercari.com/us/item/m4", "mercari", 60.0, false))
+        store.setVerdict("e3", Verdict.REJECT, "lot of 3")
+
+        val result = buildDeepResearchResult(run(store, matches = listOf("e1", "e2", "e3", "e4", "e42")), seed())
+
+        val research = result.research
+        assertEquals(listOf("e1", "e2", "e4").size, research.comps.size)
+        assertTrue(research.comps.none { it.price == 140.0 })
+        // Median of sold comps only: 45 and 55.
+        assertEquals(50.0, research.averageSoldPrice, 0.001)
+        assertEquals(50.0, result.suggestedValue!!, 0.001)
+        assertEquals(50.0, research.suggestedPrices["ebay"]!!, 0.001)
+        // Mercari has only an active listing, so its own median is that listing.
+        assertEquals(60.0, research.suggestedPrices["mercari"]!!, 0.001)
+        assertEquals(
+            "lot of 3",
+            research.deepResearch!!
+                .rejected
+                .single()
+                .reason,
+        )
+        assertTrue(research.confidencePercent in 1..85)
+    }
+
+    @Test
+    fun statedPriceCountsOnlyWhenTheTextShowsIt() {
+        val store = EvidenceStore()
+        store.add(NewEvidence("web_search", "Duo 6qt on OfferUp", "https://offerup.com/item/1", "offerup", snippet = "Asking \$38 firm"))
+        store.add(NewEvidence("web_search", "Duo 6qt on Mercari", "https://www.mercari.com/us/item/2", "mercari", snippet = "Great shape"))
+        store.setVerdict("e1", Verdict.MATCH, "same", statedPrice = 38.0)
+        store.setVerdict("e2", Verdict.MATCH, "same", statedPrice = 99.0)
+
+        val comps = compsFrom(store, listOf("e1", "e2"))
+
+        assertEquals(1, comps.size)
+        assertEquals(38.0, comps.single().price, 0.001)
+        assertFalse(comps.single().sold)
+    }
+
+    @Test
+    fun nearMatchesAndNonMarketplaceResultsAreNotComps() {
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Duo 8 qt", "https://www.ebay.com/itm/8", "ebay", 70.0, true))
+        store.add(NewEvidence("seed", "Review of the Duo", "https://blog.example/review", null, 0.0))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "8 qt, not 6 qt")
+
+        val result = buildDeepResearchResult(run(store, matches = listOf("e1", "e2")), seed())
+
+        assertTrue(result.research.comps.isEmpty())
+        assertEquals(0.0, result.research.averageSoldPrice, 0.001)
+        assertNull(result.suggestedValue)
+        assertTrue(
+            result.research.deepResearch!!
+                .rejected
+                .single()
+                .nearMatch,
+        )
+        assertTrue(result.research.confidencePercent <= 30)
+    }
+
+    @Test
+    fun traceAndUsageAreKeptForTheMarketTab() {
+        val store = EvidenceStore()
+        val trace =
+            listOf(
+                TraceStep(StepKind.SEED, "Ran the standard 6 searches"),
+                TraceStep(StepKind.MODEL, "Planned 2 steps"),
+                TraceStep(StepKind.TOOL, "Searching Mercari for \"duo\""),
+            )
+        val result = buildDeepResearchResult(run(store, emptyList(), trace, StopReason.FINISHED_AT_LIMIT), seed())
+        val info = result.research.deepResearch!!
+        assertEquals(listOf("Ran the standard 6 searches", "Searching Mercari for \"duo\""), info.steps)
+        assertTrue(info.stoppedAtLimit)
+        assertEquals("Three sold listings agree.", info.summary)
+        assertEquals(3, info.toolCalls)
+    }
+
+    private fun seed() = SearchEvidence(providerKey = "searchapi", soldCapable = true)
+
+    private fun run(
+        store: EvidenceStore,
+        matches: List<String>,
+        trace: List<TraceStep> = emptyList(),
+        reason: StopReason = StopReason.FINISHED,
+    ) = AgentRunResult(
+        stopReason = reason,
+        finish =
+            JsonObject().apply {
+                add("matches", JsonArray().apply { matches.forEach { add(it) } })
+                addProperty("summary", "Three sold listings agree.")
+                addProperty("confidence", 70)
+            },
+        evidence = store,
+        trace = trace,
+        costUsd = 0.03,
+        modelTurns = 4,
+        toolCalls = 3,
+        pageReads = 1,
+        durationMs = 1_000L,
+    )
+}

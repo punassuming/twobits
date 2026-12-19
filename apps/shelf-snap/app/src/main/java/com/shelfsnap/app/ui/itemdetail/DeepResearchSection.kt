@@ -1,0 +1,150 @@
+package com.shelfsnap.app.ui.itemdetail
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.shelfsnap.app.R
+import com.shelfsnap.app.data.model.DeepResearchInfo
+import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.RejectedListing
+
+/**
+ * "How I priced this": the Deep research agent's own summary, the steps it took, and the
+ * listings it set aside with its reason, folded away by default. Prices above it are computed
+ * by code from the listings it kept.
+ */
+@Composable
+internal fun DeepResearchSection(info: DeepResearchInfo) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.deep_research_how_priced),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            info.fallbackReason?.let { DeepResearchNote(it) }
+            if (info.summary.isNotBlank()) {
+                Text(info.summary, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (info.stoppedAtLimit) DeepResearchNote(stringResource(R.string.deep_research_stopped_at_limit))
+            if (info.steps.isNotEmpty()) {
+                FoldedList(title = stringResource(R.string.deep_research_steps, info.steps.size)) {
+                    info.steps.forEachIndexed { index, step ->
+                        Text(
+                            text = "${index + 1}. $step",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (info.rejected.isNotEmpty()) {
+                FoldedList(title = pluralStringResource(R.plurals.deep_research_set_aside, info.rejected.size, info.rejected.size)) {
+                    info.rejected.forEach { RejectedRow(it) }
+                }
+            }
+            if (info.toolCalls > 0 || info.costUsd > 0.0) {
+                Text(
+                    text = stringResource(R.string.deep_research_usage, info.toolCalls, info.pageReads, info.costUsd),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeepResearchNote(text: String) {
+    Text(text = text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+}
+
+@Composable
+private fun FoldedList(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
+            )
+        }
+        if (expanded) content()
+    }
+}
+
+@Composable
+private fun RejectedRow(listing: RejectedListing) {
+    val uriHandler = LocalUriHandler.current
+    val platform = listing.platformKey?.let { Platform.fromKey(it)?.displayName }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = listing.url.isNotBlank()) { uriHandler.openUri(listing.url) }
+                .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = listOfNotNull(platform, listing.title).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val reason = listing.reason.ifBlank { stringResource(R.string.deep_research_no_reason) }
+        Text(
+            text = if (listing.nearMatch) stringResource(R.string.deep_research_near_match, reason) else reason,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Shared: new agent module for tool-using AI research (not used by PriceDrop yet)
+
 ### Fixes
 
 ## 0.24.4 (2026-12-18)

@@ -76,4 +76,5 @@ tasks.register("sharedUnitTest") {
     dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":local-ai:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":pro:test"))
+    dependsOn(gradle.includedBuild("shared").task(":agent:test"))
 }

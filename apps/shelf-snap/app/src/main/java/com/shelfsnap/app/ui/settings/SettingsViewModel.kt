@@ -102,6 +102,7 @@ data class SettingsUiState(
     val selectedLlm: LocalLlmModel? = null,
     val aiConditionDetection: Boolean = true,
     val autoPriceEstimate: Boolean = true,
+    val deepResearch: Boolean = false,
     val multiPhotoAnalysis: Boolean = false,
     val autoAnalyze: Boolean = false,
     val storage: StorageInfo = StorageInfo(),
@@ -337,11 +338,12 @@ class SettingsViewModel
                     repository.observeAiConditionDetection(),
                     repository.observeAutoPriceEstimate(),
                     repository.observeMultiPhotoAnalysis(),
-                ) { a, b, c -> Triple(a, b, c) },
+                    repository.observeDeepResearch(),
+                ) { a, b, c, d -> AnalysisToggles(a, b, c, d) },
                 _storage,
                 combine(purchaseDelegate.isPurchasing, purchaseDelegate.purchaseError) { p, e -> p to e },
-            ) { autoAnalyze, (conditionDetection, priceEstimate, multiPhoto), storage, (purchasing, purchaseError) ->
-                PrefsState(autoAnalyze, conditionDetection, priceEstimate, multiPhoto, storage, purchasing, purchaseError)
+            ) { autoAnalyze, toggles, storage, (purchasing, purchaseError) ->
+                PrefsState(autoAnalyze, toggles, storage, purchasing, purchaseError)
             }
 
         val uiState: StateFlow<SettingsUiState> =
@@ -398,9 +400,10 @@ class SettingsViewModel
                     listingSource = models.listingSource,
                     llmStates = models.localModels.llmStates,
                     selectedLlm = models.localModels.selectedLlm,
-                    aiConditionDetection = prefs.aiConditionDetection,
-                    autoPriceEstimate = prefs.autoPriceEstimate,
-                    multiPhotoAnalysis = prefs.multiPhotoAnalysis,
+                    aiConditionDetection = prefs.toggles.aiConditionDetection,
+                    autoPriceEstimate = prefs.toggles.autoPriceEstimate,
+                    multiPhotoAnalysis = prefs.toggles.multiPhotoAnalysis,
+                    deepResearch = prefs.toggles.deepResearch,
                     autoAnalyze = prefs.autoAnalyze,
                     storage = prefs.storage,
                     subscriptionTier = core.tier,
@@ -773,6 +776,10 @@ class SettingsViewModel
             viewModelScope.launch { repository.saveAutoPriceEstimate(enabled) }
         }
 
+        fun onDeepResearchChange(enabled: Boolean) {
+            viewModelScope.launch { repository.saveDeepResearch(enabled) }
+        }
+
         fun onMultiPhotoAnalysisChange(enabled: Boolean) {
             viewModelScope.launch { repository.saveMultiPhotoAnalysis(enabled) }
         }
@@ -967,11 +974,16 @@ class SettingsViewModel
             val localModels: LocalModelsState,
         )
 
-        private data class PrefsState(
-            val autoAnalyze: Boolean,
+        private data class AnalysisToggles(
             val aiConditionDetection: Boolean,
             val autoPriceEstimate: Boolean,
             val multiPhotoAnalysis: Boolean,
+            val deepResearch: Boolean,
+        )
+
+        private data class PrefsState(
+            val autoAnalyze: Boolean,
+            val toggles: AnalysisToggles,
             val storage: StorageInfo,
             val isPurchasing: Boolean,
             val purchaseError: String?,

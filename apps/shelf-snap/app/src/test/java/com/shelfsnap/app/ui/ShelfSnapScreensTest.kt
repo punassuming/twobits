@@ -17,8 +17,10 @@ import com.shelfsnap.app.MainActivity
 import com.shelfsnap.app.data.local.ItemDao
 import com.shelfsnap.app.data.local.ItemEntity
 import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.testing.saveScreenshot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -116,6 +118,25 @@ class ShelfSnapScreensTest {
     }
 
     @Test
+    fun deepResearchSectionRendersOnMarketTab() {
+        seedItem(
+            deepResearch =
+                DeepResearchInfo(
+                    steps = listOf("Ran the standard 6 searches and kept 12 results", "Checked 12 results: 4 match, 8 reject"),
+                    rejected = listOf(RejectedListing("Kanto YU4 lot of 2", "https://www.ebay.com/itm/lot", "ebay", "pair plus stands")),
+                    summary = "Four sold pairs agree near \$185.",
+                    costUsd = 0.031,
+                    toolCalls = 3,
+                ),
+        )
+        launch(route = "market_research/$ITEM_ID")
+        waitForText("Median sold price")
+        waitForText("How I priced this")
+        waitForText("1 listing set aside")
+        screenshot("shelfsnap-market-deep-research")
+    }
+
+    @Test
     fun listingSummaryRenders() {
         seedItem()
         renders("listing_summary/$ITEM_ID", "No listings yet", "shelfsnap-listing-summary")
@@ -181,7 +202,7 @@ class ShelfSnapScreensTest {
         }
     }
 
-    private fun seedItem() =
+    private fun seedItem(deepResearch: DeepResearchInfo? = null) =
         runBlocking {
             itemDao.insert(
                 ItemEntity(
@@ -221,6 +242,7 @@ class ShelfSnapScreensTest {
                             retrievedAt = FIXED_TIME,
                             searchProviderKey = "serper",
                             searchResultCount = 12,
+                            deepResearch = deepResearch,
                         ),
                 ),
             )

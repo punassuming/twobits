@@ -1,0 +1,198 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.remote.PriceResearchResult
+import com.shelfsnap.app.data.remote.PriceResearchService
+import com.shelfsnap.app.data.remote.SearchEvidence
+import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.shelfsnap.app.data.remote.search.WebSearchResult
+import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.twobits.agent.ModelAdapter
+import com.twobits.agent.ModelConversation
+import com.twobits.agent.ModelReply
+import com.twobits.agent.ModelUsage
+import com.twobits.agent.ToolCall
+import com.twobits.agent.ToolChoice
+import com.twobits.agent.ToolSpec
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class ShelfSnapPriceAgentTest {
+    private val item =
+        Item(
+            id = 1,
+            title = "Instant Pot Duo 6 qt",
+            brand = "Instant Pot",
+            model = "Duo 6 qt",
+            category = "Kitchen",
+            condition = Condition.GOOD,
+        )
+
+    /** Today's seed: two clean sold comps, one lot, one parts listing. */
+    private val seedResults =
+        listOf(
+            WebSearchResult("Instant Pot Duo 6qt", "https://www.ebay.com/itm/1", "", "ebay", 45.0, true, "Sold Nov 30"),
+            WebSearchResult("Instant Pot Duo 6qt", "https://www.ebay.com/itm/2", "", "ebay", 52.0, true, "Sold Dec 4"),
+            WebSearchResult("LOT 3 Instant Pot Duo", "https://www.ebay.com/itm/3", "", "ebay", 150.0, true, "Sold Dec 1"),
+            WebSearchResult("Instant Pot Duo for parts", "https://www.ebay.com/itm/4", "", "ebay", 9.0, true, "Sold Dec 2"),
+        )
+
+    private val mercariService = FakeSearchService(SearchProvider.SEARCHAPI)
+    private val priceService = mockk<PriceResearchService>()
+    private val resolver = mockk<WebSearchResolver>()
+    private val readers = mockk<PageReaderResolver>(relaxed = true)
+
+    private fun agent(model: ModelAdapter): ShelfSnapPriceAgent {
+        coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any()) } returns
+            SearchEvidence(results = seedResults, providerKey = "searchapi", soldCapable = true)
+        every { resolver.resolve(SearchProvider.SEARCHAPI) } returns mercariService
+        return ShelfSnapPriceAgent(priceService, resolver, readers).also { it.adapterFactory = { model } }
+    }
+
+    private fun request() =
+        DeepResearchRequest(
+            item = item,
+            model = "gpt-6-luna",
+            openAiAuthHeader = "Bearer test",
+            searchProviders = listOf(SearchProvider.SEARCHAPI to "key"),
+        )
+
+    @Test
+    fun rejectsLotsAndPartsSearchesAgainAndPricesFromMatches() =
+        runTest {
+            val model =
+                Script(
+                    call(
+                        "record_evidence",
+                        """{"verdicts":[{"id":"e1","verdict":"match","note":"same"},{"id":"e2","verdict":"match","note":"same"},""" +
+                            """{"id":"e3","verdict":"reject","note":"lot of 3"},{"id":"e4","verdict":"reject","note":"parts only"}]}""",
+                    ),
+                    call("marketplace_search", """{"platform":"mercari","query":"Instant Pot Duo 6 qt"}"""),
+                    call("finish", """{"matches":["e1","e2","e5"],"summary":"Two eBay sales and a Mercari sale agree.","confidence":70}"""),
+                )
+
+            val result = agent(model).research(request())
+
+            assertEquals(null, result.error)
+            val research = result.research
+            assertEquals(3, research.comps.size)
+            // Median of the three sold comps (45, 50, 52), not today's average that a lot would drag up.
+            assertEquals(50.0, research.averageSoldPrice, 0.001)
+            assertEquals(listOf("lot of 3", "parts only"), research.deepResearch!!.rejected.map { it.reason })
+            assertEquals("Instant Pot Duo 6 qt site:mercari.com", mercariService.queries.single())
+            assertTrue(
+                research.deepResearch!!
+                    .steps
+                    .first()
+                    .startsWith("Ran the standard"),
+            )
+            assertNotNull(research.debug)
+        }
+
+    @Test
+    fun ebayFollowUpsAreRefusedAndEbayResultsAreDropped() =
+        runTest {
+            mercariService.extra =
+                listOf(WebSearchResult("Duo on eBay", "https://www.ebay.com/itm/99", "", null, 48.0, true))
+            val model =
+                Script(
+                    call("web_search", """{"query":"instant pot duo ebay sold"}"""),
+                    call("web_search", """{"query":"instant pot duo 6 qt price"}"""),
+                    call("finish", """{"matches":["e1"],"summary":"ok","confidence":40}"""),
+                )
+
+            val result = agent(model).research(request())
+
+            assertEquals(listOf("instant pot duo 6 qt price"), mercariService.queries)
+            assertTrue(model.outputs[0].contains("not available"))
+            // The Mercari result becomes e5; the eBay result never gets an id (it would be e6).
+            assertTrue(model.outputs[1].contains("\"e5\""))
+            assertFalse(model.outputs[1].contains("\"e6\""))
+            assertEquals(1, result.research.comps.size)
+        }
+
+    @Test
+    fun modelFailureFallsBackToTheStandardEstimate() =
+        runTest {
+            val model = Script(failAtEnd = true)
+            coEvery {
+                priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns PriceResearchResult(research = MarketResearch(averageSoldPrice = 51.0), suggestedValue = 51.0)
+
+            val result = agent(model).research(request())
+
+            coVerify(exactly = 1) { priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals(51.0, result.research.averageSoldPrice, 0.001)
+            assertNotNull(result.research.deepResearch!!.fallbackReason)
+        }
+
+    @Test
+    fun proRunGrantParsing() {
+        assertEquals("tok", parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").token)
+        assertEquals(29, parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").remaining)
+        assertEquals(null, parseProRunGrant(429, """{"error":"limit"}""").token)
+        assertNotNull(parseProRunGrant(404, "").refusal)
+    }
+
+    private fun call(
+        name: String,
+        args: String,
+    ) = ModelReply("", listOf(ToolCall("c-$name-${args.hashCode()}", name, args)), ModelUsage(2_000, 150))
+}
+
+private class Script(
+    vararg replies: ModelReply,
+    private val failAtEnd: Boolean = false,
+) : ModelAdapter,
+    ModelConversation {
+    private val queue = ArrayDeque(replies.toList())
+    val outputs = mutableListOf<String>()
+
+    override fun start(
+        systemPrompt: String,
+        userMessage: String,
+        tools: List<ToolSpec>,
+    ): ModelConversation = this
+
+    override suspend fun next(choice: ToolChoice): ModelReply {
+        if (queue.isEmpty() && failAtEnd) throw IOException("model down")
+        return queue.removeFirstOrNull() ?: ModelReply("", emptyList())
+    }
+
+    override fun addToolResults(results: List<Pair<ToolCall, String>>) {
+        results.forEach { outputs.add(it.second) }
+    }
+
+    override fun addUserNote(text: String) = Unit
+}
+
+private class FakeSearchService(
+    override val provider: SearchProvider,
+) : WebSearchService {
+    val queries = mutableListOf<String>()
+    var extra: List<WebSearchResult> = emptyList()
+
+    override suspend fun search(
+        query: String,
+        apiKey: String,
+        limit: Int,
+    ): List<WebSearchResult> {
+        queries.add(query)
+        return listOf(
+            WebSearchResult("Instant Pot Duo 6 Qt", "https://www.mercari.com/us/item/m1", "Sold", "mercari", 50.0, true, "Sold Dec 3"),
+        ) + extra
+    }
+}

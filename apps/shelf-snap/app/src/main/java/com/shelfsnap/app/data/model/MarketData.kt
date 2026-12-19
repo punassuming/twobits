@@ -49,6 +49,40 @@ data class MarketResearch(
     val soldDataUnavailable: Boolean = false,
     /** Transparency detail (queries, timings, pages read); null for older saved research. */
     val debug: MarketResearchDebug? = null,
+    /** How the Deep research agent reached this result; null for the standard pipeline. */
+    val deepResearch: DeepResearchInfo? = null,
+)
+
+/**
+ * The record of one Deep research run, shown as "How I priced this" on the Market tab. The
+ * prices themselves are computed by code from [MarketResearch.comps]; this keeps the steps, the
+ * listings the agent set aside and why, and what the run cost.
+ */
+data class DeepResearchInfo(
+    /** Plain lines in order, e.g. "Searching Mercari for 'Instant Pot Duo 6 qt'". */
+    val steps: List<String> = emptyList(),
+    /** Results the agent judged not to be this item, with its reason. */
+    val rejected: List<RejectedListing> = emptyList(),
+    /** The agent's own one- or two-sentence explanation. */
+    val summary: String = "",
+    val costUsd: Double = 0.0,
+    val modelTurns: Int = 0,
+    val toolCalls: Int = 0,
+    val pageReads: Int = 0,
+    /** True when a cap ended the run and the answer used the evidence gathered so far. */
+    val stoppedAtLimit: Boolean = false,
+    /** Set when the agent couldn't finish and today's one-step estimate is shown instead. */
+    val fallbackReason: String? = null,
+)
+
+/** A search result the agent set aside, e.g. "lot of 3" or "8 qt, not 6 qt". */
+data class RejectedListing(
+    val title: String,
+    val url: String,
+    val platformKey: String? = null,
+    val reason: String = "",
+    /** True for a close variant or bundle rather than a different item. */
+    val nearMatch: Boolean = false,
 )
 
 /** A cited source backing a price estimate. */

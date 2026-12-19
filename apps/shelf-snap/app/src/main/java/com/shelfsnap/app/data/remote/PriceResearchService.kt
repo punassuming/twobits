@@ -191,12 +191,58 @@ class PriceResearchService
 
                 // Step 1 — best-effort web evidence (search, then optionally read pages).
                 val evidence =
-                    if (workerSearchUrl != null && workerAuthHeader != null) {
-                        gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress)
-                    } else {
-                        gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress)
-                    }
+                    gatherSeedEvidence(item, searchProviders, readerProvider, readerKey, workerSearchUrl, workerAuthHeader, onProgress)
 
+                // Step 2 — synthesize via the model.
+                synthesizeFromEvidence(
+                    item = item,
+                    evidence = evidence,
+                    model = model,
+                    openAiBaseUrl = openAiBaseUrl,
+                    openAiAuthHeader = openAiAuthHeader,
+                    readerProvider = readerProvider,
+                    totalStart = totalStart,
+                    onProgress = onProgress,
+                )
+            }
+
+        /**
+         * Runs today's fixed searches (and page reads) for [item] and returns what they found. The
+         * Deep research agent uses this as its seed, so it starts from at least today's evidence.
+         * Uses the worker's managed search when [workerSearchUrl] and [workerAuthHeader] are set.
+         */
+        suspend fun gatherSeedEvidence(
+            item: Item,
+            searchProviders: List<Pair<SearchProvider, String>> = emptyList(),
+            readerProvider: ReaderProvider? = null,
+            readerKey: String? = null,
+            workerSearchUrl: String? = null,
+            workerAuthHeader: String? = null,
+            onProgress: (ResearchProgress) -> Unit = {},
+        ): SearchEvidence =
+            withContext(Dispatchers.IO) {
+                if (workerSearchUrl != null && workerAuthHeader != null) {
+                    gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress)
+                } else {
+                    gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress)
+                }
+            }
+
+        /**
+         * Today's one-shot synthesis: one model call turns [evidence] into comps and prices. Also the
+         * Deep research fallback when the agent's model call fails partway.
+         */
+        suspend fun synthesizeFromEvidence(
+            item: Item,
+            evidence: SearchEvidence,
+            model: String = MODEL,
+            openAiBaseUrl: String = "https://api.openai.com",
+            openAiAuthHeader: String,
+            readerProvider: ReaderProvider? = null,
+            totalStart: Long = System.currentTimeMillis(),
+            onProgress: (ResearchProgress) -> Unit = {},
+        ): PriceResearchResult =
+            withContext(Dispatchers.IO) {
                 onProgress(
                     ResearchProgress(
                         phase = ResearchProgress.Phase.SYNTHESIZING,
@@ -835,7 +881,7 @@ class PriceResearchService
          * a run that confirmed 0/8 pages shows whether that's short/bot-blocked pages, a
          * specific dead-page phrase, or a genuine mix, rather than just "0 confirmed".
          */
-        private fun confirmedListingRejectionReason(text: String): String? {
+        internal fun confirmedListingRejectionReason(text: String): String? {
             val trimmedLength = text.trim().length
             if (trimmedLength < MIN_CONFIRMED_LISTING_CHARS) {
                 return "page too short ($trimmedLength chars, need $MIN_CONFIRMED_LISTING_CHARS+)"
@@ -1383,18 +1429,6 @@ class PriceResearchService
             )
         }
 
-        private fun confidenceFromComps(
-            comps: List<MarketComp>,
-            modelConfidence: Int,
-        ): Int {
-            if (comps.isEmpty()) return modelConfidence.coerceIn(0, MAX_AI_ONLY_CONFIDENCE)
-            val soldCount = comps.count { it.sold }
-            val platformCount = comps.map { it.platformKey }.distinct().size
-            val confidenceFloor = (15 + soldCount.coerceAtMost(5) * 8 + platformCount.coerceAtMost(3) * 5).coerceAtMost(70)
-            val confidenceCeiling = (30 + soldCount.coerceAtMost(5) * 9 + platformCount.coerceAtMost(3) * 5).coerceAtMost(85)
-            return modelConfidence.coerceAtLeast(confidenceFloor).coerceAtMost(confidenceCeiling)
-        }
-
         /**
          * Pulls the assistant text out of a Responses API payload. The `output` array
          * usually starts with a `reasoning` item for gpt-5 models, so the message item
@@ -1428,7 +1462,6 @@ class PriceResearchService
             private const val MAX_CITATIONS = 8
             private const val MAX_SEARCH_RESULTS = 12
             private const val MIN_RESULTS_EARLY_STOP = 5
-            private const val MAX_AI_ONLY_CONFIDENCE = 30
 
             /**
              * How many real marketplace postings each provider should produce before it stops
@@ -1594,4 +1627,22 @@ internal fun mergeVerifiedComparableListings(
         .take(MAX_COMPARABLES)
 }
 
+/**
+ * Clamps a model's confidence by what the comps support: at most [MAX_AI_ONLY_CONFIDENCE_PERCENT]
+ * with no comps, and a floor and ceiling that rise with sold comps and platforms.
+ */
+internal fun confidenceFromComps(
+    comps: List<MarketComp>,
+    modelConfidence: Int,
+): Int {
+    if (comps.isEmpty()) return modelConfidence.coerceIn(0, MAX_AI_ONLY_CONFIDENCE_PERCENT)
+    val soldCount = comps.count { it.sold }
+    val platformCount = comps.map { it.platformKey }.distinct().size
+    val confidenceFloor = (15 + soldCount.coerceAtMost(5) * 8 + platformCount.coerceAtMost(3) * 5).coerceAtMost(70)
+    val confidenceCeiling = (30 + soldCount.coerceAtMost(5) * 9 + platformCount.coerceAtMost(3) * 5).coerceAtMost(85)
+    return modelConfidence.coerceAtLeast(confidenceFloor).coerceAtMost(confidenceCeiling)
+}
+
 private const val MAX_COMPARABLES = 12
+
+internal const val MAX_AI_ONLY_CONFIDENCE_PERCENT = 30
