@@ -55,7 +55,7 @@ class JinaReaderService
                         // Ask the Reader to skip images and keep the response compact.
                         .addHeader("X-Return-Format", "text")
                         .addHeader("X-Retain-Images", "none")
-                if (marketplaceKeyFromUrl(pageUrl) == "ebay") {
+                if (marketplaceHostKey(pageUrl) == "ebay") {
                     // eBay item pages consistently came back under MIN_CONFIRMED_LISTING_CHARS
                     // (~190-200 chars, near-identical length across unrelated item IDs) via the
                     // Reader's default "auto" engine — the signature of a bot-check/consent

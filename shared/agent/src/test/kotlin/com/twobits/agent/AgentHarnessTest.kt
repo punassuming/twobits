@@ -55,6 +55,27 @@ class AgentHarnessTest {
         }
 
     @Test
+    fun totalsTokensAndToolCallsAndReportsEachCall() =
+        runTest {
+            val model =
+                ScriptedModel(
+                    reply(call("search", """{"query":"a"}""", "1"), call("search", """{"query":"b"}""", "2")),
+                    reply(call("finish", "{}")),
+                )
+            val events = mutableListOf<AgentEvent>()
+
+            val result = AgentHarness(model).run(request(listOf(FakeSearchTool())), onEvent = { synchronized(events) { events.add(it) } })
+
+            assertEquals(2_000, result.inputTokens)
+            assertEquals(200, result.outputTokens)
+            assertEquals(mapOf("search" to 2), result.toolCallsByName)
+            val modelCalls = events.filterIsInstance<AgentEvent.ModelCall>()
+            assertEquals(listOf(1, 2), modelCalls.map { it.turn })
+            assertEquals(listOf("search", "search"), modelCalls.first().toolNames)
+            assertEquals(2, events.filterIsInstance<AgentEvent.ToolRun>().count { !it.failed })
+        }
+
+    @Test
     fun forcesFinishWhenTurnCapIsReached() =
         runTest {
             val model = ScriptedModel(*Array(10) { reply(call("search", """{"query":"q$it"}""")) })

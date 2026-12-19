@@ -12,9 +12,11 @@ import com.shelfsnap.app.data.model.PlatformListing
 import com.shelfsnap.app.data.model.VisionModel
 import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.model.displayTitleFallback
+import com.shelfsnap.app.data.remote.MarketResearchOutcome
 import com.shelfsnap.app.data.remote.MarketResearchProgressTracker
 import com.shelfsnap.app.data.repository.ItemRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,12 +78,56 @@ class ItemDetailViewModel
         private val _uiState = MutableStateFlow(ItemDetailUiState())
         val uiState: StateFlow<ItemDetailUiState> = _uiState.asStateFlow()
 
+        init {
+            // A research run outlives this screen (see researchPrice), so the screen follows the
+            // tracker rather than its own coroutine: the spinner shows while this item's run is
+            // in flight, and a run that finishes while the screen is open refreshes it.
+            viewModelScope.launch {
+                marketResearchProgressTracker.state.collect { state ->
+                    val id = _uiState.value.item?.id ?: return@collect
+                    _uiState.update { it.copy(isResearching = state?.itemId == id) }
+                }
+            }
+            viewModelScope.launch {
+                marketResearchProgressTracker.outcomes.collect { outcome ->
+                    val item = _uiState.value.item ?: return@collect
+                    if (outcome.itemId != item.id) return@collect
+                    marketResearchProgressTracker.takeUnseenError(item.id)
+                    applyOutcome(outcome)
+                }
+            }
+        }
+
+        private fun applyOutcome(outcome: MarketResearchOutcome) {
+            val research = outcome.research
+            if (research == null) {
+                _uiState.update { it.copy(error = outcome.error) }
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    item = it.item?.copy(marketResearch = research, updatedAt = System.currentTimeMillis()),
+                    // If the model proposed an overall price and the user hasn't typed one, surface it.
+                    editEstimatedValue = outcome.suggestedValue?.let { v -> "%.2f".format(v) } ?: it.editEstimatedValue,
+                )
+            }
+        }
+
         fun load(itemId: Long) {
             viewModelScope.launch {
                 val item = repository.getById(itemId)
                 if (item != null) {
                     val source = repository.getVisionSource()
-                    _uiState.update { it.copyFromItem(item).copy(visionSource = source) }
+                    val researching = marketResearchProgressTracker.state.value?.itemId == itemId
+                    // A run that failed after the user left the item is shown when they come back.
+                    val missedError = marketResearchProgressTracker.takeUnseenError(itemId)
+                    _uiState.update {
+                        it.copyFromItem(item).copy(
+                            visionSource = source,
+                            isResearching = researching,
+                            error = missedError ?: it.error,
+                        )
+                    }
                 } else {
                     _uiState.update { it.copy(isLoading = false, error = "Item not found") }
                 }
@@ -156,46 +202,35 @@ class ItemDetailViewModel
             }
         }
 
-        /** Runs price research (OpenAI + web search) and persists the result on the item. */
+        /**
+         * Runs price research and saves the result on the item.
+         *
+         * The run, its save and its outcome all happen on the tracker's scope, not this screen's:
+         * a phone test left the item mid-run and the result was dropped, because the save used
+         * to wait here and this coroutine is cancelled when the screen closes. The research is
+         * saved onto the item as it is in the database at the end, so only `marketResearch`
+         * changes and edits made meanwhile aren't overwritten.
+         */
         fun researchPrice() {
             val current = currentEditedItem() ?: return
-            viewModelScope.launch {
-                _uiState.update { it.copy(isResearching = true, error = null) }
-                try {
-                    // launchResearch(), not a direct repository call: this coroutine is cancelled
-                    // the moment the user backs out of this item, and awaiting a job that isn't
-                    // its own child stops only the awaiting here — the research keeps running and
-                    // the footer keeps tracking it either way. See the tracker's own doc comment.
-                    val result =
-                        marketResearchProgressTracker
-                            .launchResearch(current.id) { onProgress -> repository.researchPrice(current, onProgress) }
-                            .await()
-                    if (result.error != null) {
-                        _uiState.update { it.copy(error = result.error) }
-                        return@launch
+            if (marketResearchProgressTracker.state.value?.itemId == current.id) return
+            _uiState.update { it.copy(isResearching = true, error = null) }
+            marketResearchProgressTracker.launchResearch(current.id) { onProgress ->
+                val outcome =
+                    try {
+                        val result = repository.researchPrice(current, onProgress)
+                        if (result.error != null) {
+                            MarketResearchOutcome(current.id, error = result.error)
+                        } else {
+                            repository.saveMarketResearch(current.id, result.research)
+                            MarketResearchOutcome(current.id, research = result.research, suggestedValue = result.suggestedValue)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        MarketResearchOutcome(current.id, error = "Research failed: ${e.message ?: e.javaClass.simpleName}")
                     }
-                    val updated =
-                        current.copy(
-                            marketResearch = result.research,
-                            updatedAt = System.currentTimeMillis(),
-                        )
-                    repository.update(updated)
-                    _uiState.update {
-                        it.copy(
-                            item = updated,
-                            // If the model proposed an overall price and the user hasn't typed one, surface it.
-                            editEstimatedValue =
-                                result.suggestedValue
-                                    ?.let { v -> "%.2f".format(v) } ?: it.editEstimatedValue,
-                        )
-                    }
-                } finally {
-                    // Unconditional, covering success, a returned error, and the footer's new
-                    // cancel action alike. Only resets this screen's own local flag now — the
-                    // tracker resets its own state from inside launchResearch()'s detached scope,
-                    // independent of whether this coroutine is still around to reach here.
-                    _uiState.update { it.copy(isResearching = false) }
-                }
+                marketResearchProgressTracker.publish(outcome)
             }
         }
 

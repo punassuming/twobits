@@ -5,15 +5,19 @@ import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
+import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.ResearchProgress
 import com.shelfsnap.app.data.remote.SearchEvidence
+import com.shelfsnap.app.data.remote.UsageTally
+import com.shelfsnap.app.data.remote.runSummaryEntry
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.twobits.agent.AgentBudget
+import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
 import com.twobits.agent.AgentRunRequest
 import com.twobits.agent.AgentRunResult
@@ -25,6 +29,9 @@ import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.agent.OpenAiResponsesConfig
 import com.twobits.agent.StepKind
 import com.twobits.agent.TraceStep
+import com.twobits.debuglog.DebugLogEntry
+import com.twobits.debuglog.DebugLogEntryType
+import com.twobits.debuglog.DebugLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -69,6 +76,7 @@ class ShelfSnapPriceAgent
         private val priceResearchService: PriceResearchService,
         private val searchResolver: WebSearchResolver,
         private val pageReaderResolver: PageReaderResolver,
+        private val debugLogStore: DebugLogStore,
     ) {
         private val client =
             OkHttpClient
@@ -107,18 +115,82 @@ class ShelfSnapPriceAgent
                 )
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
+            val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
             onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
             val run =
-                AgentHarness(adapterFactory(request)).run(agentRequest(request, seed, evidence)) { label ->
-                    onProgress(progressFor(label, seed))
-                }
+                AgentHarness(adapterFactory(request)).run(
+                    request = agentRequest(request, seed, evidence),
+                    onProgress = { label -> onProgress(progressFor(label, seed)) },
+                    onEvent = { event -> logEvent(event, request, usage) },
+                )
             val result =
                 if (run.finished) {
                     buildDeepResearchResult(run, seed)
                 } else {
-                    fallback(request, seed, run)
+                    fallback(request, seed, run, usage)
                 }
-            return result.withDebug(seed, run, request, startedAt)
+            val totals = usage.list()
+            debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
+            return result.withDebug(seed, run, request, startedAt, totals)
+        }
+
+        private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.let { "${it.displayName} Reader" }
+
+        /** Which service a tool's calls go to, as the debug log and Debug info name it. */
+        private fun serviceFor(
+            event: AgentEvent.ToolRun,
+            request: DeepResearchRequest,
+        ): String =
+            when {
+                event.tool == "read_page" -> readerLabel(request) ?: "Page reader"
+                event.providerKey == "worker-search" -> "Pro search"
+                else -> SearchProvider.fromKey(event.providerKey.orEmpty()).displayName
+            }
+
+        /** Counts each model turn and tool run and writes it to the debug log as it happens. */
+        private fun logEvent(
+            event: AgentEvent,
+            request: DeepResearchRequest,
+            usage: UsageTally,
+        ) {
+            when (event) {
+                is AgentEvent.ModelCall -> {
+                    val failed = event.error != null
+                    usage.add(DEEP_RESEARCH_SERVICE, failed = if (failed) 1 else 0, inputTokens = event.usage.inputTokens, outputTokens = event.usage.outputTokens)
+                    val tools = event.toolNames.ifEmpty { listOf("none") }.joinToString(", ")
+                    debugLogStore.record(
+                        DebugLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            type = DebugLogEntryType.AI_CALL,
+                            op = "price-agent-turn",
+                            endpoint = request.openAiBaseUrl,
+                            model = request.model,
+                            requestSummary =
+                                "turn ${event.turn} · ${event.usage.inputTokens} tokens in, ${event.usage.outputTokens} out · tools: $tools",
+                            success = !failed,
+                            responseSnippet = event.error?.let { "${it.javaClass.simpleName}: ${it.message}" },
+                            durationMs = event.durationMs,
+                        ),
+                    )
+                }
+
+                is AgentEvent.ToolRun -> {
+                    val service = serviceFor(event, request)
+                    usage.add(service, failed = if (event.failed) 1 else 0)
+                    debugLogStore.record(
+                        DebugLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            type = DebugLogEntryType.SERVICE_CALL,
+                            op = "price-agent-${event.tool}",
+                            endpoint = service,
+                            requestSummary = event.summary.take(LOG_SUMMARY_CHARS),
+                            success = !event.failed,
+                            responseSnippet = event.message?.take(LOG_SUMMARY_CHARS),
+                            durationMs = event.durationMs,
+                        ),
+                    )
+                }
+            }
         }
 
         private fun agentRequest(
@@ -172,6 +244,7 @@ class ShelfSnapPriceAgent
             request: DeepResearchRequest,
             seed: SearchEvidence,
             run: AgentRunResult,
+            usage: UsageTally,
         ): PriceResearchResult {
             val reason =
                 if (run.error != null) {
@@ -187,7 +260,13 @@ class ShelfSnapPriceAgent
                     openAiBaseUrl = request.openAiBaseUrl,
                     openAiAuthHeader = request.openAiAuthHeader,
                     readerProvider = request.readerProvider,
+                    logRunSummary = false,
                 )
+            // The one-step estimate's own model call counts toward this run's totals too.
+            standard.research.debug
+                ?.serviceUsage
+                ?.filter { it.name == "OpenAI" }
+                ?.forEach { usage.add(it.name, it.calls, it.failedCalls, it.inputTokens, it.outputTokens) }
             if (standard.error != null) return standard
             val info =
                 DeepResearchInfo(
@@ -206,22 +285,26 @@ class ShelfSnapPriceAgent
             run: AgentRunResult,
             request: DeepResearchRequest,
             startedAt: Long,
+            usage: List<ServiceUsage>,
         ): PriceResearchResult {
             if (error != null) return this
             val debug =
-                MarketResearchDebug(
-                    queries = seed.queries,
-                    pagesRead = seed.pagesRead + run.pageReads,
-                    pageOutcomes = seed.pageOutcomes,
-                    totalApiCalls = seed.queries.size + seed.readAttempts + run.toolCalls + run.modelTurns,
-                    servicesUsed = (seed.queries.map { it.label } + listOf("OpenAI (Deep research)")).distinct(),
-                    searchMs = seed.searchMs,
-                    readMs = seed.readMs,
-                    synthesisMs = run.durationMs,
-                    totalMs = System.currentTimeMillis() - startedAt,
-                    synthesisPrompt = priceAgentSystemPrompt().take(DEBUG_PROMPT_CHARS),
-                )
-            return copy(research = research.copy(debug = research.debug ?: debug))
+                (research.debug ?: MarketResearchDebug())
+                    .copy(
+                        queries = seed.queries,
+                        pagesRead = seed.pagesRead + run.pageReads,
+                        pageOutcomes = seed.pageOutcomes,
+                        searchMs = seed.searchMs,
+                        readMs = seed.readMs,
+                        synthesisMs = run.durationMs,
+                        totalMs = System.currentTimeMillis() - startedAt,
+                        synthesisPrompt = priceAgentSystemPrompt().take(DEBUG_PROMPT_CHARS),
+                    ).copy(
+                        totalApiCalls = usage.sumOf { it.calls },
+                        servicesUsed = usage.map { it.name },
+                        serviceUsage = usage,
+                    )
+            return copy(research = research.copy(debug = debug))
         }
 
         /**
@@ -258,6 +341,8 @@ class ShelfSnapPriceAgent
         private companion object {
             const val SEED_SOURCE = "seed"
             const val DEBUG_PROMPT_CHARS = 800
+            const val LOG_SUMMARY_CHARS = 300
+            const val DEEP_RESEARCH_SERVICE = "OpenAI (Deep research)"
         }
     }
 

@@ -59,7 +59,7 @@ class ShelfSnapPriceAgentTest {
         coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any()) } returns
             SearchEvidence(results = seedResults, providerKey = "searchapi", soldCapable = true)
         every { resolver.resolve(SearchProvider.SEARCHAPI) } returns mercariService
-        return ShelfSnapPriceAgent(priceService, resolver, readers).also { it.adapterFactory = { model } }
+        return ShelfSnapPriceAgent(priceService, resolver, readers, mockk(relaxed = true)).also { it.adapterFactory = { model } }
     }
 
     private fun request() =
@@ -100,6 +100,13 @@ class ShelfSnapPriceAgentTest {
                     .startsWith("Ran the standard"),
             )
             assertNotNull(research.debug)
+            // Calls and tokens per service, for the Market tab's Debug info and the debug log.
+            val usage = research.debug!!.serviceUsage!!.associateBy { it.name }
+            assertEquals(3, usage.getValue("OpenAI (Deep research)").calls)
+            assertEquals(6_000, usage.getValue("OpenAI (Deep research)").inputTokens)
+            assertEquals(450, usage.getValue("OpenAI (Deep research)").outputTokens)
+            assertEquals(1, usage.getValue("SearchAPI.io").calls)
+            assertEquals(4, research.debug!!.totalApiCalls)
         }
 
     @Test
@@ -129,12 +136,12 @@ class ShelfSnapPriceAgentTest {
         runTest {
             val model = Script(failAtEnd = true)
             coEvery {
-                priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any())
+                priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns PriceResearchResult(research = MarketResearch(averageSoldPrice = 51.0), suggestedValue = 51.0)
 
             val result = agent(model).research(request())
 
-            coVerify(exactly = 1) { priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 1) { priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
             assertEquals(51.0, result.research.averageSoldPrice, 0.001)
             assertNotNull(result.research.deepResearch!!.fallbackReason)
         }

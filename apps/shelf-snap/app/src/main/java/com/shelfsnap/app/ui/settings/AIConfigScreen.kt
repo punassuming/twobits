@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -274,18 +275,16 @@ fun AIConfigScreen(
                         }
 
                         else -> {
-                            LocalModelPicker(
-                                models = LocalLlmModel.entries.filter { it.visionCapable },
-                                status = { (uiState.llmStates[it] ?: LocalModelState.Absent).toStatus() },
-                                selected = uiState.selectedLlm,
-                                onSelect = { viewModel.selectLlmModel(it) },
-                                name = { it.displayName },
-                                sizeLabel = { it.sizeLabel },
-                                onManageModels = { selectedTab = 1 },
-                            )
+                            SharedModelNote("Uses the model chosen under On-device model below.")
+                            if (uiState.selectedLlm?.visionCapable == false) {
+                                Text(
+                                    "The on-device model you picked can't read photos. Pick one marked for photos below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             Text(
-                                "Experimental — on-device vision reuses the same Gemma model as local " +
-                                    "listing generation; accuracy is unverified on this device.",
+                                "Experimental: on-device vision's accuracy is unverified on this device.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -314,32 +313,12 @@ fun AIConfigScreen(
                             if (uiState.editApiKey.isBlank()) {
                                 AiNoKeyWarning()
                             } else {
-                                Text(
-                                    "Listing model",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                ModelRadioList(
-                                    models = ReasoningModel.entries.toList(),
-                                    selected = uiState.reasoningModel,
-                                    onSelect = viewModel::onReasoningModelChange,
-                                    name = { it.displayName },
-                                    subtitle = { it.supportingText },
-                                    costLabel = { it.costLabel },
-                                )
+                                SharedModelNote("Uses the model chosen under Text model below.")
                             }
                         }
 
                         else -> {
-                            LocalModelPicker(
-                                models = LocalLlmModel.entries.toList(),
-                                status = { (uiState.llmStates[it] ?: LocalModelState.Absent).toStatus() },
-                                selected = uiState.selectedLlm,
-                                onSelect = { viewModel.selectLlmModel(it) },
-                                name = { it.displayName },
-                                sizeLabel = { it.sizeLabel },
-                                onManageModels = { selectedTab = 1 },
-                            )
+                            SharedModelNote("Uses the model chosen under On-device model below.")
                         }
                     }
                 }
@@ -370,15 +349,7 @@ fun AIConfigScreen(
                         }
 
                         "local" -> {
-                            LocalModelPicker(
-                                models = LocalLlmModel.entries.toList(),
-                                status = { (uiState.llmStates[it] ?: LocalModelState.Absent).toStatus() },
-                                selected = uiState.selectedLlm,
-                                onSelect = { viewModel.selectLlmModel(it) },
-                                name = { it.displayName },
-                                sizeLabel = { it.sizeLabel },
-                                onManageModels = { selectedTab = 1 },
-                            )
+                            SharedModelNote("Uses the model chosen under On-device model below.")
                             HorizontalDivider()
                             Text(
                                 "Web search still runs through your configured providers (Settings → " +
@@ -394,19 +365,7 @@ fun AIConfigScreen(
                             if (uiState.editApiKey.isBlank()) {
                                 AiNoKeyWarning()
                             } else {
-                                Text(
-                                    "Market research model",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                ModelRadioList(
-                                    models = ReasoningModel.entries.toList(),
-                                    selected = uiState.reasoningModel,
-                                    onSelect = viewModel::onReasoningModelChange,
-                                    name = { it.displayName },
-                                    subtitle = { it.supportingText },
-                                    costLabel = { it.costLabel },
-                                )
+                                SharedModelNote("Uses the model chosen under Text model below.")
                             }
                             HorizontalDivider()
                             DeepResearchRow(
@@ -424,6 +383,47 @@ fun AIConfigScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+
+                // Listing generation and market research share one OpenAI model setting, and every
+                // on-device job shares one on-device model, so each is chosen once here instead of
+                // repeating the same picker inside each job's card.
+                val usesOwnKeyText = uiState.listingSource == "byok" || uiState.textSource == "byok"
+                if (usesOwnKeyText && uiState.editApiKey.isNotBlank()) {
+                    AiSectionCard(icon = Icons.Default.AutoAwesome, title = "Text model") {
+                        Text(
+                            "Used by listing generation and market research with your own key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ModelRadioList(
+                            models = ReasoningModel.entries.toList(),
+                            selected = uiState.reasoningModel,
+                            onSelect = viewModel::onReasoningModelChange,
+                            name = { it.displayName },
+                            subtitle = { it.supportingText },
+                            costLabel = { it.costLabel },
+                        )
+                    }
+                }
+                val localSources = listOf(uiState.visionSource, uiState.listingSource, uiState.textSource)
+                if (localSources.any { it == "local" }) {
+                    AiSectionCard(icon = Icons.Default.Memory, title = "On-device model") {
+                        Text(
+                            "Used by every job set to Local above. Models marked for photos can also identify items.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LocalModelPicker(
+                            models = LocalLlmModel.entries.toList(),
+                            status = { (uiState.llmStates[it] ?: LocalModelState.Absent).toStatus() },
+                            selected = uiState.selectedLlm,
+                            onSelect = { viewModel.selectLlmModel(it) },
+                            name = { model -> if (model.visionCapable) "${model.displayName} (photos)" else model.displayName },
+                            sizeLabel = { it.sizeLabel },
+                            onManageModels = { selectedTab = 1 },
+                        )
                     }
                 }
 
@@ -555,5 +555,15 @@ private fun DeepResearchRow(
         subtitle = subtitle,
         checked = checked,
         onCheckedChange = onCheckedChange,
+    )
+}
+
+/** One line in a job's card that points to the shared model setting instead of repeating it. */
+@Composable
+private fun SharedModelNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

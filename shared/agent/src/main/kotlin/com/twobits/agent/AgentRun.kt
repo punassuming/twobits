@@ -55,6 +55,11 @@ data class AgentRunResult(
     val pageReads: Int,
     val durationMs: Long,
     val error: Throwable? = null,
+    /** Tokens across every model turn of the run. */
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    /** How many times each tool ran (calls refused by a cap are not counted). */
+    val toolCallsByName: Map<String, Int> = emptyMap(),
 ) {
     val finished: Boolean get() = stopReason == StopReason.FINISHED || stopReason == StopReason.FINISHED_AT_LIMIT
 }
@@ -74,3 +79,30 @@ data class AgentRunRequest(
     /** Cost already spent before the loop (seed searches), counted against the cap. */
     val seedCostUsd: Double = 0.0,
 )
+
+/**
+ * Something that happened during a run, for callers that log each call (the Shelf Snap debug
+ * log does). Sent from the harness's coroutine; tool events can arrive from parallel calls.
+ */
+sealed interface AgentEvent {
+    /** One model call, finished or failed ([error] set). */
+    data class ModelCall(
+        val turn: Int,
+        val usage: ModelUsage,
+        val costUsd: Double,
+        val durationMs: Long,
+        val toolNames: List<String>,
+        val error: Throwable? = null,
+    ) : AgentEvent
+
+    /** One tool run. [message] is the failure reason when [failed]. */
+    data class ToolRun(
+        val tool: String,
+        val providerKey: String?,
+        val summary: String,
+        val costUsd: Double,
+        val durationMs: Long,
+        val failed: Boolean,
+        val message: String? = null,
+    ) : AgentEvent
+}

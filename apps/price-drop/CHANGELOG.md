@@ -19,6 +19,7 @@
 **AI configuration** — model prices sit under the model name, so names no longer break
 
 * Shared: back-to-back on-device jobs reuse the loaded model instead of loading it again
+* Shared: agent module reports token totals and each call (not used by PriceDrop yet)
 
 
 ## 0.25.1 (2026-12-19)

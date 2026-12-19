@@ -34,8 +34,25 @@ data class WebSearchResult(
  * (mercari.com's own Japanese site) just as readily as `mercari.com`, so every Mercari "match"
  * silently included JP listings priced in yen. `jp.mercari.com` is explicitly excluded on top
  * of the domain check since it's a real subdomain of mercari.com, not caught by anchoring alone.
+ *
+ * The host alone is not enough: a phone test counted Mercari brand pages, OfferUp and Craigslist
+ * search pages, a Facebook Marketplace category page and france.ebay.com as "postings". So the
+ * path must also look like one listing ([isListingPath]) and eBay must be the US site.
  */
 fun marketplaceKeyFromUrl(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val key = marketplaceHostKey(url) ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (key == "ebay" && host !in US_EBAY_HOSTS) return null
+    return key.takeIf { isListingPath(it, uri.path.orEmpty()) }
+}
+
+/**
+ * Which marketplace a URL's host belongs to, any page on it (search, category, brand pages and
+ * eBay's other country sites included). Use [marketplaceKeyFromUrl] to decide whether a result
+ * is a posting; this is only for "which site is this" checks.
+ */
+fun marketplaceHostKey(url: String): String? {
     val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return null
 
     fun matchesDomain(domain: String) = host == domain || host.endsWith(".$domain")
@@ -46,6 +63,28 @@ fun marketplaceKeyFromUrl(url: String): String? {
         matchesDomain("facebook.com") -> "fbmarket"
         matchesDomain("craigslist.org") -> "craigslist"
         else -> null
+    }
+}
+
+private val US_EBAY_HOSTS = setOf("ebay.com", "www.ebay.com", "m.ebay.com")
+private val MERCARI_ITEM = Regex("""^(/us)?/item/[^/]+/?$""")
+private val OFFERUP_ITEM = Regex("""^/item/(detail/)?[^/]+/?$""")
+private val FACEBOOK_ITEM = Regex("""^/marketplace/(?:[^/]+/)?item/\d+/?$""")
+private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$""")
+
+/** Whether [path] on marketplace [key] is a single listing rather than a search or category page. */
+internal fun isListingPath(
+    key: String,
+    path: String,
+): Boolean {
+    val p = path.lowercase()
+    return when (key) {
+        "ebay" -> p.startsWith("/itm/") && p.length > "/itm/".length
+        "mercari" -> MERCARI_ITEM.matches(p)
+        "offerup" -> OFFERUP_ITEM.matches(p)
+        "fbmarket" -> FACEBOOK_ITEM.matches(p)
+        "craigslist" -> CRAIGSLIST_ITEM.containsMatchIn(p)
+        else -> false
     }
 }
 
