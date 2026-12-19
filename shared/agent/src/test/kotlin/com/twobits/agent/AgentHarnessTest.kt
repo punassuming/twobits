@@ -223,6 +223,24 @@ class AgentHarnessTest {
             assertEquals(38.0, evidence.verdict("e1")?.statedPrice!!, 0.001)
         }
 
+    @Test
+    fun verdictsSentWithFinishAreStillRecorded() =
+        runTest {
+            val evidence = EvidenceStore()
+            evidence.add(NewEvidence("seed", "Duo", "https://o.example/1", "offerup", snippet = "\$38"))
+            val model =
+                ScriptedModel(
+                    reply(
+                        call("record_evidence", """{"verdicts":[{"id":"e1","verdict":"match","note":"same","price":38}]}""", "v"),
+                        call("finish", """{"matches":["e1"]}""", "f"),
+                    ),
+                )
+            val result = AgentHarness(model).run(request(emptyList(), evidence))
+            assertEquals(StopReason.FINISHED, result.stopReason)
+            assertEquals(Verdict.MATCH, evidence.verdict("e1")?.verdict)
+            assertEquals(38.0, evidence.verdict("e1")?.statedPrice!!, 0.001)
+        }
+
     private fun request(
         tools: List<AgentTool>,
         evidence: EvidenceStore = EvidenceStore(),
