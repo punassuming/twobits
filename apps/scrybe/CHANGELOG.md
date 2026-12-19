@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* Shared: agent module keeps listing checks sent with the final answer (not used by Scrybe yet)
+
 ## 1.55.0 (2026-12-19)
 
 ### Features

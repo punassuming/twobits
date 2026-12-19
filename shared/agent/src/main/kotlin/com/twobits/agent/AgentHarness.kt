@@ -52,6 +52,11 @@ class AgentHarness(
             val reply = modelTurn(state, conversation, if (forced) ToolChoice.Only(FINISH) else ToolChoice.Auto)
             val finishCall = reply.toolCalls.firstOrNull { it.name == FINISH }
             if (finishCall != null) {
+                // Verdicts sent on the same turn as finish still count: they can carry the
+                // prices that make the cited listings usable.
+                reply.toolCalls
+                    .filter { it.name == RECORD_EVIDENCE }
+                    .forEach { recordVerdicts(it, state, context.evidence) }
                 state.addStep(TraceStep(StepKind.FINISH, "Wrote up the answer"))
                 val reason = if (forced) StopReason.FINISHED_AT_LIMIT else StopReason.FINISHED
                 return state.result(reason, parseArguments(finishCall.arguments) ?: JsonObject())

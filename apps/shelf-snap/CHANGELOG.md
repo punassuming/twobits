@@ -8,6 +8,10 @@
 
 ### Fixes
 
+**Deep research** — keeps listings it used to drop:
+* checks sent together with the answer now count
+* prices further down an opened listing can be confirmed
+
 ## 1.34.0 (2026-12-19)
 
 ### Features

@@ -261,7 +261,9 @@ class ReadPageTool(
                 ?: return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
         val reason = rejectionReason(text)
         val excerpt = text.take(EXCERPT_CHARS)
-        context.evidence.update(id) { it.copy(snippet = excerpt, pageVerified = reason == null) }
+        // Keep the whole page text read, not just the excerpt the model sees, so a price the
+        // model reads further down can still be confirmed against it (see confirmedPrice).
+        context.evidence.update(id) { it.copy(snippet = text.take(PAGE_CHARS), pageVerified = reason == null) }
         return ToolOutcome.Ok(pageResult(record, excerpt, text, reason), "Opened ${platformName(record)} listing $id")
     }
 
