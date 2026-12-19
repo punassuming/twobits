@@ -18,10 +18,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,6 +41,36 @@ class SessionTranscriptionCoordinator
         private val cancellationController: TranscriptionCancellationController,
     ) {
         private val postTranscriptionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Speaker and insight jobs still running, by session, so a caller can wait for them. */
+        private val followUps = ConcurrentHashMap<String, MutableSet<Job>>()
+
+        /**
+         * Waits for the speaker and insight jobs started for [sessionId] after its transcription.
+         *
+         * Those jobs load a multi-gigabyte on-device model when AI features run locally. Started
+         * and left behind, they ran after the recording service had already stopped being a
+         * foreground service, so Android treated the app as idle: the phone could sleep in the
+         * middle of a model load (a 41 s load took over 5 minutes), and the low-memory killer
+         * picked the app first. Whoever owns the transcription — the recording service or the
+         * retry worker — now waits here, still in the foreground, before letting go.
+         */
+        suspend fun awaitFollowUps(sessionId: String) {
+            followUps[sessionId]?.toList()?.joinAll()
+        }
+
+        private fun trackFollowUp(
+            sessionId: String,
+            job: Job,
+        ) {
+            followUps.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(job)
+            job.invokeOnCompletion {
+                followUps.computeIfPresent(sessionId) { _, jobs ->
+                    jobs.remove(job)
+                    jobs.takeIf { it.isNotEmpty() }
+                }
+            }
+        }
 
         suspend fun autoTranscribeIfEnabled(sessionId: String): Result<Boolean> {
             if (!preferencesDataStore.autoTranscribe.first()) {
@@ -277,12 +309,12 @@ class SessionTranscriptionCoordinator
             transcriptText: String,
             providerType: ProviderType,
         ) {
-            postTranscriptionScope.launch {
+            launchFollowUp(sessionId) {
                 val segments =
                     diarizationService
                         .diarize(sessionId, audioFile, transcriptText, providerType)
                         .getOrNull()
-                        ?: return@launch
+                        ?: return@launchFollowUp
 
                 val existingPersonIds =
                     speakerSegmentDao
@@ -319,15 +351,15 @@ class SessionTranscriptionCoordinator
             durationMs: Long,
             providerType: ProviderType,
         ) {
-            postTranscriptionScope.launch {
+            launchFollowUp(sessionId) {
                 val sentimentJson =
                     insightService
                         .analyzeSentiment(transcriptText, durationMs, providerType)
-                        .getOrNull() ?: return@launch
+                        .getOrNull() ?: return@launchFollowUp
                 val topicsJson =
                     insightService
                         .extractTopics(transcriptText, durationMs, providerType)
-                        .getOrNull() ?: return@launch
+                        .getOrNull() ?: return@launchFollowUp
                 sessionDao.updateInsights(
                     id = sessionId,
                     sentimentJson = sentimentJson,
@@ -335,6 +367,13 @@ class SessionTranscriptionCoordinator
                     updatedAt = System.currentTimeMillis(),
                 )
             }
+        }
+
+        private fun launchFollowUp(
+            sessionId: String,
+            block: suspend () -> Unit,
+        ) {
+            trackFollowUp(sessionId, postTranscriptionScope.launch { block() })
         }
 
         private suspend fun updateSessionStatus(

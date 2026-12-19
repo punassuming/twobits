@@ -6,10 +6,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -96,6 +98,17 @@ class RecordingForegroundService : Service() {
     // mutated from onStartCommand()'s call chain and serviceScope's own coroutines, all of which
     // run on Dispatchers.Main — safe as a plain Int with no synchronization.
     private var activeCommandCount = 0
+
+    // Keeps the CPU running while a stopped recording is transcribed and analyzed. A foreground
+    // service alone keeps the app from being killed but not the phone from sleeping, and a
+    // model load or generation paused by sleep looked like a hang (a 90 s deadline reported
+    // with the last output 392 s earlier). Reference-counted: one acquire per handleStop().
+    private var processingWakeLock: PowerManager.WakeLock? = null
+
+    // True while the microphone is recording, so onTimeout() knows whether the service must stay
+    // in the foreground for the microphone or can stop being a foreground service.
+    @Volatile
+    private var micActive = false
     private var lastNotifiedSecond: Long = -1L
     private var telemetryJob: Job? = null
     private var locationDeferred: Deferred<Triple<Double, Double, String?>?>? = null
@@ -201,6 +214,7 @@ class RecordingForegroundService : Service() {
             audioRecorder
                 .startRecording(config)
                 .onSuccess {
+                    micActive = true
                     // Balances retainService() above without stopping the service — recording is
                     // now active and must keep the service running regardless of what else, if
                     // anything, is also in flight.
@@ -317,8 +331,10 @@ class RecordingForegroundService : Service() {
     }
 
     private fun handleStop() {
+        micActive = false
         serviceScope.launch {
             retainService()
+            acquireProcessingWakeLock()
             // Cleanup (tears down the foreground notification/service) must run exactly once no
             // matter how this coroutine ends — including via cancellation. Auto-transcription
             // below now runs inline on this same coroutine (see runAutoTranscription's doc) rather
@@ -360,6 +376,7 @@ class RecordingForegroundService : Service() {
                         recordingSessionEvents.onRecordingError(error.message ?: "Failed to stop recording")
                     }
             } finally {
+                releaseProcessingWakeLock()
                 cleanupAfterRecordingCommand()
             }
         }
@@ -420,9 +437,61 @@ class RecordingForegroundService : Service() {
                 }
             }
         }
+        if (transcriptionResult.isSuccess) awaitAnalysis(sessionId)
+    }
+
+    /**
+     * Holds the service in the foreground until the speaker and insight jobs that followed the
+     * transcription are done. They used to outlive the service, so an on-device model ran with
+     * the app treated as idle in the background: paused when the phone slept, and the first
+     * thing the low-memory killer closed.
+     */
+    private suspend fun awaitAnalysis(sessionId: String) {
+        // A new recording started meanwhile owns the notification; leave it alone.
+        if (!micActive) updateAnalyzingNotification()
+        sessionTranscriptionCoordinator.awaitFollowUps(sessionId)
+    }
+
+    private fun acquireProcessingWakeLock() {
+        val lock =
+            processingWakeLock ?: getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                ?.also { processingWakeLock = it }
+        lock?.acquire(PROCESSING_WAKE_LOCK_TIMEOUT_MS)
+    }
+
+    private fun releaseProcessingWakeLock() {
+        // A timed-out acquire has already been dropped, and releasing it again would throw.
+        processingWakeLock?.takeIf { it.isHeld }?.let { lock -> runCatching { lock.release() } }
+    }
+
+    /**
+     * Android 15 gives a mediaProcessing foreground service a daily time allowance and calls this
+     * when it runs out; the service then has a few seconds to give up that type or the app
+     * crashes (ForegroundServiceDidNotStopInTimeException, seen in the Debug log). While the
+     * microphone is recording, the service stays in the foreground as a microphone service only.
+     * Otherwise it stops being a foreground service; the work in progress carries on.
+     */
+    override fun onTimeout(
+        startId: Int,
+        fgsType: Int,
+    ) {
+        breadcrumbStore.record("svc:RecordingForegroundService.onTimeout:$fgsType")
+        val keptForMic =
+            micActive &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                runCatching {
+                    startForeground(
+                        RecordingNotificationFactory.NOTIFICATION_ID,
+                        notificationFactory.buildNotification(this),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                    )
+                }.isSuccess
+        if (!keptForMic) stopForeground(STOP_FOREGROUND_DETACH)
     }
 
     private fun handleCancel() {
+        micActive = false
         retainService()
         audioRecorder.cancelRecording()
         serviceScope.launch { closeRealtimeStreamingIfActive() }
@@ -576,6 +645,17 @@ class RecordingForegroundService : Service() {
     // continuous across the recording-to-transcribing handoff instead of a gap where nothing is
     // shown at all.
     @SuppressLint("MissingPermission")
+    private fun updateAnalyzingNotification() {
+        if (!hasNotificationPermission()) return
+        NotificationManagerCompat
+            .from(this)
+            .notify(
+                RecordingNotificationFactory.NOTIFICATION_ID,
+                notificationFactory.buildAnalyzingNotification(this),
+            )
+    }
+
+    @SuppressLint("MissingPermission")
     private fun updateTranscribingNotification() {
         if (!hasNotificationPermission()) return
         NotificationManagerCompat
@@ -616,5 +696,10 @@ class RecordingForegroundService : Service() {
         const val SHORT_AUTO_TRANSCRIBE_MESSAGE =
             "Recording was saved, but it was too short to auto-transcribe reliably."
         val TITLE_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        const val WAKE_LOCK_TAG = "Scrybe:processing"
+
+        // A safety net only: released as soon as processing ends. Long enough for an on-device
+        // transcription of a long recording plus speakers and insights.
+        const val PROCESSING_WAKE_LOCK_TIMEOUT_MS = 2 * 60 * 60 * 1_000L
     }
 }

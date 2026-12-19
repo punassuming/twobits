@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Keeps the CPU awake while a stopped recording is transcribed and analyzed on the phone.
+         WorkManager already adds this permission to the app; declared here for this service. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application>
         <!-- mediaProcessing covers the transcribing phase after recording stops (native/CPU

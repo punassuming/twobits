@@ -34,7 +34,8 @@ object LocalBackendCheck {
         modelFile: File,
     ): LocalBackendCheckResult =
         withContext(Dispatchers.Default) {
-            withLocalLlmEngine(context, modelFile) { engine ->
+            // freshLoad: a model kept loaded by an earlier job would report no load time at all.
+            withLocalLlmEngine(context, modelFile, freshLoad = true) { engine ->
                 val startedAtMs = System.currentTimeMillis()
                 val reply = engine.generate(PROMPT, timeoutMs = TIMEOUT_MS)
                 LocalBackendCheckResult(

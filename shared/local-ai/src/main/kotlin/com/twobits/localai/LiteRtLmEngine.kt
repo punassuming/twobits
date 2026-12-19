@@ -1,6 +1,8 @@
 package com.twobits.localai
 
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
@@ -15,6 +17,10 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import com.twobits.core.localmodels.LocalLlmModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -71,85 +77,49 @@ private fun LiteRtBackend.toEngineBackend(): Backend =
  * keeps at most one engine resident per process. Both exist because the failure mode they
  * prevent — a multi-GB model load pushing the process past the low-memory killer — leaves no
  * exception and no stack trace, only a dead app.
+ *
+ * An instance is a lease on the loaded model, not the model itself. When it is closed, its
+ * conversation ends and the gate is released, but the model stays loaded for [IDLE_KEEP_MS] so
+ * the next job can start straight away: Scrybe runs speakers, sentiment and topics one after
+ * another on the same model, and loading a 3 GB model for each of them took minutes and left too
+ * little free memory for the third. The model is closed when that time passes, when the app's UI
+ * goes away or memory runs low, or as soon as anything else needs the gate for another model.
  */
-class LiteRtLmEngine internal constructor(
-    context: Context,
-    modelFile: File,
+class LiteRtLmEngine private constructor(
+    private val loaded: LoadedLlm,
     systemInstruction: String?,
-    visionBackend: LiteRtBackend?,
-    maxNumTokens: Int,
-    private val onClosed: () -> Unit,
+    private val reused: Boolean,
+    private val onClosed: (keepModel: Boolean) -> Unit,
 ) : Closeable {
-    private val engine: Engine
-    private val conversation: Conversation
+    private val conversation: Conversation = loaded.engine.createConversation(conversationConfig(systemInstruction))
     private val closed = AtomicBoolean(false)
 
-    /** The backend the text model actually loaded on: the GPU when it worked, else the CPU. */
-    val backend: LiteRtBackend
+    /** Set when a generation failed or was cut off, so the model is not kept for the next job. */
+    private val unhealthy = AtomicBoolean(false)
 
-    /** How long the model took to load, the failed GPU attempt included when there was one. */
-    val loadMs: Long
+    /** The backend the text model actually loaded on: the GPU when it worked, else the CPU. */
+    val backend: LiteRtBackend get() = loaded.backend
+
+    /**
+     * How long this job waited for the model to load, the failed GPU attempt included when there
+     * was one; 0 when it used the model a previous job left loaded.
+     */
+    val loadMs: Long get() = if (reused) 0L else loaded.loadMs
 
     /** Why the model is on the CPU: the GPU error now, or the one remembered from an earlier load. */
-    val gpuFallbackReason: String?
+    val gpuFallbackReason: String? get() = loaded.gpuFallbackReason
 
-    /** One line for the Debug Log, e.g. "GPU, loaded in 2.1 s" or "CPU (GPU failed: ...), loaded in 6.0 s". */
+    /**
+     * One line for the Debug Log, e.g. "GPU, loaded in 2.1 s", "CPU (GPU failed: ...), loaded in
+     * 6.0 s" or "GPU, already loaded (first load took 41.3 s)".
+     */
     val loadSummary: String
-        get() = LocalBackendText.loadSummary(backend == LiteRtBackend.GPU, loadMs, gpuFallbackReason)
-
-    init {
-        fun config(textBackend: Backend) =
-            EngineConfig(
-                modelPath = modelFile.absolutePath,
-                backend = textBackend,
-                visionBackend = visionBackend?.toEngineBackend(),
-                maxNumTokens = maxNumTokens,
-                // A dedicated subdirectory, not the app's whole cache dir: app code writes and
-                // deletes its own temp files there (downscaled vision JPEGs, for one), and
-                // LiteRT-LM treats this directory as its own to cache compiled artifacts in.
-                cacheDir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }.path,
-            )
-
-        // GPU first, CPU if the GPU load fails or failed before on this device for this model.
-        val startedAtMs = System.currentTimeMillis()
-        val gpuMemory = GpuBackendMemory.from(context)
-        val gpuKey = GpuBackendMemory.keyFor(modelFile)
-        gpuMemory.settleAbandonedAttempt(gpuKey)
-        var loaded: Engine? = null
-        var loadedOn = LiteRtBackend.CPU
-        var fallbackReason: String? = null
-        if (gpuMemory.shouldTryGpu(gpuKey)) {
-            gpuMemory.recordAttempt(gpuKey)
-            runCatching { loadEngine(config(Backend.GPU())) }
-                .onSuccess {
-                    gpuMemory.recordSuccess(gpuKey, System.currentTimeMillis() - startedAtMs)
-                    loaded = it
-                    loadedOn = LiteRtBackend.GPU
-                }.onFailure {
-                    fallbackReason = GpuBackendMemory.describeFailure(it)
-                    gpuMemory.recordFailure(gpuKey, fallbackReason)
-                    Log.w(TAG, "GPU backend failed for ${modelFile.name}; using CPU", it)
-                }
-        } else {
-            fallbackReason = (gpuMemory.state(gpuKey) as? GpuBackendState.OnCpu)?.reason
-        }
-        val cpuStartedAtMs = System.currentTimeMillis()
-        engine = loaded ?: loadEngine(config(Backend.CPU())).also {
-            gpuMemory.recordCpuLoad(gpuKey, System.currentTimeMillis() - cpuStartedAtMs)
-        }
-        backend = loadedOn
-        loadMs = System.currentTimeMillis() - startedAtMs
-        gpuFallbackReason = fallbackReason
-        Log.i(TAG, "${modelFile.name}: $loadSummary")
-        conversation =
-            runCatching {
-                engine.createConversation(conversationConfig(systemInstruction))
-            }.onFailure {
-                // The engine's native memory would otherwise stay allocated with no owner to
-                // ever release it — a construction failure must not leak a loaded model.
-                engine.close()
-            }.getOrThrow()
-    }
+        get() =
+            if (reused) {
+                LocalBackendText.reusedSummary(backend == LiteRtBackend.GPU, loaded.loadMs)
+            } else {
+                LocalBackendText.loadSummary(backend == LiteRtBackend.GPU, loaded.loadMs, gpuFallbackReason)
+            }
 
     /**
      * Generates one response with a hard deadline. LiteRT-LM's synchronous API blocks inside
@@ -194,6 +164,7 @@ class LiteRtLmEngine internal constructor(
             object : MessageCallback {
                 override fun onMessage(message: Message) {
                     lastMessageAtMs.set(System.currentTimeMillis())
+                    LocalInferenceGate.touch()
                     synchronized(accumulatedResponse) { accumulatedResponse.append(message.toString()) }
                     onProgress(
                         LiteRtGenerationProgress(
@@ -216,43 +187,66 @@ class LiteRtLmEngine internal constructor(
                     result.completeExceptionally(throwable)
                 }
             }
-        return coroutineScope {
-            val heartbeat =
-                launch {
-                    while (isActive) {
-                        delay(PROGRESS_HEARTBEAT_MS)
-                        onProgress(
-                            LiteRtGenerationProgress(
-                                System.currentTimeMillis() - startedAtMs,
-                                messageCount.get(),
-                            ),
-                        )
+        return LocalInferenceGate.busy {
+            coroutineScope {
+                val heartbeat =
+                    launch {
+                        while (isActive) {
+                            delay(PROGRESS_HEARTBEAT_MS)
+                            onProgress(
+                                LiteRtGenerationProgress(
+                                    System.currentTimeMillis() - startedAtMs,
+                                    messageCount.get(),
+                                ),
+                            )
+                        }
                     }
+                try {
+                    onProgress(LiteRtGenerationProgress(elapsedMs = 0, receivedMessageCount = 0))
+                    start(callback)
+                    try {
+                        withTimeout(timeoutMs) { result.await() }
+                    } catch (failure: Exception) {
+                        unhealthy.set(true)
+                        throw failure
+                    }
+                } catch (timeout: TimeoutCancellationException) {
+                    throw LocalGenerationTimeoutException(
+                        timeoutMs = timeoutMs,
+                        receivedMessageCount = messageCount.get(),
+                        wallElapsedMs = System.currentTimeMillis() - startedAtMs,
+                        silentMs = lastMessageAtMs.get().takeIf { it > 0 }?.let { System.currentTimeMillis() - it },
+                        cause = timeout,
+                    )
+                } finally {
+                    // Covers both the timeout above and the caller's own coroutine being cancelled
+                    // (e.g. a ViewModel cleared mid-generation): either way, if the deferred never
+                    // completed, native generation is still running and must be told to stop. Such
+                    // a model is not kept for the next job.
+                    if (!result.isCompleted) {
+                        unhealthy.set(true)
+                        conversation.cancelProcess()
+                    }
+                    heartbeat.cancel()
                 }
-            try {
-                onProgress(LiteRtGenerationProgress(elapsedMs = 0, receivedMessageCount = 0))
-                start(callback)
-                withTimeout(timeoutMs) { result.await() }
-            } catch (timeout: TimeoutCancellationException) {
-                throw LocalGenerationTimeoutException(timeoutMs, messageCount.get(), lastMessageAtMs.get(), timeout)
-            } finally {
-                // Covers both the timeout above and the caller's own coroutine being cancelled
-                // (e.g. a ViewModel cleared mid-generation): either way, if the deferred never
-                // completed, native generation is still running and must be told to stop.
-                if (!result.isCompleted) conversation.cancelProcess()
-                heartbeat.cancel()
             }
         }
     }
 
-    /** Idempotent. Releases the native engine and then the process-wide gate held since [acquire]. */
+    /**
+     * Idempotent. Ends this job's conversation and releases the process-wide gate held since
+     * [acquire]. The model itself stays loaded for the next job unless a generation failed.
+     */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        var keepModel = !unhealthy.get()
         try {
             conversation.close()
-            engine.close()
+        } catch (error: Throwable) {
+            keepModel = false
+            Log.w(TAG, "Closing a conversation failed; the model will be reloaded next time", error)
         } finally {
-            onClosed()
+            onClosed(keepModel)
         }
     }
 
@@ -260,12 +254,8 @@ class LiteRtLmEngine internal constructor(
         private const val TAG = "LiteRtLmEngine"
         const val DEFAULT_GENERATION_TIMEOUT_MS = 90_000L
 
-        /** Initializes a new engine, releasing its native memory if initialization throws. */
-        private fun loadEngine(config: EngineConfig): Engine {
-            val engine = Engine(config)
-            runCatching { engine.initialize() }.onFailure { engine.close() }.getOrThrow()
-            return engine
-        }
+        /** How long a model stays loaded after its last job, for a job that follows right after. */
+        const val IDLE_KEEP_MS = 45_000L
 
         /**
          * Context window (prompt + image soft tokens + response). Never set before, which left
@@ -275,7 +265,6 @@ class LiteRtLmEngine internal constructor(
          */
         const val DEFAULT_MAX_NUM_TOKENS = 4096
         private const val PROGRESS_HEARTBEAT_MS = 5_000L
-        private const val CACHE_SUBDIR = "litertlm"
 
         /**
          * Every conversation's settings. Thinking is off: every caller wants the answer alone. On
@@ -310,11 +299,15 @@ class LiteRtLmEngine internal constructor(
         }
 
         /**
-         * The only way to obtain an engine. Takes the process-wide gate, checks free memory
-         * against the model on disk, then performs the blocking native load — the caller is
-         * responsible for being off the main thread, exactly as with the old constructor. The
-         * gate is released by [close], or immediately if anything here throws (including the
-         * caller being cancelled while waiting for it).
+         * The only way to obtain an engine. Takes the process-wide gate, then either reuses the
+         * model the previous job left loaded (when it is the same file and can serve this
+         * request) or closes that one, checks free memory against the model on disk and performs
+         * the blocking native load — the caller is responsible for being off the main thread,
+         * exactly as with the old constructor. The gate is released by [close], or immediately
+         * if anything here throws (including the caller being cancelled while waiting for it).
+         *
+         * [freshLoad] closes a kept model and loads it again, for a caller that measures the load
+         * itself (the AI settings Check).
          */
         suspend fun acquire(
             context: Context,
@@ -322,32 +315,222 @@ class LiteRtLmEngine internal constructor(
             systemInstruction: String? = null,
             visionBackend: LiteRtBackend? = null,
             maxNumTokens: Int = DEFAULT_MAX_NUM_TOKENS,
+            freshLoad: Boolean = false,
         ): LiteRtLmEngine {
             require(maxNumTokens > 0) { "maxNumTokens must be positive" }
             val effectiveMaxNumTokens = contextBudgetFor(modelFile, maxNumTokens)
+            val key = ResidentModelKey.of(modelFile, visionBackend, effectiveMaxNumTokens)
+            val appContext = context.applicationContext ?: context
             // Not withGate {}: this hands the engine back to its caller, so the release belongs
             // to close(), not to the end of this function.
-            LocalInferenceGate.acquire()
+            LocalInferenceGate.acquire(keepResident = true)
             return runCatching {
-                // Checked after taking the gate, not before: the previous engine releasing its
-                // memory is exactly the event that can turn a refusal into a pass.
-                LocalInferenceMemoryGuard.requireHeadroom(
-                    context,
-                    modelFile,
-                    vision = visionBackend != null,
-                    contextTokens = effectiveMaxNumTokens,
-                )
-                LiteRtLmEngine(context, modelFile, systemInstruction, visionBackend, effectiveMaxNumTokens) {
-                    LocalInferenceGate.release()
+                ResidentLlm.cancelIdleClose()
+                val kept = ResidentLlm.current?.takeIf { !freshLoad && it.key.canServe(key) }
+                val model =
+                    kept ?: run {
+                        // Closed before the memory check, not after: the previous model releasing
+                        // its memory is exactly the event that can turn a refusal into a pass.
+                        LocalInferenceGate.closeResident()
+                        LocalInferenceGate
+                            .busyBlocking {
+                                LocalInferenceMemoryGuard.requireHeadroom(
+                                    appContext,
+                                    modelFile,
+                                    vision = visionBackend != null,
+                                    contextTokens = effectiveMaxNumTokens,
+                                )
+                                LoadedLlm.load(appContext, modelFile, key)
+                            }.also { ResidentLlm.install(appContext, it) }
+                    }
+                try {
+                    LiteRtLmEngine(model, systemInstruction, reused = kept != null) { keepModel ->
+                        ResidentLlm.jobEnded(keepModel)
+                        LocalInferenceGate.release()
+                    }
+                } catch (error: Throwable) {
+                    // A model that can't start a conversation is not worth keeping.
+                    LocalInferenceGate.closeResident()
+                    throw error
                 }
             }.onFailure { LocalInferenceGate.release() }.getOrThrow()
+        }
+
+        /**
+         * Closes the model kept loaded between jobs, if no job is using it right now. For an app
+         * that is about to be stopped or is short of memory; a running job keeps its model.
+         */
+        fun closeIdleModel() = ResidentLlm.closeIfIdle()
+    }
+}
+
+/** One loaded LiteRT-LM model, shared by consecutive [LiteRtLmEngine] jobs. */
+internal class LoadedLlm private constructor(
+    val engine: Engine,
+    val key: ResidentModelKey,
+    val backend: LiteRtBackend,
+    val loadMs: Long,
+    val gpuFallbackReason: String?,
+) : Closeable {
+    private val closed = AtomicBoolean(false)
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) engine.close()
+    }
+
+    companion object {
+        private const val TAG = "LiteRtLmEngine"
+        private const val CACHE_SUBDIR = "litertlm"
+
+        /** GPU first, CPU if the GPU load fails or failed before on this device for this model. */
+        fun load(
+            context: Context,
+            modelFile: File,
+            key: ResidentModelKey,
+        ): LoadedLlm {
+            fun config(textBackend: Backend) =
+                EngineConfig(
+                    modelPath = modelFile.absolutePath,
+                    backend = textBackend,
+                    visionBackend = key.visionBackend?.toEngineBackend(),
+                    maxNumTokens = key.maxNumTokens,
+                    // A dedicated subdirectory, not the app's whole cache dir: app code writes and
+                    // deletes its own temp files there (downscaled vision JPEGs, for one), and
+                    // LiteRT-LM treats this directory as its own to cache compiled artifacts in.
+                    cacheDir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }.path,
+                )
+
+            val startedAtMs = System.currentTimeMillis()
+            val gpuMemory = GpuBackendMemory.from(context)
+            val gpuKey = GpuBackendMemory.keyFor(modelFile)
+            gpuMemory.settleAbandonedAttempt(gpuKey)
+            var loaded: Engine? = null
+            var loadedOn = LiteRtBackend.CPU
+            var fallbackReason: String? = null
+            if (gpuMemory.shouldTryGpu(gpuKey)) {
+                gpuMemory.recordAttempt(gpuKey)
+                runCatching { loadEngine(config(Backend.GPU())) }
+                    .onSuccess {
+                        gpuMemory.recordSuccess(gpuKey, System.currentTimeMillis() - startedAtMs)
+                        loaded = it
+                        loadedOn = LiteRtBackend.GPU
+                    }.onFailure {
+                        fallbackReason = GpuBackendMemory.describeFailure(it)
+                        gpuMemory.recordFailure(gpuKey, fallbackReason)
+                        Log.w(TAG, "GPU backend failed for ${modelFile.name}; using CPU", it)
+                    }
+            } else {
+                fallbackReason = (gpuMemory.state(gpuKey) as? GpuBackendState.OnCpu)?.reason
+            }
+            val cpuStartedAtMs = System.currentTimeMillis()
+            val engine =
+                loaded ?: loadEngine(config(Backend.CPU())).also {
+                    gpuMemory.recordCpuLoad(gpuKey, System.currentTimeMillis() - cpuStartedAtMs)
+                }
+            val model = LoadedLlm(engine, key, loadedOn, System.currentTimeMillis() - startedAtMs, fallbackReason)
+            Log.i(TAG, "${modelFile.name}: ${LocalBackendText.loadSummary(loadedOn == LiteRtBackend.GPU, model.loadMs, fallbackReason)}")
+            return model
+        }
+
+        /** Initializes a new engine, releasing its native memory if initialization throws. */
+        private fun loadEngine(config: EngineConfig): Engine {
+            val engine = Engine(config)
+            runCatching { engine.initialize() }.onFailure { engine.close() }.getOrThrow()
+            return engine
         }
     }
 }
 
 /**
+ * The one model kept loaded between jobs. Every read and write of [current] happens while the
+ * caller holds [LocalInferenceGate], which is what keeps it safe without a lock of its own; the
+ * idle timer and the memory callbacks take the gate (only if it is free) before closing it.
+ */
+private object ResidentLlm {
+    @Volatile
+    var current: LoadedLlm? = null
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val timerLock = Any()
+    private var idleClose: Job? = null
+    private val callbacksRegistered = AtomicBoolean(false)
+
+    /** Call while holding the gate, with any previous model already closed. */
+    fun install(
+        context: Context,
+        model: LoadedLlm,
+    ) {
+        current = model
+        LocalInferenceGate.setResident {
+            current = null
+            runCatching { model.close() }.onFailure { Log.w(TAG, "Closing the kept model failed", it) }
+        }
+        registerMemoryCallbacks(context)
+    }
+
+    /** Call while still holding the gate, as a job lets go of the model. */
+    fun jobEnded(keepModel: Boolean) {
+        if (keepModel && current != null) {
+            scheduleIdleClose()
+        } else {
+            LocalInferenceGate.closeResident()
+        }
+    }
+
+    fun cancelIdleClose() =
+        synchronized(timerLock) {
+            idleClose?.cancel()
+            idleClose = null
+        }
+
+    private fun scheduleIdleClose() =
+        synchronized(timerLock) {
+            idleClose?.cancel()
+            idleClose =
+                scope.launch {
+                    delay(LiteRtLmEngine.IDLE_KEEP_MS)
+                    closeIfIdle()
+                }
+        }
+
+    fun closeIfIdle() {
+        if (!LocalInferenceGate.hasResident()) return
+        if (!LocalInferenceGate.tryAcquire()) return
+        try {
+            LocalInferenceGate.closeResident()
+        } finally {
+            LocalInferenceGate.release()
+        }
+    }
+
+    /**
+     * Frees the kept model as soon as the app leaves the screen or Android asks for memory back:
+     * a cached app holding a 3 GB model is the first one the low-memory killer picks, and a
+     * frozen app's idle timer never fires.
+     */
+    private fun registerMemoryCallbacks(context: Context) {
+        if (!callbacksRegistered.compareAndSet(false, true)) return
+        context.registerComponentCallbacks(
+            object : ComponentCallbacks2 {
+                override fun onTrimMemory(level: Int) {
+                    if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) closeIfIdle()
+                }
+
+                override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+                @Deprecated("Deprecated in Java")
+                override fun onLowMemory() = closeIfIdle()
+            },
+        )
+    }
+
+    private const val TAG = "LiteRtLmEngine"
+}
+
+/**
  * Load-use-close in one call — the shape every one-shot caller wants. See [LiteRtLmEngine.acquire]
- * for the memory check and one-engine-at-a-time gate this goes through.
+ * for the memory check, one-engine-at-a-time gate and the model kept between jobs.
  */
 suspend fun <T> withLocalLlmEngine(
     context: Context,
@@ -355,36 +538,6 @@ suspend fun <T> withLocalLlmEngine(
     systemInstruction: String? = null,
     visionBackend: LiteRtBackend? = null,
     maxNumTokens: Int = LiteRtLmEngine.DEFAULT_MAX_NUM_TOKENS,
+    freshLoad: Boolean = false,
     block: suspend (LiteRtLmEngine) -> T,
-): T = LiteRtLmEngine.acquire(context, modelFile, systemInstruction, visionBackend, maxNumTokens).use { block(it) }
-
-/**
- * A generation deadline expired. The message distinguishes *where* it stalled, because that
- * separates two opposite diagnoses that previously read identically in the Debug Log.
- *
- * No output at all points at the model or the engine — a load that never produced a token.
- * Output that stopped arriving long before the deadline points at the completion path instead:
- * the library finished generating and then failed to hand the result back. A throw on LiteRT-LM's
- * own callback thread cannot be caught from here, so a deadline is the only symptom this side
- * ever sees, and the counts are the only way to tell which one it was.
- */
-class LocalGenerationTimeoutException(
-    timeoutMs: Long,
-    receivedMessageCount: Int,
-    lastMessageAtMs: Long,
-    cause: Throwable,
-) : RuntimeException(describeTimeout(timeoutMs, receivedMessageCount, lastMessageAtMs), cause)
-
-private fun describeTimeout(
-    timeoutMs: Long,
-    receivedMessageCount: Int,
-    lastMessageAtMs: Long,
-): String {
-    val seconds = timeoutMs / 1_000
-    if (receivedMessageCount == 0) {
-        return "Local generation timed out after ${seconds}s with no output at all, and was cancelled"
-    }
-    val silentMs = System.currentTimeMillis() - lastMessageAtMs
-    return "Local generation timed out after ${seconds}s and was cancelled — " +
-        "$receivedMessageCount chunks received, last ${silentMs / 1_000}s before the deadline"
-}
+): T = LiteRtLmEngine.acquire(context, modelFile, systemInstruction, visionBackend, maxNumTokens, freshLoad).use { block(it) }

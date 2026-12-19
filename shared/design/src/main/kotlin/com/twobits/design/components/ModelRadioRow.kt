@@ -71,14 +71,18 @@ fun ModelRadioRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (costLabel != null) {
-            Text(
-                text = costLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = FontFamily.Monospace,
-            )
+            // Under the description, not beside it: a monospace price such as "$0.10 in · $0.50
+            // out per 1M tokens" took most of a phone's width as a side column and squeezed the
+            // name until it broke mid-word ("GPT-6." / "1 Terra").
+            if (costLabel != null) {
+                Text(
+                    text = costLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
     }
 }
