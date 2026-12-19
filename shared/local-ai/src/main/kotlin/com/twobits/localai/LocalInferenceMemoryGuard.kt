@@ -93,12 +93,29 @@ object LocalInferenceMemoryGuard {
         val required = requiredBytes(modelFile, vision, contextTokens)
         val usable = snapshot.availBytes - snapshot.thresholdBytes
         if (!snapshot.lowMemory && usable >= required) return
-        val modelName = modelFile.nameWithoutExtension
-        val requiredMb = required / MemorySnapshot.BYTES_PER_MB
-        val state = if (snapshot.lowMemory) "the device is already low on memory" else "only ${snapshot.availMb} MB is available"
-        throw InsufficientMemoryException(
-            "Not enough free memory to run $modelName (needs about $requiredMb MB free; $state, " +
-                "of ${snapshot.totalMb} MB total). Close other apps or pick a smaller model.",
-        )
+        throw InsufficientMemoryException(refusalMessage(modelFile.nameWithoutExtension, required, snapshot))
+    }
+
+    /**
+     * The numbers in the message are the ones the decision used. It used to quote the phone's
+     * whole available memory while comparing against what is left above Android's kill line, so
+     * a refusal could read "needs about 2715 MB free; only 2834 MB is available".
+     */
+    internal fun refusalMessage(
+        modelName: String,
+        requiredBytes: Long,
+        snapshot: MemorySnapshot,
+    ): String {
+        val requiredMb = requiredBytes / MemorySnapshot.BYTES_PER_MB
+        val usableMb = ((snapshot.availBytes - snapshot.thresholdBytes) / MemorySnapshot.BYTES_PER_MB).coerceAtLeast(0)
+        val state =
+            if (snapshot.lowMemory) {
+                "the phone is already low on memory"
+            } else {
+                "only $usableMb MB can be used before Android starts closing apps " +
+                    "(${snapshot.availMb} MB free, of ${snapshot.totalMb} MB)"
+            }
+        return "Not enough free memory to run $modelName (needs about $requiredMb MB; $state). " +
+            "Close other apps or pick a smaller model."
     }
 }

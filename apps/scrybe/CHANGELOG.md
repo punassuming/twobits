@@ -8,6 +8,16 @@
 
 ### Fixes
 
+**On-device analysis** — speakers, sentiment and topics finish after a recording:
+* the app stays active until they are done, even with the screen off
+* the model loads once and serves all three jobs
+* a job no longer fails while the one before it is still loading
+
+**AI configuration** — model prices sit under the model name, so names no longer break
+
+* Clearer messages when the phone is short of memory or was asleep mid-job
+* Recording no longer crashes when Android's daily media-processing time runs out
+
 ## 1.55.1 (2026-12-19)
 
 ### Features

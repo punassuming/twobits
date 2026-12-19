@@ -48,10 +48,12 @@ class RetranscribeWorker(
         ensureChannel(applicationContext)
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
         setForeground(foregroundInfo())
-        val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
-        return deps
-            .coordinator()
-            .transcribeSession(sessionId)
+        val coordinator = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).coordinator()
+        val result = coordinator.transcribeSession(sessionId)
+        // Speakers and insights run after the transcript; keep the worker (and its foreground
+        // notification and wake lock) alive until they finish, or they run unprotected.
+        if (result.isSuccess) coordinator.awaitFollowUps(sessionId)
+        return result
             .fold(
                 onSuccess = { Result.success() },
                 onFailure = { Result.failure(workDataOf(KEY_ERROR to (it.message ?: "Transcription failed"))) },

@@ -85,6 +85,15 @@ object LocalBackendText {
         return "$where, loaded in ${seconds(loadMs)}"
     }
 
+    /**
+     * For a job that reused the model the previous job left loaded, e.g. "GPU, already loaded
+     * (first load took 41.3 s)".
+     */
+    fun reusedSummary(
+        onGpu: Boolean,
+        firstLoadMs: Long,
+    ): String = "${if (onGpu) "GPU" else "CPU"}, already loaded (first load took ${seconds(firstLoadMs)})"
+
     /** E.g. "GPU: loaded in 2.1 s, wrote 41 words in 1.8 s (23 words a second)". */
     fun checkSummary(result: LocalBackendCheckResult): String {
         val rate =

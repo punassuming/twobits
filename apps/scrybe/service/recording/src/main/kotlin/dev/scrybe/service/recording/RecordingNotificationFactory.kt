@@ -76,7 +76,16 @@ class RecordingNotificationFactory
          * service used to tear itself (and the recording notification) down immediately once
          * recording stopped, regardless of whether transcription had even started.
          */
-        fun buildTranscribingNotification(context: Context): Notification {
+        fun buildTranscribingNotification(context: Context): Notification = buildProcessingNotification(context, "Transcribing…", "Turning your recording into text")
+
+        /** Shown after the transcript is saved, while speakers, sentiment and topics are worked out. */
+        fun buildAnalyzingNotification(context: Context): Notification = buildProcessingNotification(context, "Analyzing…", "Finding speakers and topics")
+
+        private fun buildProcessingNotification(
+            context: Context,
+            title: String,
+            text: String,
+        ): Notification {
             val contentIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             val contentPendingIntent =
                 contentIntent?.let {
@@ -90,8 +99,8 @@ class RecordingNotificationFactory
 
             return NotificationCompat
                 .Builder(context, CHANNEL_ID)
-                .setContentTitle("Transcribing…")
-                .setContentText("Turning your recording into text")
+                .setContentTitle(title)
+                .setContentText(text)
                 .setSmallIcon(R.drawable.ic_recording_notification)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
