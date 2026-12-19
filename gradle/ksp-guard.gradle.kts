@@ -1,5 +1,5 @@
 /**
- * Applied by the Scrybe build and the `shared` build.
+ * Applied by the Scrybe, PriceDrop and Shelf Snap builds and the `shared` build.
  *
  * KSP2 runs inside the Gradle daemon. When several modules run it at the same time in a fresh JVM
  * (every CI build), one of them now and then finishes with no generated files and no error. For a

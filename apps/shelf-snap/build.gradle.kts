@@ -12,6 +12,10 @@ plugins {
     alias(libs.plugins.ktlint) apply false
 }
 
+// Guards against KSP finishing with no output; see the file for why. Shelf Snap's main CI hit
+// this on 19 Dec (R8: missing Hilt_MainActivity).
+apply(from = "../../gradle/ksp-guard.gradle.kts")
+
 subprojects {
     apply(plugin = "io.gitlab.arturbosch.detekt")
     apply(plugin = "org.jlleitschuh.gradle.ktlint")

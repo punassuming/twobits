@@ -12,6 +12,10 @@ plugins {
     alias(libs.plugins.ktlint) apply false
 }
 
+// Guards against KSP finishing with no output; see the file for why. PriceDrop CI hit this on
+// PR #243: the app's Hilt modules were missing from the test component.
+apply(from = "../../gradle/ksp-guard.gradle.kts")
+
 subprojects {
     apply(plugin = "io.gitlab.arturbosch.detekt")
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
