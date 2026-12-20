@@ -42,6 +42,12 @@ interface WatchedProductDao {
         checkedAt: Long,
     )
 
+    @Query("UPDATE watched_products SET lastCheckedAt = :checkedAt WHERE id = :id")
+    suspend fun markChecked(
+        id: Long,
+        checkedAt: Long,
+    )
+
     @Query("UPDATE watched_products SET lastCouponCheckedAt = :ts WHERE id = :id")
     suspend fun updateCouponCheckedAt(
         id: Long,

@@ -13,6 +13,9 @@ enum class ActivityType(
     COUPON_FOUND("coupon_found"),
     ALERT_SENT("alert_sent"),
     OPENED("opened"),
+
+    /** A check that found no price for this item at its store; history is left alone. */
+    CHECK_MISSED("check_missed"),
     ;
 
     companion object {

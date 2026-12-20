@@ -142,6 +142,18 @@ class ProductDetailViewModel
             viewModelScope.launch { dropsRepo.dismissAllForProduct(productId) }
         }
 
+        fun setPinnedStore(
+            productId: Long,
+            store: String,
+        ) {
+            viewModelScope.launch {
+                watchlistRepo.setPinnedStore(productId, store)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.value = _uiState.value.copy(product = updated)
+            }
+        }
+
         fun toggleActive(productId: Long) {
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId) ?: return@launch
