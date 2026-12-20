@@ -8,6 +8,14 @@
 
 ### Fixes
 
+**Price checks** — fewer wrong prices and false alerts:
+* a model number that only shares its first part with yours, like ABCDE-200 for ABCDE-100, no longer counts as the same product
+* switching the store you track no longer sends a drop alert on the next check
+* items whose history came from Amazon keep following Amazon
+* when the same listing comes in twice, the copy that shows its shipping is kept
+* offers for a model number you marked as the same product count toward your tracked store
+
+
 ## 0.25.5 (2026-12-20)
 
 ### Features

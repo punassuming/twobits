@@ -61,14 +61,54 @@ class TrackedOfferTest {
         assertFalse(TrackedOffer.hostMatchesStore("amazon.com", "best-buy"))
     }
 
+    @Test
+    fun `an older point read from a host keeps its store when the merchant name differs`() {
+        val offers = listOf(offer("Walmart", 180.0), offer("Amazon", 194.99))
+
+        assertEquals("amazon", TrackedOffer.initialStore(offers, "amazon.com"))
+        assertEquals("amazon", TrackedOffer.initialStore(offers, "www.amazon.com"))
+        assertEquals(19_499L, TrackedOffer.offerFor(offers, "amazon-com")!!.totalPrice.amountMinor)
+    }
+
+    @Test
+    fun `store names, keys and hosts compare as one store`() {
+        assertTrue(TrackedOffer.sameStore("Best Buy", "bestbuy.com"))
+        assertTrue(TrackedOffer.sameStore("best-buy", "Best Buy"))
+        assertTrue(TrackedOffer.sameStore("Walmart.com", "walmart"))
+        assertFalse(TrackedOffer.sameStore("Target", "Walmart"))
+        assertFalse(TrackedOffer.sameStore("", ""))
+    }
+
+    @Test
+    fun `a price from a newly chosen store is not a drop`() {
+        assertTrue(TrackedOffer.crossesStores("Walmart", "Best Buy", "best-buy"))
+        assertFalse(TrackedOffer.crossesStores("Best Buy", "Best Buy", "best-buy"))
+        assertFalse(TrackedOffer.crossesStores("amazon.com", "Amazon", "amazon"))
+        assertFalse(TrackedOffer.crossesStores("Walmart", "Best Buy", TrackedOffer.ANY_STORE))
+        assertFalse(TrackedOffer.crossesStores(null, "Best Buy", "best-buy"))
+    }
+
+    @Test
+    fun `offers of a trusted equivalent model count for the tracked store`() {
+        val original = resolved("pd_watched", MatchClassification.EXACT, listOf(offer("Walmart", 180.0)))
+        val equivalent = resolved("pd_equivalent", MatchClassification.HIGH_CONFIDENCE, listOf(offer("Best Buy", 194.99)))
+        val unrelated = resolved("pd_other", MatchClassification.POSSIBLE_VARIANT, listOf(offer("Target", 150.0)))
+
+        val offers = TrackedOffer.offersFor(listOf(original, equivalent, unrelated), original)
+
+        assertEquals(listOf("Walmart", "Best Buy"), offers.map { it.merchant.name })
+        assertEquals(19_499L, TrackedOffer.offerFor(offers, "best-buy")!!.totalPrice.amountMinor)
+    }
+
     private fun resolved(
         id: String,
         classification: MatchClassification,
+        offers: List<ProductOffer> = listOf(offer("Best Buy", 194.99)),
     ) = ResolvedProduct(
         canonicalProductId = id,
         candidate = ProductCandidate(provider = PROVIDER, title = id, sourceUrl = "https://example.com/$id"),
         assessment = MatchAssessment(0.9, classification, emptyList(), emptyList()),
-        offers = listOf(offer("Best Buy", 194.99)),
+        offers = offers,
     )
 
     private fun offer(

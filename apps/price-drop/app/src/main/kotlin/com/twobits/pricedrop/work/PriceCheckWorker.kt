@@ -9,6 +9,7 @@ import com.twobits.pricedrop.data.model.Drop
 import com.twobits.pricedrop.data.repository.DropsRepository
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.settings.SettingsPrefs
+import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.pricedrop.notifications.PriceDropNotifier
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -51,6 +52,7 @@ class PriceCheckWorker(
                     .filter { it.isActive }
             for (product in products) {
                 val before = product.currentPrice
+                val storeBefore = runCatching { deps.watchlistRepository().lastRecordedStore(product.id) }.getOrNull()
                 runCatching { deps.watchlistRepository().refreshPrice(product.id) }
                 val couponStale = System.currentTimeMillis() - product.lastCouponCheckedAt > 72 * 3_600_000L
                 if (couponStale) {
@@ -63,6 +65,9 @@ class PriceCheckWorker(
                     }
                 }
                 val after = deps.watchlistRepository().getById(product.id) ?: continue
+                val storeAfter = runCatching { deps.watchlistRepository().lastRecordedStore(product.id) }.getOrNull()
+                // A price from a newly chosen store is a new baseline, not a drop.
+                if (TrackedOffer.crossesStores(storeBefore, storeAfter, after.pinnedStore)) continue
                 val drop =
                     evaluate(
                         before = before,

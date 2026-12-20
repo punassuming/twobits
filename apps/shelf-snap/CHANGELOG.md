@@ -8,6 +8,9 @@
 
 ### Fixes
 
+**Market tab** — a price based on sales only says how fresh it is when the sales have dates
+
+
 ## 1.34.5 (2026-12-20)
 
 ### Features
