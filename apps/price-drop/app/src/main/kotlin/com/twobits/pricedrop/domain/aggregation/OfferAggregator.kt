@@ -18,5 +18,7 @@ class OfferAggregator
                     ).joinToString("|")
                 }.values
                 .map { duplicates -> duplicates.minBy { it.totalPrice.amountMinor } }
-                .sortedBy { it.totalPrice.amountMinor }
+                // Offers with a known delivered total first; one whose shipping is unknown only
+                // looks cheaper because its shipping was left out.
+                .sortedWith(compareBy<ProductOffer> { it.shippingPrice == null }.thenBy { it.totalPrice.amountMinor })
     }

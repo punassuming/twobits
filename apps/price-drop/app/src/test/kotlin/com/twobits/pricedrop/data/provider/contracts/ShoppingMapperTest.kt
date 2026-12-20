@@ -65,4 +65,54 @@ class ShoppingMapperTest {
         assertEquals("CAM-100", candidate.identity.manufacturerPartNumber)
         assertNull(candidate.identity.asin)
     }
+
+    @Test
+    fun `empty shipping is unknown, not free`() {
+        val candidate = checkNotNull(ShoppingMapper.map(json("""{"title": "Drive", "extracted_price": 194.99, "seller": "Store", "link": "https://example.test/a"}"""), "searchapi", "BYOK"))
+
+        assertNull(candidate.offer?.shippingPrice)
+        assertEquals(19_499L, candidate.offer?.totalPrice?.amountMinor)
+    }
+
+    @Test
+    fun `stated shipping is added to the delivered total`() {
+        val paid = checkNotNull(ShoppingMapper.map(json("""{"title": "Drive", "extracted_price": 100.0, "seller": "Store", "link": "https://example.test/b", "delivery": "${'$'}5.99 delivery"}"""), "searchapi", "BYOK"))
+        val free = checkNotNull(ShoppingMapper.map(json("""{"title": "Drive", "extracted_price": 100.0, "seller": "Store", "link": "https://example.test/c", "shipping": "Free shipping"}"""), "searchapi", "BYOK"))
+
+        assertEquals(599L, paid.offer?.shippingPrice?.amountMinor)
+        assertEquals(10_599L, paid.offer?.totalPrice?.amountMinor)
+        assertEquals(0L, free.offer?.shippingPrice?.amountMinor)
+        val walmartFree = checkNotNull(ShoppingMapper.map(json("""{"title": "Drive", "extracted_price": 100.0, "seller_name": "Walmart", "link": "https://example.test/f", "is_free_shipping": true}"""), "searchapi-retail", "BYOK"))
+        assertEquals(0L, walmartFree.offer?.shippingPrice?.amountMinor)
+        assertEquals("Walmart", walmartFree.offer?.merchant?.name)
+    }
+
+    @Test
+    fun `delivery dates are not shipping costs`() {
+        assertNull(ShoppingMapper.shippingFrom("Delivery by Tue"))
+        assertNull(ShoppingMapper.shippingFrom("Only ${'$'}5 left"))
+        assertEquals(0.0, ShoppingMapper.shippingFrom("Free 2-day delivery")!!, 0.001)
+    }
+
+    @Test
+    fun `seller object and retailer fallback name the merchant`() {
+        val withSeller =
+            checkNotNull(
+                ShoppingMapper.map(
+                    json("""{"title": "Drive", "extracted_price": 194.99, "link": "https://example.test/d", "seller": {"id": "bby", "name": "Best Buy"}, "model_number": "WD40EFZZ"}"""),
+                    "searchapi-retail",
+                    "BYOK",
+                ),
+            )
+        val firstParty =
+            checkNotNull(
+                ShoppingMapper.map(json("""{"title": "Drive", "extracted_price": 194.99, "link": "https://example.test/e"}"""), "searchapi-retail", "BYOK", fallbackMerchant = "Target"),
+            )
+
+        assertEquals("Best Buy", withSeller.offer?.merchant?.name)
+        assertEquals("WD40EFZZ", withSeller.identity.manufacturerPartNumber)
+        assertEquals("Target", firstParty.offer?.merchant?.name)
+    }
+
+    private fun json(text: String) = JsonParser.parseString(text).asJsonObject
 }

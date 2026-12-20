@@ -43,7 +43,7 @@ object AppModule {
         Room
             .databaseBuilder(ctx, PriceDropDatabase::class.java, "pricedrop.db")
             .apply { if (BuildConfig.DEBUG) enableMultiInstanceInvalidation() }
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -142,6 +142,11 @@ object AppModule {
         object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop6To7(db)
         }
+
+    private val MIGRATION_7_8 =
+        object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop7To8(db)
+        }
 }
 
 /**
@@ -163,4 +168,10 @@ internal fun migratePriceDrop6To7(db: SupportSQLiteDatabase) {
         )
         """.trimIndent(),
     )
+}
+
+/** Version 8: offers say whether their shipping is known, and items keep model numbers marked as the same product. */
+internal fun migratePriceDrop7To8(db: SupportSQLiteDatabase) {
+    db.execSQL("ALTER TABLE offers ADD COLUMN shippingKnown INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("ALTER TABLE watched_products ADD COLUMN equivalentPartNumbers TEXT NOT NULL DEFAULT ''")
 }

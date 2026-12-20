@@ -21,22 +21,31 @@ internal object ShoppingMapper {
         item: JsonObject,
         providerId: String,
         executionMode: String,
+        fallbackMerchant: String? = null,
     ): ProductCandidate? {
         val title = item.string("title") ?: return null
         val url = item.string("product_link", "link") ?: return null
-        val source = item.string("seller", "source") ?: "Unknown merchant"
+        val source = sellerName(item) ?: fallbackMerchant ?: "Unknown merchant"
         val currency = item.string("currency")?.uppercase() ?: "USD"
         val price = item.number("extracted_price") ?: PriceParser.parse(item.string("price"))
         val provider = ProviderRef(providerId, executionMode)
         val offer =
             price?.let {
                 val money = Money(it.toMinor(), currency)
+                // Shopping results often leave shipping empty. Unknown is not free: shippingPrice
+                // stays null so the offer is never compared as a delivered total.
+                val shipping =
+                    item.number("extracted_shipping")
+                        ?: shippingFrom(item.string("shipping", "delivery"))
+                        ?: 0.0.takeIf { item.isTrue("is_free_shipping") }
+                val shippingMoney = shipping?.let { s -> Money(s.toMinor(), currency) }
                 ProductOffer(
                     merchant = Merchant(normalizeMerchant(source), source),
                     listingId = item.string("product_id", "id"),
                     seller = source,
                     itemPrice = money,
-                    totalPrice = money,
+                    shippingPrice = shippingMoney,
+                    totalPrice = if (shipping != null) Money((it + shipping).toMinor(), currency) else money,
                     availability = availability(item.string("delivery", "availability")),
                     condition = condition(item.string("condition")),
                     productUrl = url,
@@ -53,7 +62,8 @@ internal object ShoppingMapper {
                 ProductIdentity(
                     brand = item.string("brand"),
                     model = item.string("model"),
-                    manufacturerPartNumber = item.string("mpn", "manufacturer_part_number"),
+                    // Retailer engines call the manufacturer's part number "model_number".
+                    manufacturerPartNumber = item.string("mpn", "manufacturer_part_number", "model_number"),
                     gtin = item.string("gtin"),
                     upc = item.string("upc"),
                     ean = item.string("ean"),
@@ -82,6 +92,30 @@ internal object ShoppingMapper {
             .movePointRight(2)
             .setScale(0, RoundingMode.HALF_UP)
             .longValueExact()
+
+    private fun JsonObject.isTrue(name: String): Boolean = get(name)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() } == true
+
+    /** A seller given as text, or as an object with a name (Best Buy's and Walmart's engines). */
+    private fun sellerName(item: JsonObject): String? =
+        item.string("seller", "source", "seller_name")
+            ?: item
+                .get("seller")
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?.string("name")
+
+    /** Reads "Free delivery", "+$5.99 shipping" or "$5.99 delivery"; null when the text doesn't say. */
+    internal fun shippingFrom(text: String?): Double? {
+        val t = text?.lowercase()?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        if (Regex("\\bfree\\b").containsMatchIn(t) && ("ship" in t || "deliver" in t)) return 0.0
+        if ("ship" !in t && "deliver" !in t) return null
+        return Regex("\\$\\s*([0-9]+(?:\\.[0-9]{1,2})?)")
+            .find(t.replace(",", ""))
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toDoubleOrNull()
+    }
 
     private fun normalizeMerchant(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 

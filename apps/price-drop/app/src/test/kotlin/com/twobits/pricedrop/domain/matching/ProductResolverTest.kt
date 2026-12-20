@@ -47,6 +47,45 @@ class ProductResolverTest {
         assertEquals(MatchClassification.UNRELATED, result.classification)
     }
 
+    @Test
+    fun `retailer SKU of the model number is a noted high-confidence match`() {
+        val result =
+            resolver.assess(
+                ProductSearchRequest("WD Red Plus 4TB NAS hard drive", ProductIdentity(manufacturerPartNumber = "WD40EFZZ")),
+                candidate("WD Red Plus 4TB NAS hard drive", ProductIdentity(manufacturerPartNumber = "WD40EFZZ-SPCPAN0")),
+            )
+
+        assertEquals(MatchClassification.HIGH_CONFIDENCE, result.classification)
+        assertTrue(result.evidence.any { it.detail.contains("retailer's SKU") })
+    }
+
+    @Test
+    fun `a different model number is still a conflict`() {
+        val result =
+            resolver.assess(
+                ProductSearchRequest("WD Red Plus 4TB NAS hard drive", ProductIdentity(manufacturerPartNumber = "WD40EFPX")),
+                candidate("WD Red Plus 4TB NAS hard drive", ProductIdentity(manufacturerPartNumber = "WD40EFZZ-SPCPAN0")),
+            )
+
+        assertEquals(MatchClassification.UNRELATED, result.classification)
+    }
+
+    @Test
+    fun `a model number the user marked as the same product matches with a note`() {
+        val result =
+            resolver.assess(
+                ProductSearchRequest(
+                    "WD Red Plus 4TB NAS hard drive",
+                    ProductIdentity(manufacturerPartNumber = "WD40EFPX"),
+                    equivalentPartNumbers = setOf("WD40EFZZ"),
+                ),
+                candidate("WD Red Plus 4TB NAS hard drive", ProductIdentity(manufacturerPartNumber = "WD40EFZZ-SPCPAN0")),
+            )
+
+        assertEquals(MatchClassification.HIGH_CONFIDENCE, result.classification)
+        assertTrue(result.evidence.any { it.detail.contains("marked as the same product") })
+    }
+
     private fun candidate(
         title: String,
         identity: ProductIdentity = ProductIdentity(),

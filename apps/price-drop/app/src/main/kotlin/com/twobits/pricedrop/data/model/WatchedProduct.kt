@@ -44,4 +44,6 @@ data class WatchedProduct(
      * reading as a price move.
      */
     @ColumnInfo(defaultValue = "''") val pinnedStore: String = "",
+    /** Other model numbers the user marked as this same product, comma-separated (e.g. a retailer SKU). */
+    @ColumnInfo(defaultValue = "''") val equivalentPartNumbers: String = "",
 )

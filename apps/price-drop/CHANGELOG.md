@@ -4,9 +4,21 @@
 
 ### Features
 
+**Retailer stores** — PriceDrop asks Best Buy, Walmart, Target and The Home Depot directly:
+* uses your SearchAPI.io key, alongside Google Shopping
+* a search asks all four; a price check only asks your tracked store
+* finds first-party offers that Google Shopping can miss
+
+**Model numbers** — mark another model number as the same product:
+* a retailer's own SKU, like WD40EFZZ-SPCPAN0, matches with a note
+* offers matched less than fully show their match percentage
+
 ### Improvements
 
 ### Fixes
+
+**Shipping** — offers with no shipping listed no longer count as free shipping or look cheapest
+
 
 ## 0.25.4 (2026-12-20)
 
