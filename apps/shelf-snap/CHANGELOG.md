@@ -8,6 +8,11 @@
 
 ### Fixes
 
+**Market prices** — asking prices are no longer counted as sales:
+* eBay's sold search now returns active listings, so they count as asking prices
+* the headline says "asking price" when no sale was found
+* the AI can't call a listing sold unless its source says so
+
 ## 1.34.3 (2026-12-20)
 
 ### Features

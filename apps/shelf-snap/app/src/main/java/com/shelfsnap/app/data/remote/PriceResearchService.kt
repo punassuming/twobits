@@ -94,8 +94,9 @@ data class SearchEvidence(
     /** Page-reading phase duration (millis). */
     val readMs: Long = 0L,
     /**
-     * True when at least one provider used here can return completed-sale data. False means
-     * verified sold comps were impossible from the start, regardless of how many calls ran.
+     * True when this run really got completed-sale data: at least one result a provider proved
+     * sold. False means every price found is an asking price. A provider's type is not enough:
+     * SearchAPI's eBay sold filter stopped working in mid-2026 and now returns active listings.
      */
     val soldCapable: Boolean = false,
     /** Every Jina Reader page-open attempt, verified or rejected-with-reason. See [PageReadOutcome]. */
@@ -524,7 +525,6 @@ class PriceResearchService
                 }
             if (services.isEmpty()) return SearchEvidence()
 
-            val hasStructuredProvider = services.any { it.first.provider.suppliesStructuredListings }
             val queryPlan = buildSearchQueryPlan(item)
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
@@ -812,7 +812,7 @@ class PriceResearchService
                 pagesTarget = pagesTarget,
                 searchMs = searchMs,
                 readMs = readMs,
-                soldCapable = hasStructuredProvider,
+                soldCapable = merged.any { it.sold == true },
             )
         }
 
@@ -1089,7 +1089,7 @@ class PriceResearchService
                 queries = queryLog,
                 legitResultsFound = resultsFound,
                 searchMs = searchMs,
-                soldCapable = true,
+                soldCapable = merged.any { it.sold == true },
             )
         }
 
@@ -1524,10 +1524,16 @@ internal fun mergeVerifiedComparableListings(
             .map { it.url }
             .filter { it.isNotBlank() }
             .toSet()
+    val evidenceByUrl = evidence.results.filter { it.url.isNotBlank() }.associateBy { it.url }
     val verifiedModelComps =
-        modelComps.filter { comp ->
-            comp.price.isFinite() && comp.price > 0.0 && comp.sourceUrl in evidenceUrls
-        }
+        modelComps
+            .filter { comp ->
+                comp.price.isFinite() && comp.price > 0.0 && comp.sourceUrl in evidenceUrls
+            }.map { comp ->
+                // The model may only call a listing sold when its source does: a provider-proven
+                // sale, or page text that itself says sold. Otherwise it is an asking price.
+                comp.copy(sold = comp.sold && evidenceByUrl[comp.sourceUrl]?.let(::evidenceShowsSale) == true)
+            }
     val structuredComps =
         evidence.results.mapNotNull { result ->
             val platformKey = result.platformKey ?: return@mapNotNull null
@@ -1551,6 +1557,15 @@ internal fun mergeVerifiedComparableListings(
         .distinctBy { it.sourceUrl }
         .take(MAX_COMPARABLES)
 }
+
+private val SOLD_WORD = Regex("\\b(sold|completed)\\b", RegexOption.IGNORE_CASE)
+
+private fun evidenceShowsSale(result: WebSearchResult): Boolean =
+    when (result.sold) {
+        true -> true
+        false -> false
+        null -> SOLD_WORD.containsMatchIn(result.title) || SOLD_WORD.containsMatchIn(result.snippet)
+    }
 
 /**
  * Clamps a model's confidence by what the comps support: at most [MAX_AI_ONLY_CONFIDENCE_PERCENT]

@@ -102,9 +102,10 @@ enum class SearchProvider(
     ;
 
     /**
-     * Whether this backend returns structured sold/price fields rather than bare web snippets.
-     * Only SearchAPI maps eBay queries onto a completed-sales engine, so it is the only
-     * provider that can yield a *verified* sold comp; the rest are plain-Google quality.
+     * Whether this backend returns structured listing fields (price, condition) rather than bare
+     * web snippets. Only SearchAPI maps eBay queries onto a dedicated eBay engine; the rest are
+     * plain-Google quality. Structured does not mean sold: since mid-2026 that engine's sold
+     * filter returns active listings, so sold status comes from each result's own proof.
      */
     val suppliesStructuredListings: Boolean
         get() = this == SEARCHAPI

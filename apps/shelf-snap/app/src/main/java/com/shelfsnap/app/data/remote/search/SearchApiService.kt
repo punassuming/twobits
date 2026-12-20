@@ -19,8 +19,13 @@ import javax.inject.Singleton
  * operators and returns error pages for eBay), SearchAPI.io's Google engine honors
  * `site:`, so the platform-targeted queries ("…site:ebay.com/itm sold" or "…for sale")
  * return real marketplace listings with usable links. eBay-targeted queries use the
- * dedicated eBay engine; its hard sold_listings filter is applied only for the
- * "sold"-intent query, so the "for sale" one still gets active listings back.
+ * dedicated eBay engine; its sold_listings filter is asked for only on the "sold"-intent
+ * query, so the "for sale" one still gets active listings back.
+ *
+ * eBay began requiring sign-in for sold listings in mid-2026 and SearchAPI dropped the
+ * filter: a sold-intent call now returns active listings and leaves the filter out of the
+ * echoed search_parameters. [parseSearchApiResponse] therefore marks a result sold only when
+ * the echo still shows the filter and the result itself carries a sold signal.
  */
 @Singleton
 class SearchApiService
@@ -45,7 +50,7 @@ class SearchApiService
                     throw IOException("SearchAPI.io requires an API key — add one in Settings")
                 }
 
-                val isEbaySold = isEbaySearchQuery(query) && isSoldIntentQuery(query)
+                val isEbay = isEbaySearchQuery(query)
 
                 val request =
                     Request
@@ -61,7 +66,12 @@ class SearchApiService
                         Log.w(TAG, "SearchAPI.io search failed: HTTP ${response.code}")
                         throw IOException("SearchAPI.io search failed: HTTP ${response.code}")
                     }
-                    parseSearchApiResponse(response.body?.string().orEmpty(), limit, soldOnly = isEbaySold)
+                    parseSearchApiResponse(
+                        response.body?.string().orEmpty(),
+                        limit,
+                        soldIntent = isEbay && isSoldIntentQuery(query),
+                        ebayEngine = isEbay,
+                    )
                 }
             }
 
@@ -105,7 +115,8 @@ internal fun buildSearchApiUrl(
 internal fun parseSearchApiResponse(
     json: String,
     limit: Int,
-    soldOnly: Boolean,
+    soldIntent: Boolean,
+    ebayEngine: Boolean = soldIntent,
 ): List<WebSearchResult> =
     runCatching {
         val root = JsonParser.parseString(json).asJsonObject
@@ -114,6 +125,7 @@ internal fun parseSearchApiResponse(
                 ?: root.getAsJsonArray("shopping_results")
                 ?: root.getAsJsonArray("inline_shopping")
                 ?: return emptyList()
+        val soldFilterHonored = soldIntent && soldFilterHonored(root)
         results.take(limit).mapNotNull { element ->
             val result = element.asJsonObject
             val title = result.string("title") ?: return@mapNotNull null
@@ -130,13 +142,16 @@ internal fun parseSearchApiResponse(
                         ?.number("from")
                     ?: priceText?.let(::parsePrice)
             val rawSnippet = result.string("snippet") ?: result.string("description")
+            val soldDate = SOLD_DATE_FIELDS.firstNotNullOfOrNull { result.string(it)?.takeIf(String::isNotBlank) }
             // items_sold is a historical unit-sales count ("10 sold") shown on active listings
             // too — it says nothing about whether THIS listing has ended, so it must not feed
             // into sold-status inference (only title/snippet, which may genuinely say
             // "SOLD"/"completed" for an ended listing).
             val sold =
                 when {
-                    soldOnly -> true
+                    // The eBay engine returns eBay's own listings: one whose sale can't be proven
+                    // is active, and false keeps it as an asking price, never a sale.
+                    ebayEngine -> soldFilterHonored && (soldDate != null || result.isMarkedSold())
                     price != null && listOf(title, rawSnippet).any(::containsSoldWord) -> true
                     else -> null
                 }
@@ -145,22 +160,38 @@ internal fun parseSearchApiResponse(
                     rawSnippet,
                     priceText?.let { "Price: $it" },
                     result.string("condition")?.let { "Condition: $it" },
-                    if (soldOnly) "Completed/sold listing" else result.string("items_sold"),
+                    if (sold == true) "Completed/sold listing" else result.string("items_sold"),
                 ).distinct().joinToString(" · ")
             WebSearchResult(
                 title = title,
                 url = resultUrl,
                 snippet = snippet,
-                platformKey = if (soldOnly) "ebay" else marketplaceKeyFromUrl(resultUrl),
+                platformKey = marketplaceKeyFromUrl(resultUrl),
                 price = price,
                 sold = sold,
-                date = result.string("date") ?: result.string("ended") ?: "",
+                date = (if (sold == true) soldDate else null) ?: result.string("date") ?: "",
             )
         }
     }.getOrElse {
         Log.w("SearchApiService", "Failed to parse SearchAPI.io response: ${it.javaClass.simpleName}")
         emptyList()
     }
+
+/** Whether SearchAPI's echoed request still carries a sold filter (it drops ones it no longer supports). */
+internal fun soldFilterHonored(root: JsonObject): Boolean {
+    val echoed = root.getAsJsonObject("search_parameters") ?: return false
+    return echoed.entrySet().any { (key, value) ->
+        SOLD_FILTER_KEY.containsMatchIn(key) && value.isJsonPrimitive && value.asString.contains("sold", ignoreCase = true)
+    }
+}
+
+private fun JsonObject.isMarkedSold(): Boolean =
+    get("sold")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() } == true ||
+        string("status")?.let { SOLD_STATUS.containsMatchIn(it) } == true
+
+private val SOLD_DATE_FIELDS = listOf("sold_date", "date_sold", "sold_at", "ended", "end_date")
+private val SOLD_FILTER_KEY = Regex("filter|show_only|sold", RegexOption.IGNORE_CASE)
+private val SOLD_STATUS = Regex("\\bsold\\b", RegexOption.IGNORE_CASE)
 
 private fun isEbaySearchQuery(query: String): Boolean = query.contains("ebay.com", ignoreCase = true)
 
