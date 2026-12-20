@@ -6,7 +6,17 @@
 
 ### Improvements
 
+**Product detail** — choose the store whose price you track:
+* the chart and alerts follow one store, so a cheaper store isn't a price drop
+* pick another store, or any store, under Tracking rules
+* items without Amazon history say their history starts when you added them
+
 ### Fixes
+
+**Price checks** — only this item's price is recorded:
+* a check that can't find this item notes a missed check instead of another product's price
+* Low, Avg and High use PriceDrop's own checks, not imported Amazon history
+* the chart says which points are imported history
 
 ## 0.25.3 (2026-12-20)
 

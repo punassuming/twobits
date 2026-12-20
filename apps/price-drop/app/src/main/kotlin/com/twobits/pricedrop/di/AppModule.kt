@@ -43,7 +43,7 @@ object AppModule {
         Room
             .databaseBuilder(ctx, PriceDropDatabase::class.java, "pricedrop.db")
             .apply { if (BuildConfig.DEBUG) enableMultiInstanceInvalidation() }
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -137,4 +137,30 @@ object AppModule {
                 db.execSQL("ALTER TABLE chat_messages ADD COLUMN executionMode TEXT")
             }
         }
+
+    private val MIGRATION_6_7 =
+        object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop6To7(db)
+        }
+}
+
+/**
+ * Version 7: price points carry where they came from, and each watched item pins the store its
+ * series follows. Points imported from Rainforest before this version are found through their
+ * matching external observation and marked external, so they stop setting "lowest ever".
+ */
+internal fun migratePriceDrop6To7(db: SupportSQLiteDatabase) {
+    db.execSQL("ALTER TABLE price_events ADD COLUMN provenance TEXT NOT NULL DEFAULT 'local_observation'")
+    db.execSQL("ALTER TABLE watched_products ADD COLUMN pinnedStore TEXT NOT NULL DEFAULT ''")
+    db.execSQL(
+        """
+        UPDATE price_events SET provenance = 'external_history'
+        WHERE EXISTS (
+            SELECT 1 FROM price_observations o
+            WHERE o.productId = price_events.productId
+              AND o.observedAt = price_events.recordedAt
+              AND o.provenance = 'external_history'
+        )
+        """.trimIndent(),
+    )
 }

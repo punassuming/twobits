@@ -38,4 +38,10 @@ data class WatchedProduct(
     val trackedLow: Double = Double.MAX_VALUE,
     val trackedAvg: Double = 0.0,
     val isActive: Boolean = true,
+    /**
+     * Store key the price series follows (see TrackedOffer.storeKey), "*" for whichever store is
+     * cheapest, or blank until the first check picks one. Pinning keeps a change of store from
+     * reading as a price move.
+     */
+    @ColumnInfo(defaultValue = "''") val pinnedStore: String = "",
 )

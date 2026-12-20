@@ -20,6 +20,7 @@ import com.twobits.pricedrop.data.remote.model.BarcodeMatch
 import com.twobits.pricedrop.data.remote.model.SearchHit
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
+import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -193,8 +194,9 @@ class WatchlistRepository
             )
             watchedProductDao.updatePrice(productId, price, System.currentTimeMillis())
             val updatedProduct = watchedProductDao.getById(productId) ?: return
-            val events = priceEventDao.getForProduct(productId)
-            val prices = events.map { it.price }
+            // Only PriceDrop's own checks count: imported history can reach back to prices this
+            // item never had at this store, and would otherwise set "lowest ever".
+            val prices = trackedPrices(priceEventDao.getForProduct(productId))
             watchedProductDao.update(
                 updatedProduct.copy(
                     trackedLow = prices.minOrNull() ?: price,
@@ -312,15 +314,18 @@ class WatchlistRepository
                             ),
                     ),
                 )
-            val resolved =
-                discovery.products.firstOrNull { it.canonicalProductId == product.canonicalProductId }
-                    ?: discovery.products.firstOrNull()
-            val offer = resolved?.offers?.firstOrNull()
-            if (resolved != null && offer != null) {
+            val resolved = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
+            if (resolved != null && resolved.offers.isNotEmpty()) {
                 val confidence = (resolved.assessment.score * 100).toInt()
                 recordDiscoveredOffers(productId, resolved.canonicalProductId, resolved.offers, confidence)
+                val store = pinnedStoreFor(product, resolved.offers)
+                val offer = store?.let { TrackedOffer.offerFor(resolved.offers, it) }
+                if (offer == null) {
+                    recordMissedCheck(productId, "No offer from ${storeLabel(store)} this time")
+                    return
+                }
                 val total = offer.totalPrice.amountMinor / 100.0
-                recordPrice(productId, total, offer.merchant.id, total, recordObservation = false)
+                recordPrice(productId, total, offer.merchant.name, total, recordObservation = false)
                 activityDao.insert(
                     Activity(productId = productId, type = ActivityType.CHECKED.value, detail = formatUsd(total)),
                 )
@@ -330,17 +335,63 @@ class WatchlistRepository
                 when {
                     product.asin.isNotBlank() -> api.price(asin = product.asin)
                     product.upc.isNotBlank() -> api.price(upc = product.upc)
-                    else -> return
+                    else -> {
+                        discoveryRefreshMutex.withLock { discoveryRefreshes.remove(refreshKey) }
+                        recordMissedCheck(productId, "No price found for this item")
+                        return
+                    }
                 }
-            if (resp.found && resp.price != null) {
-                recordPrice(productId, resp.price, retailerOf(resp.url))
+            val host = retailerOf(resp.url)
+            if (resp.found && resp.price != null && TrackedOffer.hostMatchesStore(host, product.pinnedStore)) {
+                recordPrice(productId, resp.price, host)
                 activityDao.insert(
                     Activity(productId = productId, type = ActivityType.CHECKED.value, detail = formatUsd(resp.price)),
                 )
             } else {
                 discoveryRefreshMutex.withLock { discoveryRefreshes.remove(refreshKey) }
+                recordMissedCheck(productId, "No price found for this item")
             }
         }
+
+        /** Lets the user choose the store the price series follows, or [TrackedOffer.ANY_STORE]. */
+        suspend fun setPinnedStore(
+            productId: Long,
+            store: String,
+        ) {
+            val product = watchedProductDao.getById(productId) ?: return
+            watchedProductDao.update(product.copy(pinnedStore = store))
+        }
+
+        /** The store this check follows, pinning one on the first check after this version. */
+        private suspend fun pinnedStoreFor(
+            product: WatchedProduct,
+            offers: List<com.twobits.pricedrop.domain.product.ProductOffer>,
+        ): String? {
+            if (product.pinnedStore.isNotBlank()) return product.pinnedStore
+            val lastStore =
+                priceEventDao
+                    .getForProduct(product.id)
+                    .lastOrNull { it.isLocal }
+                    ?.retailer
+            val store = TrackedOffer.initialStore(offers, lastStore) ?: return null
+            watchedProductDao.update(product.copy(pinnedStore = store))
+            return store
+        }
+
+        /** A check that found nothing for this item: noted in its activity, price and history untouched. */
+        private suspend fun recordMissedCheck(
+            productId: Long,
+            detail: String,
+        ) {
+            watchedProductDao.markChecked(productId, System.currentTimeMillis())
+            activityDao.insert(Activity(productId = productId, type = ActivityType.CHECK_MISSED.value, detail = detail))
+        }
+
+        private fun storeLabel(store: String?): String =
+            when (store) {
+                null, TrackedOffer.ANY_STORE -> "any store"
+                else -> store.replace('-', ' ')
+            }
 
         /** Import Rainforest history as external observations without replacing local history. */
         suspend fun fetchHistory(
@@ -369,6 +420,7 @@ class WatchlistRepository
                             effectivePrice = pt.price,
                             retailer = "amazon.com",
                             recordedAt = pt.ts,
+                            provenance = PriceEvent.PROVENANCE_EXTERNAL,
                         ),
                     )
                 }
@@ -419,3 +471,6 @@ class WatchlistRepository
             const val DISCOVERY_FRESHNESS_MS = 6 * 60 * 60 * 1_000L
         }
     }
+
+/** Prices that set tracked low, high and average: PriceDrop's own checks only. */
+internal fun trackedPrices(events: List<PriceEvent>): List<Double> = events.filter { it.isLocal }.map { it.price }

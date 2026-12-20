@@ -3,6 +3,7 @@ package com.twobits.pricedrop.ui.product
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +74,7 @@ import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.domain.EffectivePrice
+import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -176,8 +180,10 @@ fun ProductDetailScreen(
             item {
                 TrackingRulesCard(
                     product = product,
+                    stores = uiState.offers.map { it.retailer }.distinctBy { TrackedOffer.storeKey(it) },
                     onEditTarget = { showTargetEditor = true },
                     onToggleActive = { viewModel.toggleActive(productId) },
+                    onPinStore = { store -> viewModel.setPinnedStore(productId, store) },
                 )
             }
             if (uiState.offers.isNotEmpty()) {
@@ -186,10 +192,21 @@ fun ProductDetailScreen(
                     OfferRow(offer = offer, fmt = fmt)
                 }
             }
+            if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
+                item {
+                    Text(
+                        "Price history starts when you added this item. PriceDrop has no earlier prices for stores other than Amazon.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (uiState.priceHistory.size >= 2) {
                 item {
                     PriceHistoryCard(
                         history = uiState.priceHistory,
+                        addedAt = product.addedAt,
+                        hasOutsideHistorySource = product.asin.isNotBlank(),
                         targetPrice = product.targetPrice,
                         trackedLow = product.trackedLow.takeIf { it < Double.MAX_VALUE },
                         trackedAvg = product.trackedAvg.takeIf { it > 0.0 },
@@ -358,8 +375,10 @@ private fun PriceOverviewCard(
 @Composable
 private fun TrackingRulesCard(
     product: WatchedProduct,
+    stores: List<String>,
     onEditTarget: () -> Unit,
     onToggleActive: () -> Unit,
+    onPinStore: (String) -> Unit,
 ) {
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     val alertLabel =
@@ -389,6 +408,8 @@ private fun TrackingRulesCard(
                     TextButton(onClick = onEditTarget) { Text("Edit") }
                 },
             )
+            HorizontalDivider()
+            TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Alert type") },
@@ -484,6 +505,8 @@ private fun PriceLabel(
 @Composable
 private fun PriceHistoryCard(
     history: List<PriceEvent>,
+    addedAt: Long,
+    hasOutsideHistorySource: Boolean,
     targetPrice: Double?,
     trackedLow: Double?,
     trackedAvg: Double?,
@@ -512,6 +535,11 @@ private fun PriceHistoryCard(
                 }
             }
             PriceHistoryChart(history = filtered, targetPrice = targetPrice)
+            Text(
+                historyCaption(filtered, addedAt, hasOutsideHistorySource),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             MetricsRow(
                 current = filtered.lastOrNull()?.price,
                 low = trackedLow,
@@ -520,6 +548,25 @@ private fun PriceHistoryCard(
                 fmt = fmt,
             )
         }
+    }
+}
+
+/** Says which part of the chart is PriceDrop's own checks and which is imported history. */
+internal fun historyCaption(
+    history: List<PriceEvent>,
+    addedAt: Long,
+    hasOutsideHistorySource: Boolean,
+): String {
+    val outside = history.count { !it.isLocal }
+    val added =
+        java.text.DateFormat
+            .getDateInstance(java.text.DateFormat.MEDIUM)
+            .format(java.util.Date(addedAt))
+    return when {
+        outside > 0 ->
+            "Points before $added are Amazon's price history ($outside), not PriceDrop checks. Low, Avg and High use PriceDrop's own checks only."
+        hasOutsideHistorySource -> "Every point is a PriceDrop check since $added."
+        else -> "History starts when you added this item on $added."
     }
 }
 
@@ -643,6 +690,52 @@ private fun StateBadge(
     }
 }
 
+/**
+ * The store whose price the chart and alerts follow. A different store being cheaper on one
+ * check is not a price drop, so the series stays with one store unless the user picks "Any store".
+ */
+@Composable
+private fun TrackedStoreItem(
+    pinnedStore: String,
+    stores: List<String>,
+    onPinStore: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val current =
+        when (pinnedStore) {
+            "" -> "Picked on the next check"
+            TrackedOffer.ANY_STORE -> "Any store (cheapest)"
+            else -> stores.firstOrNull { TrackedOffer.storeKey(it) == pinnedStore } ?: pinnedStore.replace('-', ' ')
+        }
+    ListItem(
+        headlineContent = { Text("Store tracked") },
+        supportingContent = { Text(current) },
+        trailingContent = {
+            Box {
+                TextButton(onClick = { expanded = true }, enabled = stores.isNotEmpty()) { Text("Change") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    stores.forEach { store ->
+                        DropdownMenuItem(
+                            text = { Text(store) },
+                            onClick = {
+                                expanded = false
+                                onPinStore(TrackedOffer.storeKey(store))
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Any store (cheapest)") },
+                        onClick = {
+                            expanded = false
+                            onPinStore(TrackedOffer.ANY_STORE)
+                        },
+                    )
+                }
+            }
+        },
+    )
+}
+
 @Composable
 private fun ActivityRow(entry: Activity) {
     val label =
@@ -653,6 +746,7 @@ private fun ActivityRow(entry: Activity) {
             ActivityType.COUPON_FOUND -> "Coupon found"
             ActivityType.ALERT_SENT -> "Alert sent"
             ActivityType.OPENED -> "Opened"
+            ActivityType.CHECK_MISSED -> "No price this check"
         }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
