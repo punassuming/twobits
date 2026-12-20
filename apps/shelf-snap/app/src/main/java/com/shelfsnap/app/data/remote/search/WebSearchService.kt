@@ -13,7 +13,57 @@ data class WebSearchResult(
     val sold: Boolean? = null,
     /** Upstream recency/completion label when available. */
     val date: String = "",
+    /** The listing's own condition words when the upstream gives them, e.g. "Pre-owned". */
+    val condition: String? = null,
+    /** Shipping the buyer pays when the upstream gives it; 0.0 for free shipping, null when unknown. */
+    val shipping: Double? = null,
+    /** ISO currency of [price] when the upstream shows one. */
+    val currency: String? = null,
 )
+
+/**
+ * Reads a sold or ended date such as "Sold Dec 12, 2026" or "Ended: Nov 3, 2026" as epoch millis
+ * (start of that day, UTC), or null when the text holds no such date.
+ */
+fun parseListingDate(text: String?): Long? {
+    val match = LISTING_DATE.find(text.orEmpty()) ?: return null
+    val (monthText, dayText, yearText) = match.destructured
+    val month = MONTHS.indexOf(monthText.take(3).lowercase()).takeIf { it >= 0 } ?: return null
+    return runCatching {
+        java.time.LocalDate
+            .of(yearText.toInt(), month + 1, dayText.toInt())
+            .atStartOfDay(java.time.ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+    }.getOrNull()
+}
+
+/** Reads a shipping cost such as "+$12.99 shipping" or "Free shipping"; null when the text doesn't say. */
+fun parseShippingCost(text: String?): Double? {
+    val t = text?.lowercase().orEmpty()
+    if (t.isBlank()) return null
+    if ("free" in t) return 0.0
+    return SHIPPING_AMOUNT
+        .find(t.replace(",", ""))
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.toDoubleOrNull()
+}
+
+/** Pulls "Condition: Pre-owned" style text out of a snippet, for sources that only give prose. */
+fun conditionFromSnippet(snippet: String?): String? =
+    CONDITION_IN_SNIPPET
+        .find(snippet.orEmpty())
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+private val LISTING_DATE =
+    Regex("""\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b""", RegexOption.IGNORE_CASE)
+private val SHIPPING_AMOUNT = Regex("""\$\s*([0-9]+(?:\.[0-9]{1,2})?)""")
+private val CONDITION_IN_SNIPPET = Regex("""Condition:\s*([^·|\n]+)""", RegexOption.IGNORE_CASE)
 
 /**
  * Maps a result URL to a supported marketplace [com.shelfsnap.app.data.model.Platform.key],

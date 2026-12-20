@@ -15,7 +15,9 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.ServiceUsage
+import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -23,7 +25,9 @@ import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.core.localmodels.DEFAULT_MAX_CONTEXT_TOKENS
 import com.twobits.core.localmodels.LocalLlmModel
@@ -1008,19 +1012,7 @@ class PriceResearchService
                             .build()
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) throw IOException("Worker search ${resp.code}")
-                        val root = JsonParser.parseString(resp.body?.string() ?: "{}").asJsonObject
-                        root.getAsJsonArray("results")?.map { el ->
-                            val r = el.asJsonObject
-                            WebSearchResult(
-                                title = r.get("title")?.asString ?: "",
-                                url = r.get("url")?.asString ?: "",
-                                snippet = r.get("description")?.asString ?: "",
-                                platformKey = r.get("platform")?.asString,
-                                price = r.get("price")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() },
-                                sold = r.get("sold")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() },
-                                date = r.get("date")?.asString ?: "",
-                            )
-                        } ?: emptyList()
+                        parseWorkerResults(resp.body?.string().orEmpty())
                     }
                 }.fold(
                     onSuccess = { results ->
@@ -1319,7 +1311,7 @@ class PriceResearchService
                     MarketResearch(
                         comps = comps,
                         suggestedPrices = suggestedPrices,
-                        averageSoldPrice = comparableStats?.average ?: obj.get("averageSoldPrice")?.asDouble ?: 0.0,
+                        averageSoldPrice = comparableStats?.median ?: obj.get("averageSoldPrice")?.asDouble ?: 0.0,
                         lowPrice = comparableStats?.low ?: obj.get("lowPrice")?.asDouble ?: 0.0,
                         highPrice = comparableStats?.high ?: obj.get("highPrice")?.asDouble ?: 0.0,
                         confidencePercent = confidenceFromComps(comps, obj.get("confidencePercent")?.asInt ?: 0),
@@ -1340,18 +1332,18 @@ class PriceResearchService
                 PriceResearchResult(error = ERROR_PARSE)
             }
 
-        private fun comparableStats(comps: List<MarketComp>): ComparableStats? {
+        /**
+         * Median and middle-half range of the sold comps, or of the asking prices when nothing
+         * sold. The Market tab labels which; the median keeps one outlier or a lot listing from
+         * dragging the headline the way a mean did.
+         */
+        private fun comparableStats(comps: List<MarketComp>): RobustPriceStats? {
             val prices =
                 comps
                     .filter { it.sold }
                     .map { it.price }
                     .ifEmpty { comps.map { it.price } }
-            if (prices.isEmpty()) return null
-            return ComparableStats(
-                average = prices.average(),
-                low = prices.min(),
-                high = prices.max(),
-            )
+            return RobustPriceStats.of(prices)
         }
 
         /**
@@ -1509,15 +1501,10 @@ class PriceResearchService
         }
     }
 
-private data class ComparableStats(
-    val average: Double,
-    val low: Double,
-    val high: Double,
-)
-
 internal fun mergeVerifiedComparableListings(
     modelComps: List<MarketComp>,
     evidence: SearchEvidence,
+    observedAt: Long = System.currentTimeMillis(),
 ): List<MarketComp> {
     val evidenceUrls =
         evidence.results
@@ -1532,7 +1519,16 @@ internal fun mergeVerifiedComparableListings(
             }.map { comp ->
                 // The model may only call a listing sold when its source does: a provider-proven
                 // sale, or page text that itself says sold. Otherwise it is an asking price.
-                comp.copy(sold = comp.sold && evidenceByUrl[comp.sourceUrl]?.let(::evidenceShowsSale) == true)
+                val source = evidenceByUrl[comp.sourceUrl]
+                val sold = comp.sold && source?.let(::evidenceShowsSale) == true
+                comp.copy(
+                    sold = sold,
+                    condition = comp.condition ?: source?.condition ?: conditionFromSnippet(source?.snippet),
+                    shipping = comp.shipping ?: source?.shipping,
+                    currency = comp.currency ?: source?.currency,
+                    soldAtEpoch = if (sold) parseListingDate(comp.date) ?: parseListingDate(source?.date) else null,
+                    observedAtEpoch = observedAt,
+                )
             }
     val structuredComps =
         evidence.results.mapNotNull { result ->
@@ -1551,6 +1547,11 @@ internal fun mergeVerifiedComparableListings(
                 sold = result.sold,
                 date = result.date.ifBlank { if (result.sold) "Completed sale" else "Active listing" },
                 sourceUrl = result.url,
+                condition = result.condition ?: conditionFromSnippet(result.snippet),
+                shipping = result.shipping,
+                currency = result.currency,
+                soldAtEpoch = if (result.sold) parseListingDate(result.date) else null,
+                observedAtEpoch = observedAt,
             )
         }
     return (structuredComps + verifiedModelComps)
@@ -1568,20 +1569,23 @@ private fun evidenceShowsSale(result: WebSearchResult): Boolean =
     }
 
 /**
- * Clamps a model's confidence by what the comps support: at most [MAX_AI_ONLY_CONFIDENCE_PERCENT]
- * with no comps, and a floor and ceiling that rise with sold comps and platforms.
+ * Caps a model's confidence by what the comps support: at most [MAX_AI_ONLY_CONFIDENCE_PERCENT]
+ * with no comps, and a ceiling that rises with sold comps and platforms. It only ever lowers
+ * the model's figure; thin or asking-only evidence is never a reason to sound surer.
  */
 internal fun confidenceFromComps(
     comps: List<MarketComp>,
     modelConfidence: Int,
 ): Int {
-    if (comps.isEmpty()) return modelConfidence.coerceIn(0, MAX_AI_ONLY_CONFIDENCE_PERCENT)
+    val model = modelConfidence.coerceIn(0, MAX_CONFIDENCE_PERCENT)
+    if (comps.isEmpty()) return model.coerceAtMost(MAX_AI_ONLY_CONFIDENCE_PERCENT)
     val soldCount = comps.count { it.sold }
     val platformCount = comps.map { it.platformKey }.distinct().size
-    val confidenceFloor = (15 + soldCount.coerceAtMost(5) * 8 + platformCount.coerceAtMost(3) * 5).coerceAtMost(70)
     val confidenceCeiling = (30 + soldCount.coerceAtMost(5) * 9 + platformCount.coerceAtMost(3) * 5).coerceAtMost(85)
-    return modelConfidence.coerceAtLeast(confidenceFloor).coerceAtMost(confidenceCeiling)
+    return model.coerceAtMost(confidenceCeiling)
 }
+
+private const val MAX_CONFIDENCE_PERCENT = 100
 
 private const val MAX_COMPARABLES = 12
 

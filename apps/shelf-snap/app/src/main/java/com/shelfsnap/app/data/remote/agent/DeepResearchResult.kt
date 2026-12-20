@@ -6,9 +6,12 @@ import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.confidenceFromComps
+import com.shelfsnap.app.data.remote.search.conditionFromSnippet
+import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.twobits.agent.AgentRunResult
 import com.twobits.agent.Evidence
 import com.twobits.agent.EvidenceStore
@@ -26,9 +29,9 @@ import com.twobits.agent.textMentionsPrice
  *   marked a reject or near match;
  * - a comp's price is the price the source gave, or a price the model read from the listing's own
  *   text only when that text really shows it;
- * - the suggested price is the median of the sold comps (all comps when none sold), and each
- *   platform's price is the median of its own comps;
- * - confidence uses the same floor and ceiling by comp count as the standard pipeline.
+ * - the suggested price is the median of the sold comps (all comps when none sold), the range
+ *   is their middle half, and each platform's price is the median of its own comps;
+ * - confidence uses the same ceiling by comp count as the standard pipeline, which only lowers it.
  */
 internal fun buildDeepResearchResult(
     run: AgentRunResult,
@@ -41,8 +44,8 @@ internal fun buildDeepResearchResult(
             ?.getAsJsonArray("matches")
             ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
             .orEmpty()
-    val comps = compsFrom(run.evidence, cited)
-    val pricing = PriceStats.of(comps.filter { it.sold }.map { it.price }) ?: PriceStats.of(comps.map { it.price })
+    val comps = compsFrom(run.evidence, cited, retrievedAt)
+    val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
     val research =
         MarketResearch(
@@ -79,6 +82,7 @@ internal fun buildDeepResearchResult(
 internal fun compsFrom(
     evidence: EvidenceStore,
     cited: List<String>,
+    observedAt: Long = System.currentTimeMillis(),
 ): List<MarketComp> =
     evidence
         .validMatches(cited)
@@ -94,6 +98,9 @@ internal fun compsFrom(
                 sold = sold,
                 date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
                 sourceUrl = record.url,
+                condition = record.condition.ifBlank { null } ?: conditionFromSnippet(record.snippet),
+                soldAtEpoch = if (sold) parseListingDate(record.date) else null,
+                observedAtEpoch = observedAt,
             )
         }.distinctBy { it.sourceUrl }
         .take(MAX_COMPS)

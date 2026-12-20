@@ -6,7 +6,16 @@
 
 ### Improvements
 
+**Market tab** — prices worked out the way buyers see them:
+* headline is the median for your item's condition, so one odd listing can't swing it
+* typical range shows the middle half of prices
+* each price says how many sales or listings back it and how fresh they are
+* each platform shows what a sale nets after fees, as an estimate
+
 ### Fixes
+
+* confidence can only drop when listings are few, never rise
+
 
 ## 1.34.4 (2026-12-20)
 
