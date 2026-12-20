@@ -8,6 +8,7 @@ import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.twobits.agent.AgentTool
 import com.twobits.agent.Evidence
@@ -147,7 +148,7 @@ private suspend fun searchAndRecord(
         backend
             .search(query)
             .filter { it.url.isNotBlank() }
-            .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceKeyFromUrl(it.url)) != "ebay" }
+            .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
     val records = found.map { context.evidence.add(it.toEvidence(toolName)) }
     val result =

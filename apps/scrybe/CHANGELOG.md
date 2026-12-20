@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* Shared: agent module reports token totals and each call (not used by Scrybe yet)
+
 ## 1.55.2 (2026-12-19)
 
 ### Features

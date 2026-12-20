@@ -6,7 +6,17 @@
 
 ### Improvements
 
+**Market research** — searches and usage you can check:
+* searches use the item's model number and a few words from its title and description, not just the brand
+* search, category and brand pages and other countries' eBay sites no longer count as listings
+* the Debug info and debug log show each run's calls and tokens per service, including every Deep research step
+* AI configuration shows the text model and the on-device model once each instead of in every job's card
+
 ### Fixes
+
+* research keeps its result when you leave the item before it finishes, and a failure shows when you come back
+* a research run that matched no listings now shows what it searched instead of an empty Market tab
+* Build: code generation runs one module at a time and fails loudly if it produces nothing
 
 ## 1.34.2 (2026-12-19)
 

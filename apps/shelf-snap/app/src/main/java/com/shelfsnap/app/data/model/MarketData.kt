@@ -150,6 +150,20 @@ data class MarketResearchDebug(
     val totalMs: Long = 0L,
     /** First 800 chars of the synthesis system prompt for transparency. */
     val synthesisPrompt: String? = null,
+    /**
+     * Calls and tokens per service for this run, e.g. Serper.dev 5 calls, OpenAI 3 calls with
+     * 9,800 tokens in. Nullable because research saved before this existed reads it as null.
+     */
+    val serviceUsage: List<ServiceUsage>? = null,
+)
+
+/** What one service was asked to do in a research run. Tokens are 0 for services without them. */
+data class ServiceUsage(
+    val name: String,
+    val calls: Int,
+    val failedCalls: Int = 0,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
 )
 
 /**

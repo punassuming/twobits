@@ -56,6 +56,33 @@ class MarketplaceKeyTest {
     }
 
     @Test
+    fun `search category and brand pages are not postings`() {
+        // All of these came back as "postings" in a phone test's debug log.
+        listOf(
+            "https://offerup.com/c/vehicles/electronics/",
+            "https://www.mercari.com/us/brand/sony-5937/",
+            "https://www.facebook.com/marketplace/category/electronics",
+            "https://sfbay.craigslist.org/search/ela?query=sony",
+            "https://www.ebay.com/sch/i.html?_nkw=sony",
+        ).forEach { assertNull("$it should not count as a posting", marketplaceKeyFromUrl(it)) }
+    }
+
+    @Test
+    fun `only the US eBay site counts`() {
+        assertNull(marketplaceKeyFromUrl("https://france.ebay.com/itm/1234567890"))
+        assertNull(marketplaceKeyFromUrl("https://www.ebay.co.uk/itm/1234567890"))
+        assertEquals("ebay", marketplaceKeyFromUrl("https://m.ebay.com/itm/1234567890"))
+        assertEquals("ebay", marketplaceHostKey("https://france.ebay.com/itm/1234567890"))
+    }
+
+    @Test
+    fun `listing pages with location segments still count`() {
+        assertEquals("fbmarket", marketplaceKeyFromUrl("https://www.facebook.com/marketplace/phoenix/item/123456789/"))
+        assertEquals("craigslist", marketplaceKeyFromUrl("https://phoenix.craigslist.org/evl/ele/d/mesa-sony-headphones/7712345678.html"))
+        assertEquals("mercari", marketplaceKeyFromUrl("https://www.mercari.com/item/m12345678901/"))
+    }
+
+    @Test
     fun `only SearchAPI reports structured listing support`() {
         assertEquals(
             listOf(SearchProvider.SEARCHAPI),

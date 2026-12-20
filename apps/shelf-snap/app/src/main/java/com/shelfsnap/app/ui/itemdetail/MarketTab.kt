@@ -64,6 +64,7 @@ import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.usageLine
 import com.shelfsnap.app.ui.components.PlatformBadge
 import com.shelfsnap.app.ui.components.brandColor
 import com.twobits.design.components.ErrorCard
@@ -138,11 +139,24 @@ fun MarketTab(
         }
 
         if (!hasData) {
+            // A run that found no matching listings still saved what it searched, what Deep
+            // research rejected and what it cost. Show those instead of a blank screen, which
+            // is all a phone test saw after a run that matched nothing.
+            val ranResearch = research.retrievedAt > 0 || research.debug != null || research.deepResearch != null
             Text(
-                text = stringResource(R.string.no_market_research),
+                text = stringResource(if (ranResearch) R.string.no_matching_listings else R.string.no_market_research),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (ranResearch) {
+                SearchStatusBanner(research)
+                research.debug
+                    ?.queries
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { QueriesExpander(it) }
+                research.deepResearch?.let { DeepResearchSection(it) }
+                research.debug?.let { DebugInfoSection(research = research, debug = it) }
+            }
             return@Column
         }
 
@@ -647,7 +661,17 @@ private fun DebugInfoSection(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            if (debug.servicesUsed.isNotEmpty()) {
+                            val perService = debug.serviceUsage.orEmpty()
+                            if (perService.isNotEmpty()) {
+                                // Calls and tokens per service: what this run used, service by service.
+                                perService.forEach { usage ->
+                                    Text(
+                                        text = usageLine(usage),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else if (debug.servicesUsed.isNotEmpty()) {
                                 Text(
                                     text = debug.servicesUsed.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,

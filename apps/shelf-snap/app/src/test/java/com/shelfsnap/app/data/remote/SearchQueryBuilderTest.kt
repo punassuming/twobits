@@ -1,0 +1,82 @@
+package com.shelfsnap.app.data.remote
+
+import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.Item
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SearchQueryBuilderTest {
+    @Test
+    fun brandOnlyItemUsesTheTitleAndDescriptionNotJustTheBrand() {
+        // The phone test searched for `"Sony" good condition Electronics` and nothing else.
+        val item =
+            Item(
+                brand = "Sony",
+                title = "Sony WH-1000XM4 Wireless Noise Cancelling Headphones",
+                description = "Over-ear Bluetooth headphones in black with the charging case and cable.",
+                category = "Electronics",
+                condition = Condition.GOOD,
+            )
+
+        val terms = buildSearchTerms(item)
+
+        assertEquals("Sony WH-1000XM4", terms.identity)
+        assertEquals(listOf("Wireless", "Noise", "Cancelling"), terms.keywords)
+        val plan = buildSearchQueryPlan(item)
+        assertEquals("\"Sony WH-1000XM4\" Wireless Noise Cancelling site:ebay.com/itm sold", plan.core.first())
+        assertTrue(plan.all.none { it.contains("good condition") })
+    }
+
+    @Test
+    fun brandWithoutAnyModelNumberTakesMoreWordsFromTheItem() {
+        val item =
+            Item(
+                brand = "Sony",
+                title = "Sony portable radio",
+                description = "Silver AM/FM radio with a carry handle, works great.",
+                category = "Electronics",
+            )
+
+        val terms = buildSearchTerms(item)
+
+        assertEquals("Sony", terms.identity)
+        assertEquals(listOf("portable", "radio", "Silver", "AM/FM", "carry"), terms.keywords)
+    }
+
+    @Test
+    fun brandAndModelStayQuotedAndAddAFewWords() {
+        val item = Item(brand = "Instant Pot", model = "Duo 6 qt", title = "Instant Pot Duo 6 qt pressure cooker", category = "Kitchen")
+
+        val terms = buildSearchTerms(item)
+
+        assertEquals("\"Instant Pot Duo 6 qt\" pressure cooker", terms.descriptor)
+    }
+
+    @Test
+    fun itemWithNoBrandOrModelSearchesOnItsDescriptionWords() {
+        val item = Item(description = "Hand-carved walnut jewelry box with a velvet lining, in good condition.", category = "Home")
+
+        val descriptor = buildSearchTerms(item).descriptor
+
+        assertEquals("Hand-carved walnut jewelry box velvet", descriptor)
+        assertFalse(descriptor.contains("\""))
+    }
+
+    @Test
+    fun emptyItemFallsBackToItsCategory() {
+        assertEquals("Toys", buildSearchTerms(Item(category = "Toys")).descriptor)
+    }
+
+    @Test
+    fun everyMarketplaceGetsOneListingScopedQuery() {
+        val plan = buildSearchQueryPlan(Item(brand = "Lego", model = "75192"))
+
+        assertEquals(
+            listOf("ebay.com/itm sold", "mercari.com/us/item", "offerup.com/item", "craigslist.org", "facebook.com/marketplace/item"),
+            plan.core.map { it.substringAfter("site:") },
+        )
+        assertEquals(listOf("\"Lego 75192\" site:ebay.com/itm for sale"), plan.structuredExtra)
+    }
+}

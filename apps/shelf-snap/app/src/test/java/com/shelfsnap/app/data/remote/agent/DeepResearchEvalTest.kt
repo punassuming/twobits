@@ -66,7 +66,7 @@ class DeepResearchEvalTest {
         val searchResolver = WebSearchResolver(BraveSearchService(), JinaAiSearchService(), SearchApiService(), SerperSearchService())
         val readerResolver = PageReaderResolver(JinaReaderService(), FirecrawlReaderService())
         val standard = PriceResearchService(ApplicationProvider.getApplicationContext(), searchResolver, readerResolver, mockk(relaxed = true))
-        val agent = ShelfSnapPriceAgent(standard, searchResolver, readerResolver)
+        val agent = ShelfSnapPriceAgent(standard, searchResolver, readerResolver, mockk(relaxed = true))
         val rows = mutableListOf(CSV_HEADER)
         loadItems().forEach { evalItem ->
             runBlocking {

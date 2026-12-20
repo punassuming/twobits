@@ -15,6 +15,7 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -240,6 +241,8 @@ class PriceResearchService
             openAiAuthHeader: String,
             readerProvider: ReaderProvider? = null,
             totalStart: Long = System.currentTimeMillis(),
+            // False when Deep research falls back to this call and logs the run's totals itself.
+            logRunSummary: Boolean = true,
             onProgress: (ResearchProgress) -> Unit = {},
         ): PriceResearchResult =
             withContext(Dispatchers.IO) {
@@ -261,6 +264,8 @@ class PriceResearchService
                 // Step 2 — synthesize via the model.
                 val synthesisStart = System.currentTimeMillis()
                 val synthesisPromptSnippet = buildSystemPrompt(item).take(800)
+                var httpStatus: Int? = null
+                var tokens = 0 to 0
                 val result =
                     runCatching {
                         val requestBody = buildRequest(item, evidence, model)
@@ -278,6 +283,8 @@ class PriceResearchService
 
                         client.newCall(request).execute().use { response ->
                             val body = response.body?.string().orEmpty()
+                            httpStatus = response.code
+                            tokens = parseOpenAiUsage(body)
                             if (!response.isSuccessful) {
                                 Log.w(TAG, "Pricing request failed: HTTP ${response.code}")
                                 return@use PriceResearchResult(error = friendlyHttpError(response.code))
@@ -289,6 +296,28 @@ class PriceResearchService
                         PriceResearchResult(error = friendlyNetworkError(e))
                     }
                 val now = System.currentTimeMillis()
+                // The synthesis call was the one research call missing from the debug log, so
+                // a run that only reached search looked the same as one that priced the item.
+                debugLogStore.record(
+                    DebugLogEntry(
+                        timestampMs = now,
+                        type = DebugLogEntryType.AI_CALL,
+                        op = "market-research-synthesize",
+                        endpoint = openAiBaseUrl,
+                        model = model,
+                        requestSummary = "${evidence.results.size} results · ${tokens.first} tokens in, ${tokens.second} out",
+                        success = result.error == null,
+                        httpStatus = httpStatus,
+                        responseSnippet = result.error ?: "${result.research.comps.size} comps",
+                        durationMs = now - synthesisStart,
+                    ),
+                )
+                val usage =
+                    UsageTally().apply {
+                        addEvidence(evidence, readerProvider?.let { "${it.displayName} Reader" })
+                        add("OpenAI", failed = if (result.error != null) 1 else 0, inputTokens = tokens.first, outputTokens = tokens.second)
+                    }
+                if (logRunSummary) recordRunSummary("market-research-summary", usage.list(), now - totalStart)
 
                 // Attach transparency detail to a successful run.
                 if (result.error == null) {
@@ -320,6 +349,7 @@ class PriceResearchService
                             synthesisMs = now - synthesisStart,
                             totalMs = now - totalStart,
                             synthesisPrompt = synthesisPromptSnippet,
+                            serviceUsage = usage.list(),
                         )
                     result.copy(research = result.research.copy(debug = debug))
                 } else {
@@ -446,6 +476,12 @@ class PriceResearchService
                         )
                     }
                 val now = System.currentTimeMillis()
+                val localUsage =
+                    UsageTally().apply {
+                        addEvidence(evidence, readerProvider?.let { "${it.displayName} Reader" })
+                        add("On-device model", failed = if (result.error != null) 1 else 0)
+                    }
+                recordRunSummary("market-research-summary", localUsage.list(), now - totalStart)
 
                 if (result.error == null) {
                     val debug =
@@ -467,6 +503,7 @@ class PriceResearchService
                             synthesisMs = now - synthesisStart,
                             totalMs = now - totalStart,
                             synthesisPrompt = systemPrompt.take(800),
+                            serviceUsage = localUsage.list(),
                         )
                     result.copy(research = result.research.copy(debug = debug))
                 } else {
@@ -488,7 +525,7 @@ class PriceResearchService
             if (services.isEmpty()) return SearchEvidence()
 
             val hasStructuredProvider = services.any { it.first.provider.suppliesStructuredListings }
-            val queryPlan = buildSearchQueries(item)
+            val queryPlan = buildSearchQueryPlan(item)
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
             val queryLog = mutableListOf<MarketQuery>()
@@ -910,7 +947,7 @@ class PriceResearchService
 
         /**
          * Short human-readable label for a query's target marketplace, derived from the
-         * site:/domain text buildSearchQueries bakes into it. Used for the progress toast in
+         * site:/domain text buildSearchQueryPlan bakes into it. Used for the progress toast in
          * place of the raw query string, which is a long, quote-and-operator-heavy string meant
          * for a search API's `q` parameter, not a UI label.
          */
@@ -942,7 +979,7 @@ class PriceResearchService
             // single marketplace hitting the threshold first (very likely for eBay's sold query,
             // which is first in the list) silently skips every other marketplace's query for
             // Pro users, undermining the whole point of the multi-marketplace coverage.
-            val queryPlan = buildSearchQueries(item)
+            val queryPlan = buildSearchQueryPlan(item)
             val queries = queryPlan.all
             val coreQueryCount = queryPlan.core.size + queryPlan.structuredExtra.size
             val seen = mutableSetOf<String>()
@@ -1056,123 +1093,11 @@ class PriceResearchService
             )
         }
 
-        /**
-         * [core] targets a specific marketplace (one query each for eBay, Mercari, OfferUp,
-         * Craigslist, and Facebook Marketplace) and must always run — it's the only source of
-         * evidence for that marketplace at all, for every provider. [structuredExtra] is an
-         * additional eBay query relevant *only* to a provider with
-         * [SearchProvider.suppliesStructuredListings] (SearchAPI) — see the field doc below.
-         * [broadening] widens the search (tag-augmented, generic fallback) and exists purely to
-         * fill gaps; it's safe to skip once a provider already has enough evidence, unlike
-         * [core]/[structuredExtra] where skipping a query means skipping that evidence entirely.
-         */
-        private data class SearchQueryPlan(
-            val core: List<String>,
-            val structuredExtra: List<String>,
-            val broadening: List<String>,
-        ) {
-            val all: List<String> get() = core + structuredExtra + broadening
-        }
-
-        /**
-         * [SearchQueryPlan.core]'s eBay query is sold-biased, and [SearchQueryPlan.structuredExtra]
-         * exists to also cover active eBay listings — but *only* for a provider that supplies
-         * structured listings (SearchAPI). SearchAPI's ebay_search engine takes a hard
-         * sold_listings filter (see [com.shelfsnap.app.data.remote.search.buildSearchApiUrl])
-         * that mirrors eBay's own site — active and sold are genuinely separate result sets
-         * there, not something one call can return both of, the same way eBay's own search UI
-         * has a distinct "Sold items" toggle rather than a combinable filter. Every other
-         * provider — including Serper, despite also honoring site: for the rest of [core] — has
-         * no such API-level filter for eBay at all: it's plain Google there too, same as Mercari
-         * or OfferUp, so [SearchQueryPlan.core]'s single eBay query already returns whatever
-         * natural mix of active and sold listings exists. Sending [structuredExtra] to a
-         * non-structured provider would just be the same redundant-query waste avoided
-         * everywhere else in this plan, for a filter that provider was never subject to.
-         */
-        private fun buildSearchQueries(item: Item): SearchQueryPlan {
-            // Prefer brand+model; fall back to a user-set title when brand/model are both blank
-            // so a custom title still yields a precise, quotable descriptor instead of dropping
-            // straight to the weaker generic description+category path below.
-            val base =
-                listOf(item.brand, item.model)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-                    .ifBlank { item.title }
-            val hasQuotableDescriptor = base.isNotBlank()
-            val quoted = if (base.isNotBlank()) "\"$base\"" else ""
-            val conditionLabel = item.condition.searchLabel()
-
-            // Build the best descriptor available for platform-targeted queries.
-            // Use a truncated description so site: queries stay focused; the full AI-prose
-            // description produces overly long queries that return 0 results on eBay/Mercari.
-            val genericDescriptor =
-                listOf(item.description.take(50).trim(), item.category)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-            val descriptor =
-                when {
-                    hasQuotableDescriptor -> "$quoted $conditionLabel ${item.category}"
-                    else -> "$genericDescriptor $conditionLabel"
-                }.trim()
-
-            // One query per marketplace, universal across every provider that runs core, so
-            // generic items (no brand/model) still get real listing evidence rather than bare
-            // text searches. structuredExtra adds the eBay for-sale query on top of this, but
-            // only for providers that actually need it (see the field doc above).
-            //
-            // Craigslist and Facebook Marketplace are real limitations, not just more of the
-            // same: Craigslist listings are deleted (not archived as "sold") once a sale closes,
-            // so there's little persistent evidence there even in principle. Facebook
-            // Marketplace item pages sit almost entirely behind a login wall, so Google — and
-            // therefore every provider here — indexes very few of them at all. Both are
-            // included because they're the only shot at any evidence from those marketplaces,
-            // not because the hit rate is expected to match eBay/Mercari/OfferUp.
-            // site: scopes every core query to its marketplace at the search-engine level —
-            // previously only eBay did this; Mercari/OfferUp/Craigslist/Facebook were bare
-            // domain text ("$descriptor mercari.com"), which let a page merely *mentioning*
-            // the domain (a blog post, a forum comparison) rank alongside real listings. That
-            // slop then relied entirely on marketplaceKeyFromUrl to filter it back out — a
-            // second line of defense, not a substitute for scoping the query itself.
-            val core =
-                listOf(
-                    "$descriptor site:ebay.com/itm sold".trim(),
-                    "$descriptor site:mercari.com".trim(),
-                    "$descriptor site:offerup.com".trim(),
-                    "$descriptor site:craigslist.org".trim(),
-                    "$descriptor site:facebook.com/marketplace".trim(),
-                )
-            val structuredExtra = listOf("$descriptor site:ebay.com/itm for sale".trim())
-
-            val broadening = mutableListOf<String>()
-            // Tag-augmented for broader evidence.
-            if (item.tags.isNotEmpty()) {
-                val tagHint = item.tags.take(3).joinToString(" ")
-                broadening.add("$quoted $tagHint ${item.category} price".trim())
-            }
-            // General fallback. Keep the descriptor quoted when we have one — an unquoted
-            // brand/model let search engines drop the model number entirely and return
-            // loosely-related listings for the same category (toner cartridges for a NUC),
-            // which then crowded out the real postings in the capped evidence set.
-            broadening.add(
-                if (hasQuotableDescriptor) {
-                    "$quoted ${item.category} resale price used".trim()
-                } else {
-                    listOf(item.description.take(60).trim(), item.category, "resale price used")
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .joinToString(" ")
-                },
-            )
-            return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening)
-        }
-
-        private fun com.shelfsnap.app.data.model.Condition.searchLabel(): String =
-            when (this) {
-                com.shelfsnap.app.data.model.Condition.EXCELLENT -> "like new"
-                com.shelfsnap.app.data.model.Condition.GOOD -> "good condition"
-                com.shelfsnap.app.data.model.Condition.FAIR -> "used"
-                com.shelfsnap.app.data.model.Condition.POOR -> "parts or repair"
-            }
+        private fun recordRunSummary(
+            op: String,
+            usage: List<ServiceUsage>,
+            durationMs: Long,
+        ) = debugLogStore.record(runSummaryEntry(op, usage, durationMs))
 
         private fun buildSystemPrompt(item: Item): String {
             val platformKeys = Platform.entries.joinToString(", ") { it.key }

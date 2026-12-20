@@ -124,6 +124,7 @@
     <string name="research_price">Research price</string>
     <string name="researching_price">Researching price…</string>
     <string name="no_market_research">No price research yet. Tap “Research price” to gather comparable listings and a suggested price.</string>
+    <string name="no_matching_listings">This research found no listings that match the item, so there’s no price yet. The details below show what was searched and what it cost.</string>
     <string name="last_researched">Last researched %1$s</string>
     <string name="confidence_percent">%1$d%% confidence</string>
     <string name="sources_section_title">Sources</string>

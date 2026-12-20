@@ -9,6 +9,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Robolectric downloads Android's runtime jar from Maven Central the first time a test runs, outside
+// Gradle, so one network blip failed ProWorkerE2eTest in CI (PR #243). Gradle fetches the jar instead,
+// with its own retries and cache, and Robolectric runs offline from that copy.
+val robolectricRuntime by configurations.creating { isTransitive = false }
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricRuntime by tasks.registering(Copy::class) {
+    from(robolectricRuntime)
+    into(robolectricDepsDir)
+}
+
 android {
     namespace = "com.twobits.pricedrop"
     compileSdk = 36
@@ -97,6 +107,9 @@ android {
             all {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.dependsOn(copyRobolectricRuntime)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.path)
                 it.systemProperty(
                     "twobits.screenshotDir",
                     layout.buildDirectory
@@ -207,6 +220,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    robolectricRuntime(libs.robolectric.android.all)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.androidx.junit)
     testImplementation(platform(libs.androidx.compose.bom))

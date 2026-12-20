@@ -24,8 +24,9 @@ class AgentHarness(
     suspend fun run(
         request: AgentRunRequest,
         onProgress: (String) -> Unit = {},
+        onEvent: (AgentEvent) -> Unit = {},
     ): AgentRunResult {
-        val state = RunState(request, clock)
+        val state = RunState(request, clock, onEvent)
         val specs = request.tools.map { it.spec } + RECORD_EVIDENCE_SPEC + request.finishSpec
         val conversation = adapter.start(request.systemPrompt, request.userMessage, specs)
         return try {
@@ -78,10 +79,22 @@ class AgentHarness(
         choice: ToolChoice,
     ): ModelReply {
         val started = clock()
-        val reply = conversation.next(choice)
+        val reply =
+            try {
+                conversation.next(choice)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                state.emit(AgentEvent.ModelCall(state.modelTurns + 1, ModelUsage(), 0.0, clock() - started, emptyList(), e))
+                throw e
+            }
         val cost = state.request.modelPrice.costOf(reply.usage)
         state.modelTurns++
         state.addCost(cost)
+        state.addUsage(reply.usage)
+        state.emit(AgentEvent.ModelCall(state.modelTurns, reply.usage, cost, clock() - started, reply.toolCalls.map { it.name }))
         val label =
             when {
                 reply.toolCalls.isEmpty() -> "Thought about the evidence"
@@ -137,14 +150,19 @@ class AgentHarness(
         val started = clock()
         val outcome = callTool(tool, args, context)
         state.addCost(tool.costUsd)
+        state.countTool(tool.spec.name)
+        val elapsed = clock() - started
         return when (outcome) {
             is ToolOutcome.Ok -> {
-                state.addStep(TraceStep(StepKind.TOOL, outcome.summary.ifBlank { label }, tool.costUsd, clock() - started))
+                val summary = outcome.summary.ifBlank { label }
+                state.addStep(TraceStep(StepKind.TOOL, summary, tool.costUsd, elapsed))
+                state.emit(AgentEvent.ToolRun(tool.spec.name, tool.providerKey, summary, tool.costUsd, elapsed, failed = false))
                 truncate(outcome.result.toString())
             }
             is ToolOutcome.Failed -> {
                 state.noteProviderFailure(tool.providerKey)
-                state.addStep(TraceStep(StepKind.TOOL, "$label failed", tool.costUsd, clock() - started, failed = true))
+                state.addStep(TraceStep(StepKind.TOOL, "$label failed", tool.costUsd, elapsed, failed = true))
+                state.emit(AgentEvent.ToolRun(tool.spec.name, tool.providerKey, label, tool.costUsd, elapsed, true, outcome.message))
                 errorJson(outcome.message, outcome.retryable)
             }
         }
@@ -260,6 +278,7 @@ class AgentHarness(
 private class RunState(
     val request: AgentRunRequest,
     private val clock: () -> Long,
+    private val onEvent: (AgentEvent) -> Unit,
 ) {
     private val lock = Any()
     private val startedAt = clock()
@@ -272,6 +291,22 @@ private class RunState(
     var toolCalls = 0
     var pageReads = 0
     var forceFinish = false
+    private var inputTokens = 0
+    private var outputTokens = 0
+    private val toolCounts = mutableMapOf<String, Int>()
+
+    fun addUsage(usage: ModelUsage) =
+        synchronized(lock) {
+            inputTokens += usage.inputTokens
+            outputTokens += usage.outputTokens
+        }
+
+    fun countTool(name: String) = synchronized(lock) { toolCounts[name] = (toolCounts[name] ?: 0) + 1 }
+
+    /** Passes [event] to the caller; a listener that throws never breaks the run. */
+    fun emit(event: AgentEvent) {
+        runCatching { onEvent(event) }
+    }
 
     fun addStep(step: TraceStep) = synchronized(lock) { steps.add(step) }
 
@@ -338,6 +373,9 @@ private class RunState(
                 pageReads = pageReads,
                 durationMs = clock() - startedAt,
                 error = error,
+                inputTokens = inputTokens,
+                outputTokens = outputTokens,
+                toolCallsByName = toolCounts.toMap(),
             )
         }
 

@@ -16,6 +16,7 @@ import com.shelfsnap.app.data.local.toEntity
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.ReasoningModel
 import com.shelfsnap.app.data.model.VisionModel
@@ -102,6 +103,21 @@ class ItemRepository
         suspend fun save(item: Item): Long = dao.insert(item.toEntity())
 
         suspend fun update(item: Item) = dao.update(item.toEntity())
+
+        /**
+         * Saves [research] onto the item as it is stored now and returns it, or null when the
+         * item was deleted meanwhile. Reading the stored row rather than taking a whole [Item]
+         * keeps edits made while research ran.
+         */
+        suspend fun saveMarketResearch(
+            itemId: Long,
+            research: MarketResearch,
+        ): Item? {
+            val latest = getById(itemId) ?: return null
+            val updated = latest.copy(marketResearch = research, updatedAt = System.currentTimeMillis())
+            update(updated)
+            return updated
+        }
 
         suspend fun delete(id: Long) = dao.deleteById(id)
 
