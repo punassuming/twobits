@@ -8,6 +8,9 @@
 
 ### Fixes
 
+* Shared: agent module reports token totals and each call (not used by PriceDrop yet)
+* Build: tests use a copy of Android's test runtime that Gradle downloads, instead of fetching it mid-run, and code generation runs one module at a time so it can't silently produce nothing
+
 ## 0.25.2 (2026-12-19)
 
 ### Features
@@ -19,8 +22,6 @@
 **AI configuration** — model prices sit under the model name, so names no longer break
 
 * Shared: back-to-back on-device jobs reuse the loaded model instead of loading it again
-* Shared: agent module reports token totals and each call (not used by PriceDrop yet)
-* Build: tests use a copy of Android's test runtime that Gradle downloads, instead of fetching it mid-run, and code generation runs one module at a time so it can't silently produce nothing
 
 
 ## 0.25.1 (2026-12-19)

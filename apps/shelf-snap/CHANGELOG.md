@@ -14,6 +14,10 @@
 
 ### Fixes
 
+* research keeps its result when you leave the item before it finishes, and a failure shows when you come back
+* a research run that matched no listings now shows what it searched instead of an empty Market tab
+* Build: code generation runs one module at a time and fails loudly if it produces nothing
+
 ## 1.34.2 (2026-12-19)
 
 ### Features
@@ -25,9 +29,6 @@
 **AI configuration** — model prices sit under the model name, so names no longer break
 
 * Shared: back-to-back on-device jobs reuse the loaded model instead of loading it again
-* research keeps its result when you leave the item before it finishes, and a failure shows when you come back
-* a research run that matched no listings now shows what it searched instead of an empty Market tab
-* Build: code generation runs one module at a time and fails loudly if it produces nothing
 
 
 ## 1.34.1 (2026-12-19)

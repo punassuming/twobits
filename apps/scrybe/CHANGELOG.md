@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* Shared: agent module reports token totals and each call (not used by Scrybe yet)
+
 ## 1.55.2 (2026-12-19)
 
 ### Features
@@ -25,7 +27,6 @@
 
 * Clearer messages when the phone is short of memory or was asleep mid-job
 * Recording no longer crashes when Android's daily media-processing time runs out
-* Shared: agent module reports token totals and each call (not used by Scrybe yet)
 
 
 ## 1.55.1 (2026-12-19)
