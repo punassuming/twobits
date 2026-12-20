@@ -119,6 +119,29 @@
     <string name="deep_research_near_match">Close but not the same: %1$s</string>
     <string name="deep_research_no_reason">Not this item</string>
     <string name="price_range">Price range</string>
+    <string name="typical_price_range">Typical range</string>
+    <plurals name="price_basis_sold">
+        <item quantity="one">Based on %1$d sale</item>
+        <item quantity="other">Based on %1$d sales</item>
+    </plurals>
+    <plurals name="price_basis_asking">
+        <item quantity="one">Based on %1$d asking price</item>
+        <item quantity="other">Based on %1$d asking prices</item>
+    </plurals>
+    <string name="price_basis_newest_today">%1$s, newest today</string>
+    <plurals name="price_basis_newest_days">
+        <item quantity="one">%2$s, newest %1$d day ago</item>
+        <item quantity="other">%2$s, newest %1$d days ago</item>
+    </plurals>
+    <string name="price_band_own">Priced from listings in %1$s condition</string>
+    <string name="price_band_all">Too few listings in %1$s condition, so this uses all conditions</string>
+    <string name="price_band_other">%1$s condition: $%2$.0f (%3$d)</string>
+    <string name="condition_excellent">Excellent</string>
+    <string name="condition_good">Good</string>
+    <string name="condition_fair">Fair</string>
+    <string name="condition_poor">Poor</string>
+    <string name="net_proceeds_estimate">Nets about $%1$.2f after fees (estimate)</string>
+    <string name="net_proceeds_local">No selling fee for a local sale</string>
     <string name="suggested_price_by_platform">Suggested price by platform</string>
     <string name="suggested_price_subtitle">Adjusted for platform fees and audience.</string>
     <string name="suggested">suggested</string>

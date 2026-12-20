@@ -170,6 +170,9 @@ internal fun parseSearchApiResponse(
                 price = price,
                 sold = sold,
                 date = (if (sold == true) soldDate else null) ?: result.string("date") ?: "",
+                condition = result.string("condition"),
+                shipping = result.number("extracted_shipping") ?: parseShippingCost(result.string("shipping")),
+                currency = result.string("currency")?.uppercase() ?: "USD".takeIf { priceText?.contains('$') == true },
             )
         }
     }.getOrElse {

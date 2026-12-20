@@ -13,6 +13,16 @@ data class MarketComp(
     /** Human-readable recency, e.g. "3 days ago" or "Active". */
     val date: String,
     val sourceUrl: String = "",
+    /** The listing's own condition words, e.g. "Pre-owned"; null when the source didn't say. */
+    val condition: String? = null,
+    /** Shipping the buyer pays, in [currency]; 0.0 for free shipping, null when unknown. */
+    val shipping: Double? = null,
+    /** ISO currency of [price] and [shipping]; null when the source didn't say (treated as USD). */
+    val currency: String? = null,
+    /** When the sale completed, epoch millis; null for active listings or an unknown date. */
+    val soldAtEpoch: Long? = null,
+    /** When this research saw the listing, epoch millis; null for research saved before this existed. */
+    val observedAtEpoch: Long? = null,
 )
 
 /**

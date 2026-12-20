@@ -58,12 +58,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shelfsnap.app.R
+import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.MarketComp
+import com.shelfsnap.app.data.model.MarketPriceSummary
 import com.shelfsnap.app.data.model.MarketQuery
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.PlatformFees
+import com.shelfsnap.app.data.model.PriceBasis
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.usageLine
 import com.shelfsnap.app.ui.components.PlatformBadge
@@ -196,48 +200,50 @@ fun MarketTab(
                 // With zero comps every number below comes from the model's own guess, so the
                 // "sold"/"range" framing would be asserting market data that was never observed.
                 val hasComps = research.comps.isNotEmpty()
-                // research.lowPrice/highPrice/averageSoldPrice are derived from SOLD comps only
-                // when any exist (PriceResearchService.comparableStats), but every comp's price
-                // is what gets plotted below. Deriving the plotted bounds from that same full
-                // set — rather than reusing the sold-only stats — keeps every point guaranteed
-                // inside its own chart instead of an active listing outside the sold range being
-                // clamped to the 3%/97% margin next to a low/high label it doesn't match.
+                // Code works the headline out from the comps: the median of sold comps (asking
+                // prices when nothing sold), from the item's own condition band when it has
+                // enough comps. Research saved before comps carried a condition falls back to
+                // every condition, and research with no comps to the stored figure.
+                val summary =
+                    remember(research.comps, uiState.item?.condition) {
+                        MarketPriceSummary.from(research.comps, uiState.item?.condition)
+                    }
+                val headline = summary?.stats?.median ?: research.averageSoldPrice
                 val listingPrices = research.comps.map { it.price }.filter { it > 0.0 }
                 val plotLow = listingPrices.minOrNull() ?: research.lowPrice
                 val plotHigh = listingPrices.maxOrNull() ?: research.highPrice
-                if (research.averageSoldPrice > 0.0 || research.highPrice > 0.0) {
+                if (headline > 0.0 || research.highPrice > 0.0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatTile(
                             modifier = Modifier.weight(1f),
-                            value = "$" + "%.0f".format(research.averageSoldPrice),
+                            value = "$" + "%.0f".format(headline),
                             label =
                                 stringResource(
                                     headlinePriceLabel(
                                         hasComps = hasComps,
-                                        hasSoldComps = research.comps.any { it.sold },
-                                        // Deep research reports the median, which a lot or an outlier can't drag.
-                                        isMedian = research.deepResearch?.fallbackReason == null && research.deepResearch != null,
+                                        hasSoldComps = summary?.basis == PriceBasis.SOLD,
+                                        isMedian = summary != null,
                                     ),
                                 ),
                             emphasize = true,
                         )
-                        if (hasComps) {
+                        summary?.stats?.let { stats ->
                             StatTile(
                                 modifier = Modifier.weight(1f),
-                                value = "$" + "%.0f".format(plotLow) + "–$" + "%.0f".format(plotHigh),
-                                label = stringResource(R.string.price_range),
+                                value = "$" + "%.0f".format(stats.low) + "–$" + "%.0f".format(stats.high),
+                                label = stringResource(if (stats.isMiddleHalf) R.string.typical_price_range else R.string.price_range),
                             )
                         }
                     }
                 }
+                summary?.let { PriceSummaryNotes(it, uiState.item?.condition) }
                 if (hasComps && plotHigh > plotLow) {
+                    // Every comp is plotted, so the bar spans all of them; the marker is the
+                    // headline median, not the model's separate suggestedValue.
                     PriceRangeBar(
                         low = plotLow,
                         high = plotHigh,
-                        // research.averageSoldPrice is comparableStats' average of the real comp
-                        // prices, not the model's separate suggestedValue field (which isn't
-                        // persisted on MarketResearch at all) — label it as what it actually is.
-                        compAverage = research.averageSoldPrice,
+                        compAverage = headline,
                         listingPrices = listingPrices,
                     )
                 }
@@ -1113,6 +1119,18 @@ private fun PlatformPriceRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                PlatformFees.netProceeds(platform.key, price)?.let { net ->
+                    Text(
+                        text =
+                            if (net >= price) {
+                                stringResource(R.string.net_proceeds_local)
+                            } else {
+                                stringResource(R.string.net_proceeds_estimate, net)
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             TextButton(onClick = onApply) { Text(stringResource(R.string.apply_suggested_price)) }
         }
@@ -1201,3 +1219,63 @@ internal fun headlinePriceLabel(
         isMedian -> R.string.median_asking_price
         else -> R.string.avg_asking_price
     }
+
+/** How the headline was worked out: what it rests on, how fresh, which condition, and the other bands. */
+@Composable
+private fun PriceSummaryNotes(
+    summary: MarketPriceSummary,
+    itemCondition: Condition?,
+) {
+    val count = summary.stats.count
+    val basis =
+        pluralStringResource(
+            if (summary.basis == PriceBasis.SOLD) R.plurals.price_basis_sold else R.plurals.price_basis_asking,
+            count,
+            count,
+        )
+    val basisLine =
+        when (val days = summary.newestAt?.let { daysAgo(it) }) {
+            null -> basis
+            0 -> stringResource(R.string.price_basis_newest_today, basis)
+            else -> pluralStringResource(R.plurals.price_basis_newest_days, days, days, basis)
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(text = basisLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val bandLine =
+            when {
+                summary.band != null -> stringResource(R.string.price_band_own, conditionLabel(summary.band))
+                itemCondition != null && summary.otherBands.isNotEmpty() ->
+                    stringResource(R.string.price_band_all, conditionLabel(itemCondition))
+                else -> null
+            }
+        bandLine?.let {
+            Text(text = it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        summary.otherBands.forEach { band ->
+            Text(
+                text = stringResource(R.string.price_band_other, conditionLabel(band.condition), band.median, band.count),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun conditionLabel(condition: Condition): String =
+    stringResource(
+        when (condition) {
+            Condition.EXCELLENT -> R.string.condition_excellent
+            Condition.GOOD -> R.string.condition_good
+            Condition.FAIR -> R.string.condition_fair
+            Condition.POOR -> R.string.condition_poor
+        },
+    )
+
+/** Whole days between [epochMillis] and [now], never negative. */
+internal fun daysAgo(
+    epochMillis: Long,
+    now: Long = System.currentTimeMillis(),
+): Int = ((now - epochMillis).coerceAtLeast(0L) / MILLIS_PER_DAY).toInt()
+
+private const val MILLIS_PER_DAY = 86_400_000L

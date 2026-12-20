@@ -8,6 +8,7 @@ import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.twobits.agent.AgentTool
@@ -117,6 +118,8 @@ internal fun parseWorkerResults(body: String): List<WebSearchResult> {
                     ?.takeIf { it.isJsonPrimitive }
                     ?.asString
                     .orEmpty(),
+            condition = r.get("condition")?.takeIf { it.isJsonPrimitive }?.asString,
+            shipping = r.get("shipping")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() },
         )
     } ?: emptyList()
 }
@@ -131,6 +134,7 @@ internal fun WebSearchResult.toEvidence(source: String): NewEvidence =
         price = price?.takeIf { it.isFinite() && it > 0.0 },
         sold = sold,
         date = date,
+        condition = condition ?: conditionFromSnippet(snippet).orEmpty(),
         snippet = snippet,
     )
 
