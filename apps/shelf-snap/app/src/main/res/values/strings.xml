@@ -105,6 +105,8 @@
     <string name="price_analysis_no_comps">No verified sold listings were available for this estimate.</string>
     <string name="avg_sold_price">Avg sold price</string>
     <string name="median_sold_price">Median sold price</string>
+    <string name="avg_asking_price">Avg asking price</string>
+    <string name="median_asking_price">Median asking price</string>
     <string name="suggested_price_subtitle_deep">The middle price of each platform\'s matching listings.</string>
     <string name="deep_research_how_priced">How I priced this</string>
     <string name="deep_research_steps">Steps (%1$d)</string>
@@ -135,7 +137,7 @@
     <string name="research_failed">Price research failed: %1$s</string>
     <string name="confidence_short">Confidence: %1$d%%</string>
     <string name="ai_estimate_label">AI estimate (no sold data)</string>
-    <string name="sold_data_needs_searchapi">Verified sold prices need SearchAPI.io — the other search providers can only return active listings. Add a key in Settings → Services.</string>
+    <string name="sold_data_needs_searchapi">No sold prices were found, so these figures are what sellers are asking. eBay now hides sold listings behind sign-in, and the search providers lost them with it.</string>
     <plurals name="price_plot_legend">
         <item quantity="one">Bars: %1$d listing price · Circle: average</item>
         <item quantity="other">Bars: %1$d listing prices · Circle: average</item>

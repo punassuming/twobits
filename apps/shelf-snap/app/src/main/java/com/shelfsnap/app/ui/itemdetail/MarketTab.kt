@@ -1,5 +1,6 @@
 package com.shelfsnap.app.ui.itemdetail
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -211,13 +212,12 @@ fun MarketTab(
                             value = "$" + "%.0f".format(research.averageSoldPrice),
                             label =
                                 stringResource(
-                                    when {
-                                        !hasComps -> R.string.ai_estimate_label
+                                    headlinePriceLabel(
+                                        hasComps = hasComps,
+                                        hasSoldComps = research.comps.any { it.sold },
                                         // Deep research reports the median, which a lot or an outlier can't drag.
-                                        research.deepResearch?.fallbackReason == null && research.deepResearch != null ->
-                                            R.string.median_sold_price
-                                        else -> R.string.avg_sold_price
-                                    },
+                                        isMedian = research.deepResearch?.fallbackReason == null && research.deepResearch != null,
+                                    ),
                                 ),
                             emphasize = true,
                         )
@@ -1183,3 +1183,21 @@ private fun CompListingRow(comp: MarketComp) {
         }
     }
 }
+
+/**
+ * Which name the headline price gets. With no sold comps the figure is built from asking prices,
+ * so it must say so rather than borrow a sold-sounding label.
+ */
+@StringRes
+internal fun headlinePriceLabel(
+    hasComps: Boolean,
+    hasSoldComps: Boolean,
+    isMedian: Boolean,
+): Int =
+    when {
+        !hasComps -> R.string.ai_estimate_label
+        hasSoldComps && isMedian -> R.string.median_sold_price
+        hasSoldComps -> R.string.avg_sold_price
+        isMedian -> R.string.median_asking_price
+        else -> R.string.avg_asking_price
+    }

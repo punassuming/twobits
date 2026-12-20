@@ -56,4 +56,36 @@ class PriceResearchEvidenceTest {
 
         assertTrue(mergeVerifiedComparableListings(listOf(invented), evidence).isEmpty())
     }
+
+    @Test
+    fun `model cannot turn an active listing into a sale`() {
+        val evidence =
+            SearchEvidence(
+                results =
+                    listOf(
+                        WebSearchResult(
+                            title = "Sony WH-1000XM4 headphones",
+                            url = "https://www.ebay.com/itm/active",
+                            snippet = "${'$'}151.50 · Condition: Used",
+                            platformKey = "ebay",
+                            price = 151.50,
+                            sold = false,
+                        ),
+                    ),
+            )
+        val claimed =
+            MarketComp(
+                platformKey = "ebay",
+                title = "Sony WH-1000XM4 headphones",
+                price = 151.50,
+                sold = true,
+                date = "Today",
+                sourceUrl = "https://www.ebay.com/itm/active",
+            )
+
+        val comps = mergeVerifiedComparableListings(listOf(claimed), evidence)
+
+        assertTrue(comps.isNotEmpty())
+        assertTrue(comps.none { it.sold })
+    }
 }

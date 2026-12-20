@@ -40,11 +40,11 @@ data class MarketResearch(
     /** Non-null when the web search itself failed (auth, network, HTTP error). */
     val searchError: String? = null,
     /**
-     * True when web search ran but no enabled provider could return completed-sale data — only
-     * SearchAPI.io maps eBay queries onto a sold-listings engine, so with Serper/Jina/Brave a
-     * verified sold comp is impossible no matter how many results come back. Drives the Market
-     * tab's explanation so an empty comps list doesn't look like a transient failure.
-     * Defaults false so research saved before this existed doesn't show the hint spuriously.
+     * True when web search ran but returned no proven completed sale, so every price found is
+     * an asking price. eBay put sold listings behind sign-in in mid-2026 and the search
+     * providers lost sold data with it. Drives the Market tab's explanation and its
+     * asking-price labels. Defaults false so research saved before this existed doesn't show
+     * the hint spuriously.
      */
     val soldDataUnavailable: Boolean = false,
     /** Transparency detail (queries, timings, pages read); null for older saved research. */
