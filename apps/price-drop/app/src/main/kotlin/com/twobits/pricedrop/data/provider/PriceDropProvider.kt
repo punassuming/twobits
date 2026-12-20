@@ -61,7 +61,9 @@ enum class PriceDropProvider(
         summary = "Secondary — additional shopping coverage and testing",
         description =
             "Optional secondary Google Shopping provider. When enabled with Serper, both run " +
-                "and their structured offers are matched, merged, and deduplicated.",
+                "and their structured offers are matched, merged, and deduplicated. It also asks " +
+                "Best Buy, Walmart, Target and The Home Depot directly: all four on a search, and " +
+                "only the item's tracked store on a price check (one more search each).",
         setupHint =
             "Sign up at searchapi.io → open the Dashboard → copy your API key. " +
                 "Developer plan includes 100 free searches per month.",

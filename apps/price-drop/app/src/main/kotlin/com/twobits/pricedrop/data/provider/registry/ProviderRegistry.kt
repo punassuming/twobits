@@ -10,6 +10,7 @@ import com.twobits.pricedrop.data.provider.contracts.ProductSearchProvider
 import com.twobits.pricedrop.data.provider.jina.JinaWebProvider
 import com.twobits.pricedrop.data.provider.pro.ProGatewayProvider
 import com.twobits.pricedrop.data.provider.rainforest.RainforestAmazonProvider
+import com.twobits.pricedrop.data.provider.searchapi.SearchApiRetailerProvider
 import com.twobits.pricedrop.data.provider.searchapi.SearchApiShoppingProvider
 import com.twobits.pricedrop.data.provider.serper.SerperShoppingProvider
 import javax.inject.Inject
@@ -30,6 +31,7 @@ class DefaultProviderRegistry
         private val settings: ProviderSettingsStore,
         private val serper: SerperShoppingProvider,
         private val searchApi: SearchApiShoppingProvider,
+        private val searchApiRetail: SearchApiRetailerProvider,
         private val jina: JinaWebProvider,
         private val pro: ProGatewayProvider,
         private val rainforest: RainforestAmazonProvider,
@@ -40,6 +42,8 @@ class DefaultProviderRegistry
             return buildList {
                 addIfEnabled(PriceDropProvider.SERPER, enabled, serper)
                 addIfEnabled(PriceDropProvider.SHOPPING, enabled, searchApi)
+                // Same SearchAPI key; runs only for the stores a request names.
+                addIfEnabled(PriceDropProvider.SHOPPING, enabled, searchApiRetail)
                 addIfEnabled(PriceDropProvider.WEB_SEARCH, enabled, jina)
             }
         }

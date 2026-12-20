@@ -25,7 +25,33 @@ data class ProductSearchRequest(
     val country: String = "US",
     val postalCode: String? = null,
     val maxCandidates: Int = 30,
+    /**
+     * Retailer stores to ask directly (SearchAPI's store engines), on top of Google Shopping.
+     * Empty by default so background checks stay cheap; a search asks all of them, a price check
+     * only the store the item follows.
+     */
+    val retailerEngines: Set<RetailerEngine> = emptySet(),
+    /** Model numbers the user marked as the same product (e.g. a retailer's own SKU). */
+    val equivalentPartNumbers: Set<String> = emptySet(),
 )
+
+/** A retailer whose own store SearchAPI can search directly, with the store keys it answers to. */
+enum class RetailerEngine(
+    val engine: String,
+    val storeName: String,
+    private val storeKeys: Set<String>,
+) {
+    BEST_BUY("bestbuy_search", "Best Buy", setOf("best-buy", "bestbuy")),
+    WALMART("walmart_search", "Walmart", setOf("walmart", "walmart-com")),
+    TARGET("target_search", "Target", setOf("target", "target-com")),
+    HOME_DEPOT("home_depot_search", "The Home Depot", setOf("the-home-depot", "home-depot")),
+    ;
+
+    companion object {
+        /** The engine for a pinned store key (see TrackedOffer.storeKey), or null when there is none. */
+        fun forStore(storeKey: String): RetailerEngine? = entries.firstOrNull { storeKey in it.storeKeys }
+    }
+}
 
 sealed interface ProviderResult<out T> {
     data class Success<T>(

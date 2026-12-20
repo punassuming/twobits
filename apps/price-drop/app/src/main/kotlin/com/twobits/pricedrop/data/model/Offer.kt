@@ -1,5 +1,6 @@
 package com.twobits.pricedrop.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -28,4 +29,6 @@ data class Offer(
     /** "web" | "shopping" | "amazon" | "manual" | "ai" — drives the source badge. */
     val source: String = "",
     val lastCheckedAt: Long = System.currentTimeMillis(),
+    /** False when the source gave no shipping: [shipping] is then 0.0 but not known to be free. */
+    @ColumnInfo(defaultValue = "0") val shippingKnown: Boolean = false,
 )

@@ -15,6 +15,7 @@ import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.provider.contracts.ProductSearchRequest
+import com.twobits.pricedrop.data.provider.contracts.RetailerEngine
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.remote.model.BarcodeMatch
 import com.twobits.pricedrop.data.remote.model.SearchHit
@@ -210,7 +211,7 @@ class WatchlistRepository
 
         /** Aggregated product search through every enabled provider for the selected mode. */
         suspend fun searchProducts(query: String): List<SearchHit> =
-            discoveryCoordinator.discover(ProductSearchRequest(query)).products.map { product ->
+            discoveryCoordinator.discover(ProductSearchRequest(query, retailerEngines = RetailerEngine.entries.toSet())).products.map { product ->
                 val candidate = product.candidate
                 val bestOffer = product.offers.firstOrNull() ?: candidate.offer
                 SearchHit(
@@ -247,6 +248,7 @@ class WatchlistRepository
                         seller = offer.seller.orEmpty(),
                         basePrice = offer.itemPrice.amountMinor / 100.0,
                         shipping = (offer.shippingPrice?.amountMinor ?: 0L) / 100.0,
+                        shippingKnown = offer.shippingPrice != null,
                         effectivePrice = offer.totalPrice.amountMinor / 100.0,
                         availability = offer.availability.name.lowercase(),
                         confidence = confidence,
@@ -312,6 +314,8 @@ class WatchlistRepository
                                 ean = product.ean.ifBlank { null },
                                 asin = product.asin.ifBlank { null },
                             ),
+                        retailerEngines = retailerEnginesFor(product.pinnedStore),
+                        equivalentPartNumbers = equivalentPartNumbersOf(product),
                     ),
                 )
             val resolved = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
@@ -351,6 +355,16 @@ class WatchlistRepository
                 discoveryRefreshMutex.withLock { discoveryRefreshes.remove(refreshKey) }
                 recordMissedCheck(productId, "No price found for this item")
             }
+        }
+
+        /** Saves the model numbers the user marks as this same product; blank entries are dropped. */
+        suspend fun setEquivalentPartNumbers(
+            productId: Long,
+            partNumbers: List<String>,
+        ) {
+            val product = watchedProductDao.getById(productId) ?: return
+            val cleaned = partNumbers.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            watchedProductDao.update(product.copy(equivalentPartNumbers = cleaned.joinToString(",")))
         }
 
         /** Lets the user choose the store the price series follows, or [TrackedOffer.ANY_STORE]. */
@@ -474,3 +488,21 @@ class WatchlistRepository
 
 /** Prices that set tracked low, high and average: PriceDrop's own checks only. */
 internal fun trackedPrices(events: List<PriceEvent>): List<Double> = events.filter { it.isLocal }.map { it.price }
+
+/**
+ * Which retailer stores a price check asks directly: only the item's own store when it has an
+ * engine, every store until a store is pinned or when the user follows any store, and none for
+ * a pinned store with no engine (Google Shopping still covers it).
+ */
+internal fun retailerEnginesFor(pinnedStore: String): Set<RetailerEngine> =
+    when (pinnedStore) {
+        "", TrackedOffer.ANY_STORE -> RetailerEngine.entries.toSet()
+        else -> setOfNotNull(RetailerEngine.forStore(pinnedStore))
+    }
+
+internal fun equivalentPartNumbersOf(product: WatchedProduct): Set<String> =
+    product.equivalentPartNumbers
+        .split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()

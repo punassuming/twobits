@@ -154,6 +154,18 @@ class ProductDetailViewModel
             }
         }
 
+        fun setEquivalentPartNumbers(
+            productId: Long,
+            partNumbers: List<String>,
+        ) {
+            viewModelScope.launch {
+                watchlistRepo.setEquivalentPartNumbers(productId, partNumbers)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.value = _uiState.value.copy(product = updated)
+            }
+        }
+
         fun toggleActive(productId: Long) {
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId) ?: return@launch

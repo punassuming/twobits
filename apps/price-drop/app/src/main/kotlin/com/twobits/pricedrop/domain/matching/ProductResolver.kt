@@ -25,11 +25,10 @@ class ProductResolver
             compareIdentifier("upc", request.identifiers.upc, candidate.identity.upc, 1.0, evidence, conflicts)
             compareIdentifier("ean", request.identifiers.ean, candidate.identity.ean, 1.0, evidence, conflicts)
             compareIdentifier("asin", request.identifiers.asin, candidate.identity.asin, 1.0, evidence, conflicts)
-            compareIdentifier(
-                "manufacturerPartNumber",
+            comparePartNumber(
                 request.identifiers.manufacturerPartNumber,
                 candidate.identity.manufacturerPartNumber,
-                0.9,
+                request.equivalentPartNumbers,
                 evidence,
                 conflicts,
             )
@@ -73,6 +72,46 @@ class ProductResolver
                 conflicts += MatchConflict(field, expected, actual)
             }
         }
+
+        /**
+         * Model numbers: an exact match is strong evidence. Two kinds of near match are kept but
+         * noted rather than merged silently: one the user marked as the same product, and a
+         * retailer's own SKU that is the model number plus a suffix (WD40EFZZ-SPCPAN0 for
+         * WD40EFZZ). The suffix match scores below a strong identifier, so the product reads as
+         * high confidence, not exact. Any other difference is a conflict.
+         */
+        private fun comparePartNumber(
+            expected: String?,
+            actual: String?,
+            equivalents: Set<String>,
+            evidence: MutableList<MatchEvidence>,
+            conflicts: MutableList<MatchConflict>,
+        ) {
+            if (expected.isNullOrBlank() || actual.isNullOrBlank()) return
+            val field = "manufacturerPartNumber"
+            when {
+                normalize(expected) == normalize(actual) -> evidence += MatchEvidence(field, 0.9, "Exact $field match")
+                equivalents.any { normalize(it) == normalize(actual) || baseModel(it) == baseModel(actual) } ->
+                    evidence += MatchEvidence(field, 0.9, "$actual is marked as the same product as $expected")
+                isRetailerSku(expected, actual) ->
+                    evidence += MatchEvidence(field, RETAILER_SKU_SCORE, "$actual looks like a retailer's SKU of $expected")
+                else -> conflicts += MatchConflict(field, expected, actual)
+            }
+        }
+
+        /** True when one number is the other plus a separated suffix, and the shared base is long enough to mean it. */
+        private fun isRetailerSku(
+            a: String,
+            b: String,
+        ): Boolean {
+            val baseA = baseModel(a)
+            val baseB = baseModel(b)
+            if (baseA.length < MIN_BASE_MODEL_LENGTH || baseA != baseB) return false
+            return normalize(a) != normalize(b)
+        }
+
+        /** The part of a model number before its first separator, letters and digits only. */
+        private fun baseModel(value: String): String = normalize(value.trim().split(MODEL_SEPARATOR).first()).replace(" ", "")
 
         private fun same(
             left: String?,
@@ -122,3 +161,7 @@ class ProductResolver
             val STOP_WORDS = setOf("the", "and", "for", "with", "new")
         }
     }
+
+private const val RETAILER_SKU_SCORE = 0.85
+private const val MIN_BASE_MODEL_LENGTH = 5
+private val MODEL_SEPARATOR = Regex("[-/ ]")

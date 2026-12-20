@@ -59,14 +59,14 @@ class RainforestAmazonProvider
                 val providerRef = providerRef()
                 response.offers.mapNotNull { offer ->
                     val itemPrice = offer.price ?: return@mapNotNull null
-                    val shipping = offer.shipping ?: 0.0
+                    val shipping = offer.shipping
                     val currency = response.currency ?: "USD"
                     ProductOffer(
                         merchant = Merchant("amazon", "Amazon"),
                         seller = offer.seller,
                         itemPrice = Money(itemPrice.toMinor(), currency),
-                        shippingPrice = Money(shipping.toMinor(), currency),
-                        totalPrice = Money((itemPrice + shipping).toMinor(), currency),
+                        shippingPrice = shipping?.let { Money(it.toMinor(), currency) },
+                        totalPrice = Money((itemPrice + (shipping ?: 0.0)).toMinor(), currency),
                         availability = availability(offer.availability),
                         condition = ItemCondition.UNKNOWN,
                         productUrl = offer.url.orEmpty(),

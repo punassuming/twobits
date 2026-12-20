@@ -11,6 +11,7 @@ import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.di.migratePriceDrop6To7
+import com.twobits.pricedrop.di.migratePriceDrop7To8
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.pricedrop.domain.product.Availability
 import com.twobits.pricedrop.domain.product.ItemCondition
@@ -155,6 +156,45 @@ class WatchlistRecordingTest {
         sql.query("SELECT provenance FROM price_events ORDER BY recordedAt").use { c -> while (c.moveToNext()) rows += c.getString(0) }
         assertEquals(listOf("external_history", "local_observation"), rows)
         sql.query("SELECT pinnedStore FROM watched_products").use { c ->
+            c.moveToFirst()
+            assertEquals("", c.getString(0))
+        }
+        helper.close()
+    }
+
+    @Test
+    fun `migration to version 8 adds shipping-known and model-number columns`() {
+        val helper =
+            FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration
+                    .builder(ApplicationProvider.getApplicationContext())
+                    .name(null)
+                    .callback(
+                        object : SupportSQLiteOpenHelper.Callback(7) {
+                            override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                                db.execSQL("CREATE TABLE watched_products (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+                                db.execSQL("CREATE TABLE offers (id INTEGER PRIMARY KEY, productId INTEGER NOT NULL, shipping REAL NOT NULL)")
+                            }
+
+                            override fun onUpgrade(
+                                db: androidx.sqlite.db.SupportSQLiteDatabase,
+                                oldVersion: Int,
+                                newVersion: Int,
+                            ) = Unit
+                        },
+                    ).build(),
+            )
+        val sql = helper.writableDatabase
+        sql.execSQL("INSERT INTO watched_products (id, title) VALUES (1, 'Drive')")
+        sql.execSQL("INSERT INTO offers (productId, shipping) VALUES (1, 0.0)")
+
+        migratePriceDrop7To8(sql)
+
+        sql.query("SELECT shippingKnown FROM offers").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
+        sql.query("SELECT equivalentPartNumbers FROM watched_products").use { c ->
             c.moveToFirst()
             assertEquals("", c.getString(0))
         }

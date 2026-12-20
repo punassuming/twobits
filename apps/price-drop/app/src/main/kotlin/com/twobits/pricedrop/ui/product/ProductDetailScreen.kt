@@ -101,6 +101,7 @@ fun ProductDetailScreen(
 
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     var showTargetEditor by remember { mutableStateOf(false) }
+    var showModelNumberEditor by remember { mutableStateOf(false) }
     var showCouponEditor by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -184,6 +185,7 @@ fun ProductDetailScreen(
                     onEditTarget = { showTargetEditor = true },
                     onToggleActive = { viewModel.toggleActive(productId) },
                     onPinStore = { store -> viewModel.setPinnedStore(productId, store) },
+                    onEditModelNumbers = { showModelNumberEditor = true },
                 )
             }
             if (uiState.offers.isNotEmpty()) {
@@ -283,6 +285,44 @@ fun ProductDetailScreen(
             },
         )
     }
+    if (showModelNumberEditor) {
+        var input by remember {
+            mutableStateOf(
+                uiState.product
+                    ?.equivalentPartNumbers
+                    .orEmpty()
+                    .replace(",", ", "),
+            )
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showModelNumberEditor = false },
+            title = { Text("Same product, other model numbers") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Stores sometimes sell the same item under another model number, such as a retailer's own SKU. " +
+                            "Offers with these numbers count as this item, and are marked as such.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("Model numbers, separated by commas") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = {
+                    viewModel.setEquivalentPartNumbers(productId, input.split(','))
+                    showModelNumberEditor = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showModelNumberEditor = false }) { Text("Cancel") }
+            },
+        )
+    }
     if (showCouponEditor) {
         var code by remember { mutableStateOf("") }
         var description by remember { mutableStateOf("") }
@@ -379,6 +419,7 @@ private fun TrackingRulesCard(
     onEditTarget: () -> Unit,
     onToggleActive: () -> Unit,
     onPinStore: (String) -> Unit,
+    onEditModelNumbers: () -> Unit,
 ) {
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     val alertLabel =
@@ -410,6 +451,12 @@ private fun TrackingRulesCard(
             )
             HorizontalDivider()
             TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Also matches model numbers") },
+                supportingContent = { Text(product.equivalentPartNumbers.replace(",", ", ").ifBlank { "None" }) },
+                trailingContent = { TextButton(onClick = onEditModelNumbers) { Text("Edit") } },
+            )
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Alert type") },
@@ -451,10 +498,10 @@ private fun OfferRow(
                     fontWeight = FontWeight.Medium,
                 )
                 val shippingLine =
-                    if (offer.shipping > 0.0) {
-                        "+ ${fmt.format(offer.shipping)} shipping"
-                    } else {
-                        "Free shipping"
+                    when {
+                        !offer.shippingKnown -> "Shipping not shown, price excludes it"
+                        offer.shipping > 0.0 -> "+ ${fmt.format(offer.shipping)} shipping"
+                        else -> "Free shipping"
                     }
                 Text(
                     shippingLine,
@@ -481,6 +528,14 @@ private fun OfferRow(
                 if (availLabel != null) {
                     Text(
                         availLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // An offer matched by a near model number or by title shows how sure the match is.
+                if (offer.confidence in 1..99) {
+                    Text(
+                        "Match ${offer.confidence}%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
