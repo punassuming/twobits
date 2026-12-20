@@ -102,6 +102,31 @@ class WatchlistRecordingTest {
         }
 
     @Test
+    fun `an equivalent model's offer at the tracked store is saved and recorded`() =
+        runTest {
+            val id =
+                db.watchedProductDao().insert(
+                    WatchedProduct(title = "WD Red Plus 4TB", canonicalProductId = "pd_watched", pinnedStore = "best-buy"),
+                )
+            discoveryReturns(
+                resolved("pd_watched", MatchClassification.EXACT, offer("Walmart", 180.0)),
+                resolved("pd_equivalent", MatchClassification.HIGH_CONFIDENCE, offer("Best Buy", 194.99)),
+            )
+
+            repo.refreshPrice(id, force = true)
+
+            assertEquals(194.99, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+            assertEquals(
+                setOf("Walmart", "Best Buy"),
+                db
+                    .offerDao()
+                    .getForProduct(id)
+                    .map { it.retailer }
+                    .toSet(),
+            )
+        }
+
+    @Test
     fun `imported history lower than every check does not set the tracked low`() =
         runTest {
             val id = db.watchedProductDao().insert(WatchedProduct(title = "Echo Dot", asin = "B0TEST"))

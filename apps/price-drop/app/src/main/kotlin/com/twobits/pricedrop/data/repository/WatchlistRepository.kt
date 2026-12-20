@@ -321,8 +321,10 @@ class WatchlistRepository
             val resolved = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
             if (resolved != null && resolved.offers.isNotEmpty()) {
                 val confidence = (resolved.assessment.score * 100).toInt()
-                recordDiscoveredOffers(productId, resolved.canonicalProductId, resolved.offers, confidence)
+                // Save every trusted offer, not just the matched product's: one from a marked
+                // equivalent model can be the tracked price, so its store must be listed too.
                 val offers = TrackedOffer.offersFor(discovery.products, resolved)
+                recordDiscoveredOffers(productId, resolved.canonicalProductId, offers, confidence)
                 val store = pinnedStoreFor(product, offers)
                 val offer = store?.let { TrackedOffer.offerFor(offers, it) }
                 if (offer == null) {

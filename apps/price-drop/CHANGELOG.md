@@ -13,7 +13,7 @@
 * switching the store you track no longer sends a drop alert on the next check
 * items whose history came from Amazon keep following Amazon
 * when the same listing comes in twice, the copy that shows its shipping is kept
-* offers for a model number you marked as the same product count toward your tracked store
+* offers for a model number you marked as the same product count toward your tracked store and show in its offers list
 
 
 ## 0.25.5 (2026-12-20)
