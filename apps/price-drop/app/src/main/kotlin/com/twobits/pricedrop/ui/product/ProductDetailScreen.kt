@@ -760,7 +760,7 @@ private fun TrackedStoreItem(
         when (pinnedStore) {
             "" -> "Picked on the next check"
             TrackedOffer.ANY_STORE -> "Any store (cheapest)"
-            else -> stores.firstOrNull { TrackedOffer.storeKey(it) == pinnedStore } ?: pinnedStore.replace('-', ' ')
+            else -> stores.firstOrNull { TrackedOffer.sameStore(it, pinnedStore) } ?: pinnedStore.replace('-', ' ')
         }
     ListItem(
         headlineContent = { Text("Store tracked") },

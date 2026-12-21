@@ -91,7 +91,7 @@ class ProductResolver
             val field = "manufacturerPartNumber"
             when {
                 normalize(expected) == normalize(actual) -> evidence += MatchEvidence(field, 0.9, "Exact $field match")
-                equivalents.any { normalize(it) == normalize(actual) || baseModel(it) == baseModel(actual) } ->
+                equivalents.any { normalize(it) == normalize(actual) || isRetailerSku(it, actual) } ->
                     evidence += MatchEvidence(field, 0.9, "$actual is marked as the same product as $expected")
                 isRetailerSku(expected, actual) ->
                     evidence += MatchEvidence(field, RETAILER_SKU_SCORE, "$actual looks like a retailer's SKU of $expected")
@@ -99,19 +99,22 @@ class ProductResolver
             }
         }
 
-        /** True when one number is the other plus a separated suffix, and the shared base is long enough to mean it. */
+        /**
+         * True when one whole model number is the other plus a separated suffix (WD40EFZZ and
+         * WD40EFZZ-SPCPAN0), and the shared part is long enough to mean it. Two numbers that only
+         * share a first part (ABCDE-100 and ABCDE-200) are different models.
+         */
         private fun isRetailerSku(
             a: String,
             b: String,
         ): Boolean {
-            val baseA = baseModel(a)
-            val baseB = baseModel(b)
-            if (baseA.length < MIN_BASE_MODEL_LENGTH || baseA != baseB) return false
-            return normalize(a) != normalize(b)
+            val tokensA = normalize(a).split(' ').filter { it.isNotEmpty() }
+            val tokensB = normalize(b).split(' ').filter { it.isNotEmpty() }
+            val (shorter, longer) = if (tokensA.size <= tokensB.size) tokensA to tokensB else tokensB to tokensA
+            if (shorter.isEmpty() || shorter.size == longer.size) return false
+            if (shorter.joinToString("").length < MIN_BASE_MODEL_LENGTH) return false
+            return longer.subList(0, shorter.size) == shorter
         }
-
-        /** The part of a model number before its first separator, letters and digits only. */
-        private fun baseModel(value: String): String = normalize(value.trim().split(MODEL_SEPARATOR).first()).replace(" ", "")
 
         private fun same(
             left: String?,
@@ -164,4 +167,3 @@ class ProductResolver
 
 private const val RETAILER_SKU_SCORE = 0.85
 private const val MIN_BASE_MODEL_LENGTH = 5
-private val MODEL_SEPARATOR = Regex("[-/ ]")

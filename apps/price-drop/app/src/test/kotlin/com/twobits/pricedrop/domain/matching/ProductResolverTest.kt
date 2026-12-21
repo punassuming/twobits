@@ -86,6 +86,33 @@ class ProductResolverTest {
         assertTrue(result.evidence.any { it.detail.contains("marked as the same product") })
     }
 
+    @Test
+    fun `model numbers that only share a first part are different models`() {
+        val result =
+            resolver.assess(
+                ProductSearchRequest("Acme ABCDE blender", ProductIdentity(manufacturerPartNumber = "ABCDE-100")),
+                candidate("Acme ABCDE blender", ProductIdentity(manufacturerPartNumber = "ABCDE-200")),
+            )
+
+        assertEquals(MatchClassification.UNRELATED, result.classification)
+        assertTrue(result.conflicts.any { it.field == "manufacturerPartNumber" })
+    }
+
+    @Test
+    fun `a marked model number does not match its sibling models`() {
+        val result =
+            resolver.assess(
+                ProductSearchRequest(
+                    "Acme ABCDE blender",
+                    ProductIdentity(manufacturerPartNumber = "XYZ-1"),
+                    equivalentPartNumbers = setOf("ABCDE-100"),
+                ),
+                candidate("Acme ABCDE blender", ProductIdentity(manufacturerPartNumber = "ABCDE-200")),
+            )
+
+        assertEquals(MatchClassification.UNRELATED, result.classification)
+    }
+
     private fun candidate(
         title: String,
         identity: ProductIdentity = ProductIdentity(),

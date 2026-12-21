@@ -68,7 +68,11 @@ data class MarketPriceSummary(
     val basis: PriceBasis,
     val band: Condition?,
     val otherBands: List<BandPrice>,
-    /** Newest sale or observation time among the comps behind [stats], epoch millis, if known. */
+    /**
+     * How fresh the comps behind [stats] are, epoch millis, if known: for sales, the newest known
+     * sale date only (a sale with no date says nothing about when it happened); for asking
+     * prices, when the newest listing was seen.
+     */
     val newestAt: Long?,
 ) {
     companion object {
@@ -99,7 +103,12 @@ data class MarketPriceSummary(
                 basis = basis,
                 band = headlineBand,
                 otherBands = otherBands,
-                newestAt = headlineComps.mapNotNull { it.soldAtEpoch ?: it.observedAtEpoch }.maxOrNull(),
+                newestAt =
+                    if (basis == PriceBasis.SOLD) {
+                        headlineComps.mapNotNull { it.soldAtEpoch }.maxOrNull()
+                    } else {
+                        headlineComps.mapNotNull { it.observedAtEpoch }.maxOrNull()
+                    },
             )
         }
     }

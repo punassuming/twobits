@@ -22,6 +22,17 @@ class OfferAggregatorTest {
         assertEquals(listOf("Best Buy", "Newegg", "Marketplace"), sorted.map { it.merchant.name })
     }
 
+    @Test
+    fun `a duplicate listing keeps the copy that lists its shipping`() {
+        val withShipping = offer("Newegg", 100.0, shipping = 5.0)
+        val withoutShipping = offer("Newegg", 100.0, shipping = null)
+
+        val kept = OfferAggregator().deduplicate(listOf(withoutShipping, withShipping))
+
+        assertEquals(1, kept.size)
+        assertEquals(10_500L, kept.single().totalPrice.amountMinor)
+    }
+
     private fun offer(
         store: String,
         price: Double,

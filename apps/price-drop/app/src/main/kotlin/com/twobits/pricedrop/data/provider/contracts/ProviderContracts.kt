@@ -5,6 +5,7 @@ import com.twobits.pricedrop.domain.product.ProductDetails
 import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
 import com.twobits.pricedrop.domain.product.ProviderDiagnostic
+import com.twobits.pricedrop.domain.tracking.TrackedOffer
 
 enum class ProviderCapability {
     SEARCH,
@@ -49,7 +50,7 @@ enum class RetailerEngine(
 
     companion object {
         /** The engine for a pinned store key (see TrackedOffer.storeKey), or null when there is none. */
-        fun forStore(storeKey: String): RetailerEngine? = entries.firstOrNull { storeKey in it.storeKeys }
+        fun forStore(storeKey: String): RetailerEngine? = entries.firstOrNull { engine -> engine.storeKeys.any { TrackedOffer.sameStore(it, storeKey) } }
     }
 }
 

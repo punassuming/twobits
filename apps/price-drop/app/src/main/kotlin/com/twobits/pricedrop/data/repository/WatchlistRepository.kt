@@ -321,9 +321,12 @@ class WatchlistRepository
             val resolved = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
             if (resolved != null && resolved.offers.isNotEmpty()) {
                 val confidence = (resolved.assessment.score * 100).toInt()
-                recordDiscoveredOffers(productId, resolved.canonicalProductId, resolved.offers, confidence)
-                val store = pinnedStoreFor(product, resolved.offers)
-                val offer = store?.let { TrackedOffer.offerFor(resolved.offers, it) }
+                // Save every trusted offer, not just the matched product's: one from a marked
+                // equivalent model can be the tracked price, so its store must be listed too.
+                val offers = TrackedOffer.offersFor(discovery.products, resolved)
+                recordDiscoveredOffers(productId, resolved.canonicalProductId, offers, confidence)
+                val store = pinnedStoreFor(product, offers)
+                val offer = store?.let { TrackedOffer.offerFor(offers, it) }
                 if (offer == null) {
                     recordMissedCheck(productId, "No offer from ${storeLabel(store)} this time")
                     return
@@ -376,17 +379,20 @@ class WatchlistRepository
             watchedProductDao.update(product.copy(pinnedStore = store))
         }
 
+        /** The store of the newest price PriceDrop recorded itself, or null when it has none. */
+        suspend fun lastRecordedStore(productId: Long): String? =
+            priceEventDao
+                .getForProduct(productId)
+                .lastOrNull { it.isLocal }
+                ?.retailer
+
         /** The store this check follows, pinning one on the first check after this version. */
         private suspend fun pinnedStoreFor(
             product: WatchedProduct,
             offers: List<com.twobits.pricedrop.domain.product.ProductOffer>,
         ): String? {
             if (product.pinnedStore.isNotBlank()) return product.pinnedStore
-            val lastStore =
-                priceEventDao
-                    .getForProduct(product.id)
-                    .lastOrNull { it.isLocal }
-                    ?.retailer
+            val lastStore = lastRecordedStore(product.id)
             val store = TrackedOffer.initialStore(offers, lastStore) ?: return null
             watchedProductDao.update(product.copy(pinnedStore = store))
             return store

@@ -110,11 +110,31 @@ class MarketPriceSummaryTest {
         assertNull(conditionBandOf(null))
     }
 
+    @Test
+    fun `an undated sale does not make sold prices look fresh`() {
+        val comps =
+            listOf(
+                comp(100.0, "Used", sold = true, soldAt = 1_000L, observedAt = 9_000L),
+                comp(110.0, "Used", sold = true, observedAt = 9_000L),
+            )
+
+        assertEquals(1_000L, MarketPriceSummary.from(comps, Condition.GOOD)!!.newestAt)
+        assertNull(MarketPriceSummary.from(listOf(comp(100.0, "Used", sold = true, observedAt = 9_000L)), Condition.GOOD)!!.newestAt)
+    }
+
+    @Test
+    fun `asking prices are as fresh as the newest listing seen`() {
+        val comps = listOf(comp(100.0, null, observedAt = 2_000L), comp(120.0, null, observedAt = 7_000L))
+
+        assertEquals(7_000L, MarketPriceSummary.from(comps, Condition.GOOD)!!.newestAt)
+    }
+
     private fun comp(
         price: Double,
         condition: String?,
         sold: Boolean = false,
         soldAt: Long? = null,
+        observedAt: Long? = null,
     ) = MarketComp(
         platformKey = "ebay",
         title = "Sony WH-1000XM4",
@@ -124,5 +144,6 @@ class MarketPriceSummaryTest {
         sourceUrl = "https://www.ebay.com/itm/$price-$condition",
         condition = condition,
         soldAtEpoch = soldAt,
+        observedAtEpoch = observedAt,
     )
 }
