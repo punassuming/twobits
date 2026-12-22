@@ -102,6 +102,45 @@ class DeepResearchResultTest {
 
     private fun seed() = SearchEvidence(providerKey = "searchapi", soldCapable = true)
 
+    @Test
+    fun matchesThatCantBePricedAreListedWithTheReason() {
+        // Phone test: "no listings match" headline while the summary described a match.
+        val store = EvidenceStore()
+        store.add(NewEvidence("web_search", "Sony remote with Netflix and Prime", "https://www.mercari.com/us/item/m1", "mercari", snippet = "Great shape"))
+        store.add(NewEvidence("web_search", "Sony RMT-TX100U at a retailer", "https://shop.example/rmt-tx100u", null, 14.0))
+        store.add(NewEvidence("web_search", "Sony RMT-TX102U", "https://offerup.com/item/detail/2", "offerup", 9.0))
+        store.setVerdict("e1", Verdict.MATCH, "same four shortcuts")
+        store.setVerdict("e2", Verdict.MATCH, "same model")
+        store.setVerdict("e3", Verdict.MATCH, "same layout")
+
+        val finish =
+            JsonObject().apply {
+                add(
+                    "matches",
+                    JsonArray().apply {
+                        add("e1")
+                        add("e2")
+                    },
+                )
+                addProperty("summary", "One remote looks the same.")
+                addProperty("confidence", 20)
+                addProperty("missing_detail", "the model number on the back label (RMT-TX100U or RMT-TX102U)")
+            }
+        val result = buildDeepResearchResult(run(store, matches = emptyList()).copy(finish = finish), seed())
+
+        val info = result.research.deepResearch!!
+        assertTrue(result.research.comps.isEmpty())
+        assertEquals(
+            listOf(
+                "No price shown in the listing's text",
+                "Not a resale marketplace listing, so it can't set a resale price",
+                "Judged a match but not used in the final answer",
+            ),
+            info.unusableMatches!!.map { it.reason },
+        )
+        assertEquals("the model number on the back label (RMT-TX100U or RMT-TX102U)", info.missingDetail)
+    }
+
     private fun run(
         store: EvidenceStore,
         matches: List<String>,

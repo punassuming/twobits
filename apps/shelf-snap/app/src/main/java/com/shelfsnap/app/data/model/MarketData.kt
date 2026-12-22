@@ -83,6 +83,13 @@ data class DeepResearchInfo(
     val stoppedAtLimit: Boolean = false,
     /** Set when the agent couldn't finish and today's one-step estimate is shown instead. */
     val fallbackReason: String? = null,
+    /**
+     * Listings the agent called a match that code couldn't price from: no price it could confirm,
+     * or not a resale marketplace listing. Null in research saved before this existed.
+     */
+    val unusableMatches: List<RejectedListing>? = null,
+    /** What would pin down the exact item, in the agent's words, e.g. the model number on the back. */
+    val missingDetail: String? = null,
 )
 
 /** A search result the agent set aside, e.g. "lot of 3" or "8 qt, not 6 qt". */
@@ -118,6 +125,11 @@ data class MarketQuery(
     val legitResultCount: Int = 0,
     /** Provider-specific failure for this attempt; null for successful empty results. */
     val error: String? = null,
+    /**
+     * A few of the result links that weren't recognized as listings (search or category pages,
+     * other countries' sites), so "8 found, none recognized" can be checked. Null in older research.
+     */
+    val unrecognizedUrls: List<String>? = null,
 )
 
 /**
@@ -131,8 +143,10 @@ data class PageReadOutcome(
     val marketplace: String,
     val url: String,
     val verified: Boolean,
-    /** Null when [verified]; a short human-readable reason otherwise, e.g. "page too short (140 chars)" or a matched dead-page phrase. */
+    /** Null when [verified]; a short human-readable reason otherwise, e.g. a blocked page or a matched dead-page phrase. */
     val reason: String? = null,
+    /** True when the page couldn't be read at all (blocked, sign-in wall, empty), as opposed to read and found not to be a live listing. */
+    val unreadable: Boolean = false,
 )
 
 /**

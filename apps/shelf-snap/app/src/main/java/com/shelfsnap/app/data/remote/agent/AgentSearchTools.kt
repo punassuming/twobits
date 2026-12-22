@@ -3,7 +3,9 @@ package com.shelfsnap.app.data.remote.agent
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.remote.isUnreadablePage
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
@@ -147,6 +149,8 @@ private suspend fun searchAndRecord(
     toolName: String,
     query: String,
     context: ToolContext,
+    place: String = "the web",
+    shownQuery: String = query,
 ): ToolOutcome {
     val found =
         backend
@@ -160,7 +164,23 @@ private suspend fun searchAndRecord(
             addProperty("query", query)
             add("results", compactEvidenceJson(records))
         }
-    return ToolOutcome.Ok(result, "${backend.label}: ${records.size} results for \"${query.take(QUERY_LABEL_CHARS)}\"")
+    val count = "${records.size} result${if (records.size == 1) "" else "s"}"
+    return ToolOutcome.Ok(result, "Searched $place for \"${shortLabel(shownQuery)}\": $count")
+}
+
+/**
+ * Shortens text for a step label at a word boundary, with an ellipsis when cut. The phone test
+ * showed steps ending in "site:me" and "site:fa" because the label was cut mid-word and included
+ * the site: filter.
+ */
+internal fun shortLabel(
+    text: String,
+    max: Int = QUERY_LABEL_CHARS,
+): String {
+    val clean = text.trim().replace(Regex("\\s+"), " ")
+    if (clean.length <= max) return clean
+    val cut = clean.take(max).substringBeforeLast(' ').ifBlank { clean.take(max) }
+    return cut.trimEnd(',', '.', ';', ':', '-') + "…"
 }
 
 /** `web_search(query)`: a general web search for spec checks, other names and prices. */
@@ -178,7 +198,7 @@ class WebSearchTool(
     override val providerKey get() = backend.providerKey
     override val costUsd get() = backend.costUsd
 
-    override fun progressLabel(args: JsonObject): String = "Searching the web for \"${args.stringArg("query").orEmpty().take(QUERY_LABEL_CHARS)}\""
+    override fun progressLabel(args: JsonObject): String = "Searching the web for \"${shortLabel(args.stringArg("query").orEmpty())}\""
 
     override suspend fun call(
         args: JsonObject,
@@ -217,7 +237,7 @@ class MarketplaceSearchTool(
 
     override fun progressLabel(args: JsonObject): String {
         val platform = Platform.fromKey(args.stringArg("platform").orEmpty())?.displayName ?: "a marketplace"
-        return "Searching $platform for \"${args.stringArg("query").orEmpty().take(QUERY_LABEL_CHARS)}\""
+        return "Searching $platform for \"${shortLabel(args.stringArg("query").orEmpty())}\""
     }
 
     override suspend fun call(
@@ -229,7 +249,8 @@ class MarketplaceSearchTool(
         val site =
             AGENT_MARKETPLACES[args.stringArg("platform")]
                 ?: return ToolOutcome.Failed("platform must be one of ${platforms.joinToString()}", retryable = true)
-        return searchAndRecord(backend, spec.name, "$query site:$site", context)
+        val place = Platform.fromKey(args.stringArg("platform").orEmpty())?.displayName ?: "a marketplace"
+        return searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query)
     }
 }
 
@@ -239,6 +260,8 @@ class ReadPageTool(
     private val readerKey: String,
     private val readerLabel: String,
     private val rejectionReason: (String) -> String?,
+    /** Each page read, readable or not, for the Debug info's page list. */
+    private val onOutcome: (PageReadOutcome) -> Unit = {},
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -252,7 +275,7 @@ class ReadPageTool(
     override val costUsd get() = READ_COST_USD
     override val countsAsPageRead get() = true
 
-    override fun progressLabel(args: JsonObject): String = "Opening listing ${args.stringArg("id").orEmpty()}"
+    override fun progressLabel(args: JsonObject): String = "Opening a listing to check it"
 
     override suspend fun call(
         args: JsonObject,
@@ -261,16 +284,35 @@ class ReadPageTool(
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = true)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("No evidence with id $id", retryable = false)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
-        val text =
-            reader.read(record.url, readerKey, PAGE_CHARS)
-                ?: return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
+        val marketplace = platformName(record)
+        val text = reader.read(record.url, readerKey, PAGE_CHARS)
+        if (text == null) {
+            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = "the reader returned nothing", unreadable = true))
+            return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
+        }
         val reason = rejectionReason(text)
-        val excerpt = text.take(EXCERPT_CHARS)
-        // Keep the whole page text read, not just the excerpt the model sees, so a price the
-        // model reads further down can still be confirmed against it (see confirmedPrice).
-        context.evidence.update(id) { it.copy(snippet = text.take(PAGE_CHARS), pageVerified = reason == null) }
-        return ToolOutcome.Ok(pageResult(record, excerpt, text, reason), "Opened ${platformName(record)} listing $id")
+        val unreadable = isUnreadablePage(text)
+        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable))
+        val label = shortLabel(record.title, max = TITLE_LABEL_CHARS)
+        if (unreadable) {
+            // A blocked or sign-in page says nothing about the listing. Keep the search snippet
+            // as it was: replacing it with the wall's text threw away the price the snippet showed.
+            return ToolOutcome.Ok(unreadableResult(record), "Couldn't read the $marketplace listing \"$label\"")
+        }
+        // Keep the search snippet and add the page text, so a price shown in either can be
+        // confirmed (see confirmedPrice).
+        context.evidence.update(id) {
+            it.copy(snippet = it.snippet + "\n" + text, pageVerified = reason == null)
+        }
+        return ToolOutcome.Ok(pageResult(record, text.take(EXCERPT_CHARS), text, reason), "Opened the $marketplace listing \"$label\"")
     }
+
+    private fun unreadableResult(record: Evidence): JsonObject =
+        JsonObject().apply {
+            addProperty("id", record.id)
+            addProperty("live_listing", false)
+            addProperty("problem", "The page couldn't be read (blocked or behind a sign-in). Judge it from its search snippet.")
+        }
 
     private fun pageResult(
         record: Evidence,
@@ -287,7 +329,7 @@ class ReadPageTool(
             addProperty("excerpt", excerpt)
         }
 
-    private fun platformName(record: Evidence): String = record.platform?.let { Platform.fromKey(it)?.displayName } ?: "a"
+    private fun platformName(record: Evidence): String = record.platform?.let { Platform.fromKey(it)?.displayName } ?: "web"
 }
 
 private fun ebayRefusal() =
@@ -315,7 +357,8 @@ internal val AGENT_MARKETPLACES: Map<String, String> =
     )
 
 private const val RESULTS_PER_SEARCH = 8
-private const val QUERY_LABEL_CHARS = 48
+private const val QUERY_LABEL_CHARS = 60
+private const val TITLE_LABEL_CHARS = 48
 private const val READ_COST_USD = 0.001
 private const val PAGE_CHARS = 6_000
 private const val EXCERPT_CHARS = 1_200

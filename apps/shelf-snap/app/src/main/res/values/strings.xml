@@ -114,7 +114,12 @@
         <item quantity="one">%1$d listing set aside</item>
         <item quantity="other">%1$d listings set aside</item>
     </plurals>
-    <string name="deep_research_usage">%1$d extra searches · %2$d pages opened · about $%3$.3f</string>
+    <string name="deep_research_usage">%1$d more searches · %2$d pages opened · about $%3$.3f</string>
+    <string name="deep_research_missing_detail">To price this exactly: %1$s</string>
+    <plurals name="deep_research_unusable">
+        <item quantity="one">1 match without a usable price</item>
+        <item quantity="other">%d matches without a usable price</item>
+    </plurals>
     <string name="deep_research_stopped_at_limit">Reached this run\'s search limit, so the price uses what was found by then.</string>
     <string name="deep_research_near_match">Close but not the same: %1$s</string>
     <string name="deep_research_no_reason">Not this item</string>
@@ -149,6 +154,8 @@
     <string name="research_price">Research price</string>
     <string name="researching_price">Researching price…</string>
     <string name="no_market_research">No price research yet. Tap “Research price” to gather comparable listings and a suggested price.</string>
+    <string name="match_without_price">Deep research found 1 matching listing but couldn’t price from it (the reason is below), so there’s no price yet.</string>
+    <string name="matches_without_price">Deep research found %1$d matching listings but couldn’t price from them (the reasons are below), so there’s no price yet.</string>
     <string name="no_matching_listings">This research found no listings that match the item, so there’s no price yet. The details below show what was searched and what it cost.</string>
     <string name="last_researched">Last researched %1$s</string>
     <string name="confidence_percent">%1$d%% confidence</string>
@@ -166,7 +173,7 @@
         <item quantity="other">Bars: %1$d listing prices · Circle: average</item>
     </plurals>
     <string name="search_results_verified">Based on %1$d web results via %2$s</string>
-    <string name="search_results_no_comps">%1$d web results via %2$s contained no verified sold prices.</string>
+    <string name="search_results_no_comps">%1$d web results via %2$s, but none matched this item with a price.</string>
     <string name="search_failed_ai_only">Web search failed — AI estimate only. %1$s</string>
     <string name="search_no_results_ai_only">%1$s returned no results — AI estimate only.</string>
 

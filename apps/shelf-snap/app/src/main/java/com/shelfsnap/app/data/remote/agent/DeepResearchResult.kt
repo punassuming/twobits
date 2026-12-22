@@ -62,20 +62,51 @@ internal fun buildDeepResearchResult(
             searchError = seed.error.takeIf { run.evidence.all().isEmpty() },
             soldDataUnavailable = run.evidence.all().isNotEmpty() && !seed.soldCapable && comps.none { it.sold },
             deepResearch =
-                deepResearchInfo(
-                    run,
-                    finish
-                        ?.get("summary")
-                        ?.takeIf { it.isJsonPrimitive }
-                        ?.asString
-                        .orEmpty(),
-                ),
+                deepResearchInfo(run, finish.stringField("summary"))
+                    .copy(
+                        unusableMatches = unusableMatches(run.evidence, cited, comps),
+                        missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
+                    ),
         )
     return PriceResearchResult(
         research = research,
         suggestedValue = pricing?.median,
         hasWebEvidence = run.evidence.all().isNotEmpty(),
     )
+}
+
+private fun com.google.gson.JsonObject?.stringField(name: String): String =
+    this
+        ?.get(name)
+        ?.takeIf { it.isJsonPrimitive }
+        ?.asString
+        .orEmpty()
+
+/**
+ * Listings the agent judged a match that didn't become comps, with why. Without this a run could
+ * say "no listings match" while the agent's summary described a match (phone test, Sony remote).
+ */
+internal fun unusableMatches(
+    evidence: EvidenceStore,
+    cited: List<String>,
+    comps: List<MarketComp>,
+): List<RejectedListing> {
+    val used = comps.map { it.sourceUrl }.toSet()
+    val citedIds = cited.map { it.trim() }.toSet()
+    val verdicts = evidence.verdicts()
+    val candidates = (evidence.validMatches(cited) + evidence.all().filter { verdicts[it.id]?.verdict == Verdict.MATCH }).distinctBy { it.id }
+    return candidates
+        .filter { it.url !in used }
+        .map { record ->
+            val reason =
+                when {
+                    record.platform?.let { Platform.fromKey(it) } == null -> "Not a resale marketplace listing, so it can't set a resale price"
+                    confirmedPrice(record, verdicts[record.id]?.statedPrice) == null -> "No price shown in the listing's text"
+                    record.id !in citedIds -> "Judged a match but not used in the final answer"
+                    else -> "Not used"
+                }
+            RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason)
+        }
 }
 
 /** The cited, accepted records as comps, each with a price code could confirm. */

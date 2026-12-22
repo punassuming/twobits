@@ -15,13 +15,24 @@ internal val PRICE_FINISH_SPEC =
         name = "finish",
         description =
             "Give your answer. List the evidence ids of the listings that are this item and fit to price it " +
-                "from. Code computes the prices from those listings, so don't state prices here.",
+                "from. Code computes the prices from those listings, so don't state, estimate or hint at a " +
+                "price anywhere in this answer.",
         parameters =
             Schema.obj(
                 mapOf(
                     "matches" to Schema.array(Schema.string("Evidence id, e.g. e3"), "Ids of listings that are this exact item"),
-                    "summary" to Schema.string("One or two plain sentences on what you found, for the seller"),
+                    "summary" to
+                        Schema.string(
+                            "One or two plain sentences on what you found, for the seller. Describe the listings, " +
+                                "not a price or an estimate.",
+                        ),
                     "confidence" to Schema.integer("0 to 100: how well the matches pin down the price"),
+                    "missing_detail" to
+                        Schema.string(
+                            "Only when the exact item can't be told apart from close variants: what the seller " +
+                                "could check to settle it, with the candidate models you saw, e.g. 'the model " +
+                                "number on the back label (RMT-TX100U or RMT-TX102U)'",
+                        ),
                 ),
                 required = listOf("matches", "summary", "confidence"),
             ),
@@ -40,10 +51,15 @@ internal fun priceAgentSystemPrompt(): String =
       for lots, bundles, parts-only or broken units, wrong variants, accessories alone, wanted
       ads, non-US listings and anything that isn't a listing. Give a short reason each time.
     - When a result is a match but has no price field, add the price exactly as its text shows it.
+      A match with no price in its fields or text, or with no platform, can't be priced from, so
+      look for another.
+    - When the item has no model and the results show several close models, say which detail
+      would settle it in finish's missing_detail instead of guessing.
     - If you have fewer than 3 matches, search again: drop words, try the model number alone, try
       another marketplace. Open a listing with read_page only when its details decide whether it
       matches or what it sold for.
-    - Sold listings are the best evidence; active listings show the competition.
+    - Sold listings are the best evidence; active listings show the competition. A page that
+      couldn't be read says nothing about the listing; judge it from its snippet.
     - Stop when you have about 3 to 6 consistent matches, or when searching more won't help, and
       call finish with the ids of the matches. Never invent ids. You can't search eBay or open eBay
       pages; judge the eBay results already in the evidence.

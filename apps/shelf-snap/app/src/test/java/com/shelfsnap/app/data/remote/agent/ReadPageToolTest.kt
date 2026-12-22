@@ -1,6 +1,7 @@
 package com.shelfsnap.app.data.remote.agent
 
 import com.google.gson.JsonObject
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.twobits.agent.EvidenceStore
 import com.twobits.agent.NewEvidence
@@ -9,6 +10,7 @@ import com.twobits.agent.ToolOutcome
 import com.twobits.agent.Verdict
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +29,7 @@ class ReadPageToolTest {
                 }
             val store = EvidenceStore()
             store.add(NewEvidence("web_search", "Instant Pot Duo", "https://www.mercari.com/us/item/m9", "mercari"))
-            val tool = ReadPageTool(reader, "key", "Jina AI Reader") { null }
+            val tool = ReadPageTool(reader, "key", "Jina AI Reader", rejectionReason = { null })
 
             val outcome = tool.call(JsonObject().apply { addProperty("id", "e1") }, ToolContext(store))
 
@@ -36,5 +38,33 @@ class ReadPageToolTest {
             store.setVerdict("e1", Verdict.MATCH, "same", statedPrice = 47.5)
             val comps = compsFrom(store, listOf("e1"))
             assertEquals(47.5, comps.single().price, 0.001)
+        }
+
+    @Test
+    fun blockedPageKeepsTheSnippetPriceAndCountsAsUnreadable() =
+        runTest {
+            // eBay and OfferUp pages came back at 155 and 185 characters in a phone test.
+            val reader =
+                object : PageReaderService {
+                    override suspend fun read(
+                        pageUrl: String,
+                        apiKey: String,
+                        maxChars: Int,
+                    ): String = "Please verify you are a human to continue."
+                }
+            val store = EvidenceStore()
+            store.add(NewEvidence("web_search", "Sony RMT-TX100U remote", "https://offerup.com/item/detail/1", "offerup", snippet = "Sony remote \$12 pickup"))
+            val outcomes = mutableListOf<PageReadOutcome>()
+            val tool =
+                ReadPageTool(reader, "key", "Jina AI Reader", rejectionReason = { "blocked" }, onOutcome = { outcomes.add(it) })
+
+            val outcome = tool.call(JsonObject().apply { addProperty("id", "e1") }, ToolContext(store))
+
+            assertTrue(outcome is ToolOutcome.Ok)
+            assertTrue((outcome as ToolOutcome.Ok).summary.startsWith("Couldn't read the OfferUp listing"))
+            assertTrue(outcomes.single().unreadable)
+            assertFalse(store.get("e1")!!.pageVerified)
+            store.setVerdict("e1", Verdict.MATCH, "same", statedPrice = 12.0)
+            assertEquals(12.0, compsFrom(store, listOf("e1")).single().price, 0.001)
         }
 }
