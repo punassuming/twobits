@@ -176,6 +176,13 @@ fun compactEvidenceJson(
                     if (record.condition.isNotBlank()) addProperty("condition", record.condition)
                     if (record.pageVerified) addProperty("page_read", true)
                     if (record.snippet.isNotBlank()) addProperty("snippet", record.snippet.take(snippetChars))
+                    // The snippet is cut short for the prompt, but a read page's price is usually
+                    // further down. Give the model every dollar amount code can confirm, so a
+                    // match without a price field can still be priced (see textMentionsPrice).
+                    if (record.price == null) {
+                        val amounts = dollarAmounts(record.title + "\n" + record.snippet).distinct().take(MAX_AMOUNTS_SHOWN)
+                        if (amounts.isNotEmpty()) add("dollar_amounts_in_text", JsonArray().apply { amounts.forEach { add(it) } })
+                    }
                 },
             )
         }
@@ -206,3 +213,4 @@ private const val PRICE_TOLERANCE = 0.005
 
 const val DEFAULT_SNIPPET_CHARS = 200
 private const val MAX_TITLE_CHARS = 140
+private const val MAX_AMOUNTS_SHOWN = 6

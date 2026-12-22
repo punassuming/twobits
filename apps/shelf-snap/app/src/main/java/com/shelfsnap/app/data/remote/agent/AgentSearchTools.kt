@@ -347,12 +347,16 @@ internal fun searchCostUsd(provider: SearchProvider): Double =
         SearchProvider.NONE -> 0.0
     }
 
-/** Marketplaces the agent may search, by [Platform] key, with the `site:` scope for each. */
+/**
+ * Marketplaces the agent may search, by [Platform] key, with the `site:` scope for each. The
+ * scopes match the standard searches' (listing pages only): a bare domain returned brand,
+ * category and search pages that can't be priced from.
+ */
 internal val AGENT_MARKETPLACES: Map<String, String> =
     linkedMapOf(
-        "mercari" to "mercari.com",
-        "offerup" to "offerup.com",
-        "fbmarket" to "facebook.com/marketplace",
+        "mercari" to "mercari.com/us/item",
+        "offerup" to "offerup.com/item",
+        "fbmarket" to "facebook.com/marketplace/item",
         "craigslist" to "craigslist.org",
     )
 

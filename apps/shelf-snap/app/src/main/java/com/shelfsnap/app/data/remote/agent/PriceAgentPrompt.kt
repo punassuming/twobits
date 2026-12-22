@@ -50,7 +50,8 @@ internal fun priceAgentSystemPrompt(): String =
       a single unit, comparable condition); "near_match" for a close variant or bundle; "reject"
       for lots, bundles, parts-only or broken units, wrong variants, accessories alone, wanted
       ads, non-US listings and anything that isn't a listing. Give a short reason each time.
-    - When a result is a match but has no price field, add the price exactly as its text shows it.
+    - When a result is a match but has no price field, add the price exactly as its text shows it;
+      dollar_amounts_in_text lists the amounts its text holds, including page text you can't see.
       A match with no price in its fields or text, or with no platform, can't be priced from, so
       look for another.
     - When the item has no model and the results show several close models, say which detail

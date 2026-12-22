@@ -8,6 +8,11 @@
 
 ### Fixes
 
+**Deep research** — fewer results lost before the model sees them:
+* searches keep accented and non-Latin letters, so "Pokémon" and Japanese titles search whole
+* the research model sees every price in a listing's text, not just the first lines
+* its follow-up marketplace searches look only at listing pages, like the standard searches
+
 ## 1.34.7 (2026-12-22)
 
 ### Features

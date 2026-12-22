@@ -231,6 +231,23 @@ class AgentHarnessTest {
     }
 
     @Test
+    fun promptEvidenceShowsAmountsFromTextBeyondTheSnippetCut() {
+        // A read page's price sits past the 200 characters of snippet the model sees.
+        val store = EvidenceStore()
+        val page = "Sony remote. " + "Details. ".repeat(40) + "Price \$14.99"
+        store.add(NewEvidence("seed", "Sony RMT-TX100U", "https://www.mercari.com/us/item/m1", "mercari", snippet = page))
+        store.add(NewEvidence("seed", "Priced remote", "https://www.mercari.com/us/item/m2", "mercari", price = 20.0, snippet = "\$20"))
+
+        val json = compactEvidenceJson(store.all())
+
+        val first = json[0].asJsonObject
+        assertFalse(first.get("snippet").asString.contains("14.99"))
+        assertEquals(14.99, first.getAsJsonArray("dollar_amounts_in_text")[0].asDouble, 0.001)
+        // A record with a price field doesn't need the list.
+        assertFalse(json[1].asJsonObject.has("dollar_amounts_in_text"))
+    }
+
+    @Test
     fun statedPriceIsRecordedWithTheVerdict() =
         runTest {
             val evidence = EvidenceStore()

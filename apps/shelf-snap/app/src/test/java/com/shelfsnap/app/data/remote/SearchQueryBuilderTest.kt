@@ -79,4 +79,31 @@ class SearchQueryBuilderTest {
         )
         assertEquals(listOf("\"Lego 75192\" site:ebay.com/itm for sale"), plan.structuredExtra)
     }
+
+    @Test
+    fun accentedWordsStayWhole() {
+        // Codex on #243: an ASCII-only pattern split "Pokémon" into "Pok" and "mon".
+        val item = Item(brand = "Nintendo", title = "Pokémon Écarlate jeu Switch", category = "Video games")
+
+        val terms = buildSearchTerms(item)
+
+        assertEquals("Nintendo", terms.identity)
+        assertEquals(listOf("Pokémon", "Écarlate", "jeu", "Switch"), terms.keywords)
+    }
+
+    @Test
+    fun japaneseTitleStillGivesSearchWords() {
+        val item = Item(title = "ソニー テレビ リモコン", description = "動作確認済み", category = "Electronics")
+
+        val descriptor = buildSearchTerms(item).descriptor
+
+        assertEquals("ソニー テレビ リモコン 動作確認済み", descriptor)
+    }
+
+    @Test
+    fun accentedModelNumberIsFound() {
+        val item = Item(brand = "Café", title = "Café Espresso CE-2000ü machine")
+
+        assertEquals("Café CE-2000ü", buildSearchTerms(item).identity)
+    }
 }
