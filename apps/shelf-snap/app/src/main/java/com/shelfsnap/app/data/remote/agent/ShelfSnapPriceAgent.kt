@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -116,10 +117,11 @@ class ShelfSnapPriceAgent
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
             val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
+            val agentReads = java.util.Collections.synchronizedList(mutableListOf<PageReadOutcome>())
             onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
             val run =
                 AgentHarness(adapterFactory(request)).run(
-                    request = agentRequest(request, seed, evidence),
+                    request = agentRequest(request, seed, evidence, agentReads),
                     onProgress = { label -> onProgress(progressFor(label, seed)) },
                     onEvent = { event -> logEvent(event, request, usage) },
                 )
@@ -131,7 +133,7 @@ class ShelfSnapPriceAgent
                 }
             val totals = usage.list()
             debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
-            return result.withDebug(seed, run, request, startedAt, totals)
+            return result.withDebug(seed, run, request, startedAt, totals, agentReads.toList())
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.let { "${it.displayName} Reader" }
@@ -197,11 +199,12 @@ class ShelfSnapPriceAgent
             request: DeepResearchRequest,
             seed: SearchEvidence,
             evidence: EvidenceStore,
+            agentReads: MutableList<PageReadOutcome>,
         ): AgentRunRequest =
             AgentRunRequest(
                 systemPrompt = priceAgentSystemPrompt(),
                 userMessage = priceAgentUserMessage(request.item, evidence.all(), request.budget),
-                tools = buildTools(request),
+                tools = buildTools(request, agentReads),
                 finishSpec = PRICE_FINISH_SPEC,
                 budget = request.budget,
                 modelPrice = modelPriceFor(request.model),
@@ -210,7 +213,10 @@ class ShelfSnapPriceAgent
                 seedCostUsd = seedCostUsd(seed, request),
             )
 
-        private fun buildTools(request: DeepResearchRequest): List<AgentTool> {
+        private fun buildTools(
+            request: DeepResearchRequest,
+            agentReads: MutableList<PageReadOutcome>,
+        ): List<AgentTool> {
             val backend = searchBackend(request) ?: return emptyList()
             val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), WebSearchTool(backend))
             val readerProvider = request.readerProvider
@@ -222,6 +228,7 @@ class ShelfSnapPriceAgent
                         readerKey = readerKey,
                         readerLabel = "${readerProvider.displayName} Reader",
                         rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                        onOutcome = { agentReads.add(it) },
                     ),
                 )
             }
@@ -286,14 +293,18 @@ class ShelfSnapPriceAgent
             request: DeepResearchRequest,
             startedAt: Long,
             usage: List<ServiceUsage>,
+            agentReads: List<PageReadOutcome>,
         ): PriceResearchResult {
             if (error != null) return this
+            // Every page opened in the run, before and during Deep research, so the Debug info's
+            // page list, its count and the reader's call count agree.
+            val allReads = seed.pageOutcomes + agentReads
             val debug =
                 (research.debug ?: MarketResearchDebug())
                     .copy(
                         queries = seed.queries,
-                        pagesRead = seed.pagesRead + run.pageReads,
-                        pageOutcomes = seed.pageOutcomes,
+                        pagesRead = allReads.count { !it.unreadable },
+                        pageOutcomes = allReads,
                         searchMs = seed.searchMs,
                         readMs = seed.readMs,
                         synthesisMs = run.durationMs,
@@ -370,7 +381,12 @@ internal fun parseProRunGrant(
 private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
     buildList {
         add(TraceStep(StepKind.SEED, "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"))
-        if (seed.pagesRead > 0) add(TraceStep(StepKind.SEED, "Opened ${seed.pagesRead} listings to confirm them"))
+        val opened = seed.pageOutcomes.size
+        if (opened > 0) {
+            val readable = seed.pageOutcomes.count { !it.unreadable }
+            val unreadableNote = if (readable < opened) ", ${opened - readable} couldn't be read" else ""
+            add(TraceStep(StepKind.SEED, "Opened $opened listings to check them$unreadableNote"))
+        }
     }
 
 private fun seedCostUsd(

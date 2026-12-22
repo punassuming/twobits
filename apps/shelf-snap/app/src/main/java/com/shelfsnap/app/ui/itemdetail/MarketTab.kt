@@ -148,8 +148,21 @@ fun MarketTab(
             // research rejected and what it cost. Show those instead of a blank screen, which
             // is all a phone test saw after a run that matched nothing.
             val ranResearch = research.retrievedAt > 0 || research.debug != null || research.deepResearch != null
+            // Deep research can call a listing a match that code can't price (no price shown).
+            // Say so, instead of "no listings match" next to a summary describing a match.
+            val unusableMatches =
+                research.deepResearch
+                    ?.unusableMatches
+                    .orEmpty()
+                    .size
             Text(
-                text = stringResource(if (ranResearch) R.string.no_matching_listings else R.string.no_market_research),
+                text =
+                    when {
+                        unusableMatches == 1 -> stringResource(R.string.match_without_price)
+                        unusableMatches > 1 -> stringResource(R.string.matches_without_price, unusableMatches)
+                        ranResearch -> stringResource(R.string.no_matching_listings)
+                        else -> stringResource(R.string.no_market_research)
+                    },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -536,6 +549,16 @@ private fun QueryRow(query: MarketQuery) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        // A few of the links that weren't listings, so "none recognized" can be checked.
+        query.unrecognizedUrls.orEmpty().forEach { url ->
+            Text(
+                text = "not a listing: $url",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -565,7 +588,12 @@ private fun PageOutcomeRow(outcome: PageReadOutcome) {
                     )
                 }
                 Text(
-                    text = if (outcome.verified) "Verified" else (outcome.reason ?: "Rejected"),
+                    text =
+                        when {
+                            outcome.verified -> "Verified"
+                            outcome.unreadable -> "Couldn't read"
+                            else -> outcome.reason ?: "Not a live listing"
+                        },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (outcome.verified) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
                 )
@@ -579,6 +607,23 @@ private fun PageOutcomeRow(outcome: PageReadOutcome) {
             )
         }
     }
+}
+
+/**
+ * "Pages opened (8): 4 verified, 3 couldn't be read". A blocked or sign-in page is counted
+ * apart from one that was read and found not to be a live listing.
+ */
+internal fun pageReadsHeader(outcomes: List<PageReadOutcome>): String {
+    val verified = outcomes.count { it.verified }
+    val unreadable = outcomes.count { !it.verified && it.unreadable }
+    val other = outcomes.size - verified - unreadable
+    val parts =
+        listOfNotNull(
+            "$verified verified",
+            "$unreadable couldn't be read".takeIf { unreadable > 0 },
+            "$other not live listings".takeIf { other > 0 },
+        )
+    return "Pages opened (${outcomes.size}): ${parts.joinToString(", ")}"
 }
 
 /**
@@ -644,8 +689,12 @@ private fun DebugInfoSection(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DebugSubheader("Timings")
                         TimingRow("Web search", debug.searchMs)
-                        if (debug.pagesRead > 0) TimingRow("Read ${debug.pagesRead} pages (Jina)", debug.readMs)
-                        TimingRow("AI synthesis", debug.synthesisMs)
+                        if (debug.pageOutcomes.isNotEmpty()) {
+                            TimingRow("Opened ${debug.pageOutcomes.size} pages", debug.readMs)
+                        } else if (debug.pagesRead > 0) {
+                            TimingRow("Read ${debug.pagesRead} pages", debug.readMs)
+                        }
+                        TimingRow(if (research.deepResearch != null) "Deep research" else "AI synthesis", debug.synthesisMs)
                         TimingRow("Total", debug.totalMs, bold = true)
                     }
                     if (debug.totalApiCalls > 0) {
@@ -688,7 +737,13 @@ private fun DebugInfoSection(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DebugSubheader("Confidence factors")
-                        FactorRow("Sold listings found", soldCount.toString(), good = soldCount >= 3)
+                        if (soldCount > 0) {
+                            FactorRow("Sold listings found", soldCount.toString(), good = soldCount >= 3)
+                        } else {
+                            // Without a sold-price source every comp is an asking price, so count
+                            // matches rather than always showing "0 sold".
+                            FactorRow("Listings matched", research.comps.size.toString(), good = research.comps.size >= 3)
+                        }
                         FactorRow("Platforms covered", platformCount.toString(), good = platformCount >= 2)
                         FactorRow("Pages read", debug.pagesRead.toString(), good = debug.pagesRead > 0)
                         if (variancePct != null) {
@@ -702,9 +757,8 @@ private fun DebugInfoSection(
                         }
                     }
                     if (debug.pageOutcomes.isNotEmpty()) {
-                        val verifiedCount = debug.pageOutcomes.count { it.verified }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DebugSubheader("Page reads ($verifiedCount/${debug.pageOutcomes.size} verified)")
+                            DebugSubheader(pageReadsHeader(debug.pageOutcomes))
                             debug.pageOutcomes.forEach { PageOutcomeRow(it) }
                         }
                     }

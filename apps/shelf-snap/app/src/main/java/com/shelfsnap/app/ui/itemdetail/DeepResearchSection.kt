@@ -56,7 +56,16 @@ internal fun DeepResearchSection(info: DeepResearchInfo) {
             if (info.summary.isNotBlank()) {
                 Text(info.summary, style = MaterialTheme.typography.bodyMedium)
             }
+            info.missingDetail?.takeIf { it.isNotBlank() }?.let {
+                DeepResearchNote(stringResource(R.string.deep_research_missing_detail, it))
+            }
             if (info.stoppedAtLimit) DeepResearchNote(stringResource(R.string.deep_research_stopped_at_limit))
+            val unusable = info.unusableMatches.orEmpty()
+            if (unusable.isNotEmpty()) {
+                FoldedList(title = pluralStringResource(R.plurals.deep_research_unusable, unusable.size, unusable.size)) {
+                    unusable.forEach { RejectedRow(it) }
+                }
+            }
             if (info.steps.isNotEmpty()) {
                 FoldedList(title = stringResource(R.string.deep_research_steps, info.steps.size)) {
                     info.steps.forEachIndexed { index, step ->
@@ -75,7 +84,9 @@ internal fun DeepResearchSection(info: DeepResearchInfo) {
             }
             if (info.toolCalls > 0 || info.costUsd > 0.0) {
                 Text(
-                    text = stringResource(R.string.deep_research_usage, info.toolCalls, info.pageReads, info.costUsd),
+                    // toolCalls counts page reads too; the phone test showed "8 extra searches" for
+                    // 4 searches and 4 page reads.
+                    text = stringResource(R.string.deep_research_usage, (info.toolCalls - info.pageReads).coerceAtLeast(0), info.pageReads, info.costUsd),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

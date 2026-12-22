@@ -8,6 +8,15 @@
 
 ### Fixes
 
+**Deep research** — clearer when it can't price an item:
+* a listing judged a match but without a usable price is shown with the reason, instead of "no listings match"
+* when close models can't be told apart, it says what to check, such as the model number on the back
+* a blocked or sign-in page no longer wipes the price its search result showed, and counts as "couldn't be read"
+* steps name the marketplace and the listing instead of cut-off search text and internal ids
+* search and page counts agree across the steps, the summary line and Debug info
+* the warning no longer says "no verified sold prices" when the sites searched only show asking prices
+* Debug info lists a few links a search found that weren't listings
+
 ## 1.34.6 (2026-12-21)
 
 ### Features

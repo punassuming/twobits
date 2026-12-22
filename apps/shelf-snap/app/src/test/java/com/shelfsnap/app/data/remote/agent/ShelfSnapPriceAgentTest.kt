@@ -93,6 +93,9 @@ class ShelfSnapPriceAgentTest {
             assertEquals(50.0, research.averageSoldPrice, 0.001)
             assertEquals(listOf("lot of 3", "parts only"), research.deepResearch!!.rejected.map { it.reason })
             assertEquals("Instant Pot Duo 6 qt site:mercari.com", mercariService.queries.single())
+            // Steps name the marketplace and leave out the site: filter and evidence ids.
+            assertTrue(research.deepResearch!!.steps.any { it.startsWith("Searched Mercari for \"Instant Pot Duo 6 qt\"") })
+            assertTrue(research.deepResearch!!.steps.none { it.contains("site:") })
             assertTrue(
                 research.deepResearch!!
                     .steps

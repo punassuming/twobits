@@ -56,7 +56,7 @@ class JinaReaderService
                         .addHeader("X-Return-Format", "text")
                         .addHeader("X-Retain-Images", "none")
                 if (marketplaceHostKey(pageUrl) == "ebay") {
-                    // eBay item pages consistently came back under MIN_CONFIRMED_LISTING_CHARS
+                    // eBay item pages consistently came back under the readable-page minimum (see isUnreadablePage)
                     // (~190-200 chars, near-identical length across unrelated item IDs) via the
                     // Reader's default "auto" engine — the signature of a bot-check/consent
                     // shell, not real content. Forcing headless-Chrome rendering and waiting for

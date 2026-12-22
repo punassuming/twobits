@@ -115,6 +115,18 @@ private data class SearchAttempt(
 )
 
 /**
+ * Pages shorter than this are bot checks, sign-in walls or empty shells, not listings: eBay pages
+ * read through Jina came back at 155 characters in a phone test, every time.
+ */
+private const val MIN_READABLE_PAGE_CHARS = 300
+
+/** Unrecognized result links kept per query for the Debug info. */
+private const val MAX_UNRECOGNIZED_URLS = 3
+
+/** True when a page reader's text is too short to be the listing itself (blocked or signed out). */
+internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS
+
+/**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
  *
  * Serper/Jina/Brave return bare title+url+snippet, so without this every result from them
@@ -660,6 +672,12 @@ class PriceResearchService
                         resultCount = attempt.results.size,
                         legitResultCount = attempt.results.count { it.platformKey != null },
                         error = attempt.error,
+                        unrecognizedUrls =
+                            attempt.results
+                                .filter { it.platformKey == null }
+                                .map { it.url }
+                                .take(MAX_UNRECOGNIZED_URLS)
+                                .ifEmpty { null },
                     ),
                 )
             }
@@ -786,6 +804,7 @@ class PriceResearchService
                                                                 url = merged[i].url,
                                                                 verified = isMatch,
                                                                 reason = rejectionReason,
+                                                                unreadable = isUnreadablePage(text),
                                                             )
                                                     }
                                                 }.map { it.await() }
@@ -923,9 +942,8 @@ class PriceResearchService
          * specific dead-page phrase, or a genuine mix, rather than just "0 confirmed".
          */
         internal fun confirmedListingRejectionReason(text: String): String? {
-            val trimmedLength = text.trim().length
-            if (trimmedLength < MIN_CONFIRMED_LISTING_CHARS) {
-                return "page too short ($trimmedLength chars, need $MIN_CONFIRMED_LISTING_CHARS+)"
+            if (isUnreadablePage(text)) {
+                return "couldn't read the page: blocked or behind a sign-in (${text.trim().length} chars)"
             }
             val lower = text.lowercase()
             val matchedPhrase = DEAD_PAGE_PHRASES.firstOrNull { lower.contains(it) }
@@ -1403,14 +1421,6 @@ class PriceResearchService
              * ranked highest overall.
              */
             private const val READS_PER_MARKETPLACE = 2
-
-            /**
-             * Below this length, a Jina Reader response is treated as a failed read rather than
-             * a real listing — dead-listing and bot-block pages tend to be short (a redirect
-             * notice, a captcha prompt) where a real listing page has a title, price,
-             * description, and often related items.
-             */
-            private const val MIN_CONFIRMED_LISTING_CHARS = 300
 
             /**
              * Phrases indicating the Reader loaded a dead listing or a bot-block page rather
