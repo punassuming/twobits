@@ -135,8 +135,10 @@ internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatch
 
 private val BUNDLE_WORDS =
     Regex(
-        """\b(lot|lots|bundle|bundled|set of|pair|pairs|bulk|\d+\s*(pack|pk|pcs|pieces|count|ct|units)|(\d+|two|three|four|five|six)[- ]pack|pack of|x\s*\d+|\d+\s*x)\b""",
-        RegexOption.IGNORE_CASE,
+        // Quantity words only. "x2" and "2x" are lowercase and joined, so model and spec text
+        // like "iPhone X 64 GB" or "1080x720" isn't read as a quantity; "pair" is left out
+        // because remotes and headphones "pair" with things.
+        """(?i:\b(lot|lots|bundle|bundled|set of|bulk|pack of|\d+\s*(pack|pk|pcs|pieces|count|ct|units)|(two|three|four|five|six)[- ]pack)\b)|\bx[2-9]\b|\b[2-9]x\b""",
     )
 
 /** The cited, accepted records as comps, each with a price code could confirm. */

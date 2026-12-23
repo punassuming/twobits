@@ -14,7 +14,7 @@
 * its follow-up marketplace searches look only at listing pages, like the standard searches
 * Google redirect links from Serper are unwrapped, so most first-round results count as listings again
 * Craigslist post pages in the newer `/view/d/` form are recognized
-* when nothing matches exactly, a rough range from close single-item variants (no bundles or lots) is shown, clearly not the item's price
+* when nothing matches exactly, a rough range from close single-item variants is shown (bundles, lots and multi-packs are left out), clearly not the item's price
 * the footer counts only the pages Deep research itself opened ("more pages opened"), matching the debug totals
 * a listing of the same brand and kind with the item's features can count as a match when the item's own model is unknown
 

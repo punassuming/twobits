@@ -55,6 +55,11 @@ class DeepResearchResultTest {
         assertTrue(looksLikeBundle("bundle of three"))
         assertFalse(looksLikeBundle("Sony RMF-TX800U voice remote"))
         assertFalse(looksLikeBundle("Sony Bravia remote, works great"))
+        assertTrue(looksLikeBundle("Sony remote x2"))
+        assertFalse(looksLikeBundle("Apple iPhone X 64 GB unlocked"))
+        assertFalse(looksLikeBundle("Apple iPhone X 256 GB unlocked"))
+        assertFalse(looksLikeBundle("Monitor 1920x1080"))
+        assertFalse(looksLikeBundle("Voice remote, easy to pair"))
     }
 
     @Test
