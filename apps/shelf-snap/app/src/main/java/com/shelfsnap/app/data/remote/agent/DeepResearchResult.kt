@@ -122,11 +122,22 @@ internal fun variantRange(evidence: EvidenceStore): VariantPriceRange? {
         evidence
             .all()
             .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH && it.platform?.let(Platform::fromKey) != null }
+            // The prompt allows near_match for a bundle too; a bundle's price isn't one item's.
+            .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
             .mapNotNull { confirmedPrice(it, verdicts[it.id]?.statedPrice) }
     if (prices.size < MIN_VARIANT_PRICES) return null
     val stats = RobustPriceStats.of(prices) ?: return null
     return VariantPriceRange(low = stats.low, high = stats.high, median = stats.median, count = prices.size)
 }
+
+/** True when a title or verdict reason says several items are sold together. */
+internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
+
+private val BUNDLE_WORDS =
+    Regex(
+        """\b(lot|lots|bundle|bundled|set of|pair|pairs|bulk|\d+\s*(pack|pk|pcs|pieces|count|ct|units)|(\d+|two|three|four|five|six)[- ]pack|pack of|x\s*\d+|\d+\s*x)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
 /** The cited, accepted records as comps, each with a price code could confirm. */
 internal fun compsFrom(

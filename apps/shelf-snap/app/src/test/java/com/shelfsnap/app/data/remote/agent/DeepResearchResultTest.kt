@@ -28,6 +28,10 @@ class DeepResearchResultTest {
         store.setVerdict("e2", Verdict.NEAR_MATCH, "close model")
         store.setVerdict("e3", Verdict.NEAR_MATCH, "not a marketplace")
         store.setVerdict("e4", Verdict.REJECT, "universal")
+        store.add(NewEvidence("seed", "Sony RMF-TX800U remote 2 pack", "https://www.mercari.com/us/item/m6", "mercari", 40.0))
+        store.add(NewEvidence("seed", "Sony remotes", "https://offerup.com/item/detail/7", "offerup", 45.0))
+        store.setVerdict("e5", Verdict.NEAR_MATCH, "close model, two remotes")
+        store.setVerdict("e6", Verdict.NEAR_MATCH, "bundle of three")
 
         val result = buildDeepResearchResult(run(store, matches = emptyList()), seed())
 
@@ -38,10 +42,19 @@ class DeepResearchResultTest {
         assertEquals(25.0, range.high, 0.001)
 
         // With a real match, the variant range is left out.
-        store.add(NewEvidence("seed", "Sony RMF-TX800U exact", "https://www.ebay.com/itm/5", "ebay", 20.0, true))
-        store.setVerdict("e5", Verdict.MATCH, "same")
-        val matched = buildDeepResearchResult(run(store, matches = listOf("e5")), seed())
+        store.add(NewEvidence("seed", "Sony RMF-TX800U exact", "https://www.ebay.com/itm/7", "ebay", 20.0, true))
+        store.setVerdict("e7", Verdict.MATCH, "same")
+        val matched = buildDeepResearchResult(run(store, matches = listOf("e7")), seed())
         assertNull(matched.research.deepResearch!!.variantRange)
+    }
+
+    @Test
+    fun bundleWordsAreSpotted() {
+        assertTrue(looksLikeBundle("LOT of 3 remotes"))
+        assertTrue(looksLikeBundle("Sony remote 2 pack"))
+        assertTrue(looksLikeBundle("bundle of three"))
+        assertFalse(looksLikeBundle("Sony RMF-TX800U voice remote"))
+        assertFalse(looksLikeBundle("Sony Bravia remote, works great"))
     }
 
     @Test
