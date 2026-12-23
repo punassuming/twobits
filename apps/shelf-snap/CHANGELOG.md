@@ -20,6 +20,8 @@
 * a listing found again by a follow-up search is no longer counted twice in "Checked N results"
 * follow-up Facebook Marketplace searches accept "facebook" as well as "fbmarket"
 * a condition read from page text keeps only its first phrase, not the rest of the page
+* asking to open a link that couldn't be resolved no longer uses up a page read or turns the page reader off
+* a near match's price for the range must read as its listing price (title, leading the snippet, or after "price"/"asking"), never a shipping or fee amount
 * the headline says close variants were found, instead of "no listings match", when it shows their price range
 * a replay test runs the Dec 22 Sony remote run offline (no paid calls) through the real search, page checks and Deep research code
 

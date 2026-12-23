@@ -132,14 +132,37 @@ internal fun variantRange(evidence: EvidenceStore): VariantPriceRange? {
 }
 
 /**
- * The price a near match's own text shows when it shows exactly one amount. The model often states
- * a price only for matches, and a search snippet like "$18 · Sony RMF-TX800U" leaves no doubt.
+ * The price a near match's own text shows, when exactly one amount there reads as the listing's
+ * price: in the title, leading the snippet or a part of it ("$18 · Sony RMF-TX800U"), or after a
+ * word like "price" or "asking". Amounts next to shipping, fees, tax or discounts never count.
+ * The model often states a price only for matches.
  */
-private fun singleAmountInText(record: Evidence): Double? =
-    dollarAmounts(record.title + "\n" + record.snippet)
+internal fun singleAmountInText(record: Evidence): Double? {
+    val inTitle = dollarAmounts(record.title).filterNot { ancillaryIn(record.title, it) }
+    val inSnippet =
+        LISTING_PRICE
+            .findAll(record.snippet)
+            .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
+            .toList()
+    return (inTitle + inSnippet)
         .distinct()
         .singleOrNull()
         ?.takeIf { it > 0.0 }
+}
+
+private fun ancillaryIn(
+    text: String,
+    amount: Double,
+): Boolean = ANCILLARY_AMOUNT.findAll(text).any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
+
+private const val AMOUNT = """\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
+
+// "$18 · …" at the start of the snippet or of one of its parts, or "price: $18", "asking $18".
+private val LISTING_PRICE =
+    Regex("""(?:^|[·|•]\s*|\b(?:price|priced|asking|listed (?:at|for)|sold for|buy it now)\b[:\s]*)""" + AMOUNT, RegexOption.IGNORE_CASE)
+
+private val ANCILLARY_AMOUNT =
+    Regex("""\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon)\b[^$]{0,12}""" + AMOUNT, RegexOption.IGNORE_CASE)
 
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)

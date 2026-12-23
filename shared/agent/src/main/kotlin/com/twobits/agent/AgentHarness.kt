@@ -149,9 +149,13 @@ class AgentHarness(
         context.progress(label)
         val started = clock()
         val outcome = callTool(tool, args, context)
+        val elapsed = clock() - started
+        if (outcome is ToolOutcome.Skipped) {
+            state.release(tool)
+            return errorJson(outcome.message, retryable = false)
+        }
         state.addCost(tool.costUsd)
         state.countTool(tool.spec.name)
-        val elapsed = clock() - started
         return when (outcome) {
             is ToolOutcome.Ok -> {
                 val summary = outcome.summary.ifBlank { label }
@@ -165,6 +169,7 @@ class AgentHarness(
                 state.emit(AgentEvent.ToolRun(tool.spec.name, tool.providerKey, label, tool.costUsd, elapsed, true, outcome.message))
                 errorJson(outcome.message, outcome.retryable)
             }
+            is ToolOutcome.Skipped -> errorJson(outcome.message, retryable = false)
         }
     }
 
@@ -355,6 +360,13 @@ private class RunState(
                     null
                 }
             }
+        }
+
+    /** Gives back the slots [reserve] took for a call that was skipped. */
+    fun release(tool: AgentTool) =
+        synchronized(lock) {
+            toolCalls = (toolCalls - 1).coerceAtLeast(0)
+            if (tool.countsAsPageRead) pageReads = (pageReads - 1).coerceAtLeast(0)
         }
 
     fun noteProviderFailure(provider: String?) {

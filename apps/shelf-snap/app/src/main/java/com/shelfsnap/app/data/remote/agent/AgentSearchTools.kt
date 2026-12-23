@@ -292,9 +292,9 @@ class ReadPageTool(
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = true)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("No evidence with id $id", retryable = false)
         if (isSearchRedirect(record.url)) {
-            // Google's encrypted link that the search provider couldn't resolve: no page to open,
-            // and no read is spent on it.
-            return ToolOutcome.Failed("That result's link couldn't be resolved to the listing page; judge it from its snippet", retryable = false)
+            // Google's encrypted link that the search provider couldn't resolve: no page to open.
+            // Skipped, not failed, so no read slot is spent and the reader isn't turned off.
+            return ToolOutcome.Skipped("That result's link couldn't be resolved to the listing page; judge it from its snippet")
         }
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
         val marketplace = platformName(record)

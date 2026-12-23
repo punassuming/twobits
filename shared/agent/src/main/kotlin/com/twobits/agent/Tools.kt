@@ -21,6 +21,15 @@ sealed class ToolOutcome {
         val summary: String,
     ) : ToolOutcome()
 
+    /**
+     * The call wasn't made because it couldn't help (say, a link with no page behind it). Unlike
+     * [Failed], it costs nothing, gives back its call and page-read slots, and doesn't count
+     * against the provider.
+     */
+    data class Skipped(
+        val message: String,
+    ) : ToolOutcome()
+
     /** The model is told the call failed so it can try another tool or query. */
     data class Failed(
         val message: String,

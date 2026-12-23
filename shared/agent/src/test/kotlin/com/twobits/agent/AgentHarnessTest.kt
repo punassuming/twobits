@@ -284,6 +284,44 @@ class AgentHarnessTest {
         }
 
     @Test
+    fun skippedCallsCostNothingAndDontTurnTheProviderOff() =
+        runTest {
+            val evidence = EvidenceStore()
+            var real = 0
+            val reader =
+                object : AgentTool {
+                    override val spec = ToolSpec("read_page", "read", JsonObject())
+                    override val providerKey = "reader"
+                    override val costUsd = 0.01
+                    override val countsAsPageRead = true
+
+                    override suspend fun call(
+                        args: JsonObject,
+                        context: ToolContext,
+                    ): ToolOutcome =
+                        if (args.get("id")?.asString == "skip") {
+                            ToolOutcome.Skipped("no page")
+                        } else {
+                            real++
+                            ToolOutcome.Ok(JsonObject(), "Read it")
+                        }
+                }
+            val model =
+                ScriptedModel(
+                    reply(call("read_page", """{"id":"skip"}""", "a")),
+                    reply(call("read_page", """{"id":"skip"}""", "b")),
+                    reply(call("read_page", """{"id":"skip"}""", "c")),
+                    reply(call("read_page", """{"id":"ok"}""", "d")),
+                    reply(call("finish", "{}")),
+                )
+            // One page read allowed: three skipped calls must not use it up.
+            val result = AgentHarness(model).run(request(listOf(reader), evidence, AgentBudget(maxPageReads = 1)))
+            assertEquals(1, real)
+            assertEquals(1, result.pageReads)
+            assertEquals(1, result.toolCalls)
+        }
+
+    @Test
     fun aListingJudgedAgainLaterIsNotCountedTwice() =
         runTest {
             val evidence = EvidenceStore()

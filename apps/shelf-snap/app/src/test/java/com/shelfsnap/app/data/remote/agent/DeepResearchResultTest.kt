@@ -49,6 +49,25 @@ class DeepResearchResultTest {
     }
 
     @Test
+    fun onlyAnAmountThatReadsAsTheListingPriceCounts() {
+        fun amount(
+            title: String,
+            snippet: String,
+        ): Double? {
+            val store = EvidenceStore()
+            store.add(NewEvidence("seed", title, "https://www.mercari.com/us/item/m1", "mercari", snippet = snippet))
+            return singleAmountInText(store.all().single())
+        }
+        assertEquals(18.0, amount("Sony remote", "\$18 · Sony RMF-TX800U")!!, 0.001)
+        assertEquals(40.0, amount("Sony remote", "Asking \$40 firm, shipping \$10")!!, 0.001)
+        assertEquals(10.0, amount("Sony TV remote - \$10", "Pick up only")!!, 0.001)
+        assertNull(amount("Sony remote", "Works great. Shipping \$5.99"))
+        assertNull(amount("Sony remote, free shipping \$5", "Works great"))
+        // Two different prices: no way to tell which, so none.
+        assertNull(amount("Sony remote \$12", "\$15 · or best offer"))
+    }
+
+    @Test
     fun bundleWordsAreSpotted() {
         assertTrue(looksLikeBundle("LOT of 3 remotes"))
         assertTrue(looksLikeBundle("Sony remote 2 pack"))
