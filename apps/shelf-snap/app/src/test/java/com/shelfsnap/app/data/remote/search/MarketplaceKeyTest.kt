@@ -4,6 +4,7 @@ import com.shelfsnap.app.data.model.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarketplaceKeyTest {
@@ -88,5 +89,42 @@ class MarketplaceKeyTest {
             listOf(SearchProvider.SEARCHAPI),
             SearchProvider.entries.filter { it.suppliesStructuredListings },
         )
+    }
+
+    @Test
+    fun `craigslist view pages count and search pages do not`() {
+        assertEquals("craigslist", marketplaceKeyFromUrl("https://www.craigslist.org/view/d/sony-tv-remote/7812345678"))
+        assertNull(marketplaceKeyFromUrl("https://www.craigslist.org/search/sss?query=sony+remote"))
+    }
+
+    @Test
+    fun `google redirect links unwrap only when the address is readable`() {
+        val listing = "https://www.mercari.com/us/item/m40688750954/"
+        // Older form: the address is plain text in q.
+        val plain = "https://www.google.com/url?q=" + java.net.URLEncoder.encode(listing, "UTF-8") + "&sa=U"
+        assertEquals(listing, unwrapSearchRedirect(plain))
+        // Newer form: an encrypted token. It stays as it is and is still known as a redirect.
+        val goto = "https://www.google.com/goto?url=CAESVQHrOzAVxxxxyyyyzzzz"
+        assertEquals(goto, unwrapSearchRedirect(goto))
+        assertTrue(isSearchRedirect(goto))
+        assertNull(marketplaceKeyFromUrl(goto))
+    }
+
+    @Test
+    fun `a listing-path site scope places a redirect that could not be resolved`() {
+        assertEquals("mercari", listingScopeKey("\"Sony\" remote site:mercari.com/us/item"))
+        assertEquals("fbmarket", listingScopeKey("remote site:facebook.com/marketplace/item"))
+        assertEquals("ebay", listingScopeKey("remote site:ebay.com/itm sold"))
+        // A bare domain also returns search pages, so it places nothing.
+        assertNull(listingScopeKey("remote site:craigslist.org"))
+        assertNull(listingScopeKey("remote"))
+    }
+
+    @Test
+    fun `other links are left as they are`() {
+        val listing = "https://www.ebay.com/itm/325577253687"
+        assertEquals(listing, unwrapSearchRedirect(listing))
+        assertEquals("https://www.google.com/search?q=x", unwrapSearchRedirect("https://www.google.com/search?q=x"))
+        assertEquals("https://www.google.com/goto?url=%%%", unwrapSearchRedirect("https://www.google.com/goto?url=%%%"))
     }
 }

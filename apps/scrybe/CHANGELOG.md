@@ -8,6 +8,10 @@
 
 ### Fixes
 
+* Shared: agent module shows the model every dollar amount in a result's text (not used by Scrybe yet)
+* Shared: agent module counts a result judged a second time once in its step list (not used by Scrybe yet)
+* Shared: agent module lets a tool skip a call without it counting as a failure or using a slot (not used by Scrybe yet)
+
 ## 1.55.3 (2026-12-20)
 
 ### Features

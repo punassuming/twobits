@@ -50,11 +50,15 @@ internal fun priceAgentSystemPrompt(): String =
       a single unit, comparable condition); "near_match" for a close variant or bundle; "reject"
       for lots, bundles, parts-only or broken units, wrong variants, accessories alone, wanted
       ads, non-US listings and anything that isn't a listing. Give a short reason each time.
-    - When a result is a match but has no price field, add the price exactly as its text shows it.
+    - When a result is a match but has no price field, add the price exactly as its text shows it;
+      dollar_amounts_in_text lists the amounts its text holds, including page text you can't see.
       A match with no price in its fields or text, or with no platform, can't be priced from, so
       look for another.
     - When the item has no model and the results show several close models, say which detail
       would settle it in finish's missing_detail instead of guessing.
+    - When the item has no model, a single listing of the same brand and kind with the features
+      the item describes is a match; name the listing's model in the reason. Don't set a listing
+      aside only because the item's own model is unknown.
     - If you have fewer than 3 matches, search again: drop words, try the model number alone, try
       another marketplace. Open a listing with read_page only when its details decide whether it
       matches or what it sold for.

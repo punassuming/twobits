@@ -149,9 +149,13 @@ class AgentHarness(
         context.progress(label)
         val started = clock()
         val outcome = callTool(tool, args, context)
+        val elapsed = clock() - started
+        if (outcome is ToolOutcome.Skipped) {
+            state.release(tool)
+            return errorJson(outcome.message, retryable = false)
+        }
         state.addCost(tool.costUsd)
         state.countTool(tool.spec.name)
-        val elapsed = clock() - started
         return when (outcome) {
             is ToolOutcome.Ok -> {
                 val summary = outcome.summary.ifBlank { label }
@@ -165,6 +169,7 @@ class AgentHarness(
                 state.emit(AgentEvent.ToolRun(tool.spec.name, tool.providerKey, label, tool.costUsd, elapsed, true, outcome.message))
                 errorJson(outcome.message, outcome.retryable)
             }
+            is ToolOutcome.Skipped -> errorJson(outcome.message, retryable = false)
         }
     }
 
@@ -183,6 +188,8 @@ class AgentHarness(
             ToolOutcome.Failed(e.message ?: e.javaClass.simpleName, retryable = e is IOException)
         }
 
+    private fun results(n: Int) = if (n == 1) "1 result" else "$n results"
+
     private fun recordVerdicts(
         call: ToolCall,
         state: RunState,
@@ -194,24 +201,32 @@ class AgentHarness(
                 ?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
                 .orEmpty()
         val unknown = JsonArray()
-        val counts = mutableMapOf<Verdict, Int>()
+        // Keyed by id, last verdict wins, and only ids judged for the first time count toward the
+        // step: a phone test showed "Checked 23 results" next to 22 listings set aside, because a
+        // listing a follow-up search found again was judged a second time.
+        val judged = linkedMapOf<String, Verdict>()
+        val rechecked = mutableSetOf<String>()
         entries.forEach { entry ->
-            val id = entry.stringArg("id").orEmpty()
+            val id = entry.stringArg("id").orEmpty().trim()
             val verdict = Verdict.fromKey(entry.stringArg("verdict"))
             val stated = entry.get("price")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+            val seenBefore = id !in judged && evidence.verdict(id) != null
             if (verdict != null && evidence.setVerdict(id, verdict, entry.stringArg("note").orEmpty(), stated)) {
-                counts[verdict] = (counts[verdict] ?: 0) + 1
+                if (seenBefore || id in rechecked) rechecked.add(id) else judged[id] = verdict
             } else {
                 unknown.add(id)
             }
         }
+        val counts = judged.values.groupingBy { it }.eachCount()
         if (counts.isNotEmpty()) {
             val summary = counts.entries.joinToString(", ") { (verdict, n) -> "$n ${verdict.key.replace('_', ' ')}" }
-            state.addStep(TraceStep(StepKind.VERDICT, "Checked ${counts.values.sum()} results: $summary"))
+            state.addStep(TraceStep(StepKind.VERDICT, "Checked ${results(counts.values.sum())}: $summary"))
+        } else if (rechecked.isNotEmpty()) {
+            state.addStep(TraceStep(StepKind.VERDICT, "Rechecked ${results(rechecked.size)}"))
         }
         return JsonObject()
             .apply {
-                addProperty("recorded", counts.values.sum())
+                addProperty("recorded", judged.size + rechecked.size)
                 if (unknown.size() > 0) add("unknown_ids", unknown)
             }.toString()
     }
@@ -345,6 +360,13 @@ private class RunState(
                     null
                 }
             }
+        }
+
+    /** Gives back the slots [reserve] took for a call that was skipped. */
+    fun release(tool: AgentTool) =
+        synchronized(lock) {
+            toolCalls = (toolCalls - 1).coerceAtLeast(0)
+            if (tool.countsAsPageRead) pageReads = (pageReads - 1).coerceAtLeast(0)
         }
 
     fun noteProviderFailure(provider: String?) {

@@ -1,0 +1,361 @@
+package com.shelfsnap.app.data.remote.agent
+
+import androidx.test.core.app.ApplicationProvider
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.shelfsnap.app.data.model.Condition
+import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.remote.PriceResearchResult
+import com.shelfsnap.app.data.remote.PriceResearchService
+import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.PageReaderService
+import com.shelfsnap.app.data.remote.search.ReaderProvider
+import com.shelfsnap.app.data.remote.search.ResolveReply
+import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.shelfsnap.app.data.remote.search.WebSearchResult
+import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.isSearchRedirect
+import com.shelfsnap.app.data.remote.search.parseSerperResults
+import com.shelfsnap.app.data.remote.search.resolveRedirectLinks
+import com.twobits.agent.ModelAdapter
+import com.twobits.agent.ModelConversation
+import com.twobits.agent.ModelReply
+import com.twobits.agent.ModelUsage
+import com.twobits.agent.ToolCall
+import com.twobits.agent.ToolChoice
+import com.twobits.agent.ToolSpec
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.Base64
+
+/**
+ * Replays a phone run offline: the real seed search, link handling, page checks, Deep research
+ * harness and result building, with Serper's answers, page text and the model's choices served
+ * from a fixture. No network and no paid calls, so a bad run can be reproduced and fixed for free.
+ *
+ * The fixture `deep-research-replay/sony-remote-2026-12-22.json` is the Dec 22 Sony remote run,
+ * rebuilt from its screenshots. Serper's answers go through the real Serper parser; links marked
+ * `goto` or `opaque` come back as google.com/goto redirects, the way they did on the phone.
+ * The model is a rule-based stand-in ([RuleModel]) that judges titles the way that run's model did.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class DeepResearchReplayTest {
+    private val fixture = loadFixture("sony-remote-2026-12-22.json")
+
+    @Test
+    fun dec22RunKeepsListingsAndGivesACloseVariantRange() {
+        // As on the phone: only same-brand close models are near matches, nothing is a match.
+        val result = replay(RuleModel(matchWhen = { false }))
+        val research = result.research
+        val debug = research.debug!!
+        val deep = research.deepResearch!!
+
+        // Every listing-scoped search now counts all its results as listings (the phone saw 1 to 3
+        // of 8), including links whose redirect couldn't be read.
+        debug.queries.filter { listingScoped(it.query) }.forEach { query ->
+            assertEquals("${query.query}: ${query.unrecognizedUrls}", query.resultCount, query.legitResultCount)
+        }
+        assertTrue(debug.queries.flatMap { it.unrecognizedUrls.orEmpty() }.none { it.contains("google.com/goto") })
+        // Craigslist: both /view/d/ posts and the classic post pages count; the search page doesn't.
+        val craigslist = debug.queries.single { it.query.contains("site:craigslist.org") }
+        assertEquals(4, craigslist.legitResultCount)
+        assertEquals(listOf("https://www.craigslist.org/search/sss?query=sony%20remote"), craigslist.unrecognizedUrls)
+
+        // Pages: the blocked eBay page reads as unreadable and another eBay listing takes its slot;
+        // unresolved redirect links are never opened; Deep research opened none itself.
+        assertTrue(debug.pageOutcomes.single { it.url == "https://www.ebay.com/itm/325577253687" }.unreadable)
+        assertTrue(debug.pageOutcomes.any { it.url.contains("ebay.com") && it.verified })
+        assertTrue(debug.pageOutcomes.none { it.url.contains("google.com") })
+        assertEquals(debug.pageOutcomes.count { it.verified }, debug.pagesRead)
+        assertEquals(0, deep.pageReads)
+
+        // No exact match, so no price, but a rough range from priced close variants.
+        assertNull(result.suggestedValue)
+        assertTrue(research.comps.isEmpty())
+        val range = assertNotNull(deep.variantRange).let { deep.variantRange!! }
+        assertTrue(range.count >= 2)
+        assertTrue(range.low <= range.median && range.median <= range.high)
+        // Bundles and lots never feed the range: the 3-pack sold at $11.99 isn't in it.
+        assertTrue(deep.rejected.filter { it.title.contains("3 Pack") }.none { it.nearMatch })
+
+        // "Checked N results" adds up to the listings set aside.
+        val checked = deep.steps.filter { it.startsWith("Checked ") }.sumOf { it.removePrefix("Checked ").substringBefore(' ').toInt() }
+        assertEquals(deep.rejected.size, checked)
+        assertNotNull(deep.missingDetail)
+    }
+
+    @Test
+    fun whenGoogleHoldsTheLinksResultsStillCountAndAreJudgedFromTheirSnippets() {
+        val result = replay(RuleModel(matchWhen = { false }), googleHoldsLinks = true)
+        val debug = result.research.debug!!
+
+        // Nothing resolved, yet every listing-scoped result still counts as a listing.
+        debug.queries.filter { listingScoped(it.query) }.forEach { query ->
+            assertEquals(query.query, query.resultCount, query.legitResultCount)
+        }
+        // Redirect links are never sent to the page reader.
+        assertTrue(debug.pageOutcomes.none { it.url.contains("google.com") })
+        assertNotNull(result.research.deepResearch!!.variantRange)
+    }
+
+    @Test
+    fun aSameBrandListingWithTheItemsFeaturesPricesTheItem() {
+        // What the new prompt line asks for: a Sony RMF-TX800U voice remote with the item's app
+        // buttons counts as a match when the item has no model of its own.
+        val result = replay(RuleModel(matchWhen = { title -> title.contains("RMF-TX800U") }))
+        val research = result.research
+
+        assertTrue("comps: ${research.comps}", research.comps.size >= 3)
+        assertTrue(research.comps.all { it.platformKey in setOf("ebay", "mercari", "offerup", "craigslist", "fbmarket") })
+        val suggested = assertNotNull(result.suggestedValue).let { result.suggestedValue!! }
+        assertTrue("suggested $suggested", suggested in 10.0..25.0)
+        assertNull(research.deepResearch!!.variantRange)
+    }
+
+    // --- Replay plumbing -----------------------------------------------------------------------
+
+    private fun replay(
+        model: RuleModel,
+        googleHoldsLinks: Boolean = false,
+    ): PriceResearchResult {
+        val serper = ReplaySerper(fixture, googleHoldsLinks)
+        val reader = ReplayReader(fixture)
+        val searchResolver = mockk<WebSearchResolver>()
+        every { searchResolver.resolve(SearchProvider.SERPER) } returns serper
+        every { searchResolver.resolve(neq(SearchProvider.SERPER)) } returns null
+        val readerResolver = mockk<PageReaderResolver>()
+        every { readerResolver.resolve(any()) } returns reader
+        val standard = PriceResearchService(ApplicationProvider.getApplicationContext(), searchResolver, readerResolver, mockk(relaxed = true))
+        val agent = ShelfSnapPriceAgent(standard, searchResolver, readerResolver, mockk(relaxed = true))
+        agent.adapterFactory = { model }
+        val request =
+            DeepResearchRequest(
+                item = fixture.item,
+                model = "gpt-6-luna",
+                openAiAuthHeader = "Bearer replay",
+                searchProviders = listOf(SearchProvider.SERPER to "replay"),
+                readerProvider = ReaderProvider.JINA,
+                readerKey = "replay",
+            )
+        return runBlocking { agent.research(request) }
+    }
+
+    private fun listingScoped(query: String): Boolean = listOf("ebay.com/itm", "mercari.com/us/item", "offerup.com/item", "facebook.com/marketplace/item").any { query.contains("site:$it") }
+
+    private class Fixture(
+        val item: Item,
+        val search: List<Pair<String, JsonArray>>,
+        val pages: Map<String, String>,
+    )
+
+    private fun loadFixture(name: String): Fixture {
+        val file =
+            listOf("src/test/resources/deep-research-replay/$name", "app/src/test/resources/deep-research-replay/$name")
+                .map(::File)
+                .first { it.exists() }
+        val root = JsonParser.parseString(file.readText()).asJsonObject
+        val item = root.getAsJsonObject("item")
+        return Fixture(
+            item =
+                Item(
+                    id = 1,
+                    title = item.get("title").asString,
+                    brand = item.get("brand").asString,
+                    model = item.get("model").asString,
+                    category = item.get("category").asString,
+                    description = item.get("description").asString,
+                    condition = Condition.GOOD,
+                ),
+            search = root.getAsJsonArray("search").map { it.asJsonObject.let { s -> s.get("scope").asString to s.getAsJsonArray("organic") } },
+            pages = root.getAsJsonObject("pages").entrySet().associate { it.key to it.value.asString },
+        )
+    }
+
+    /** Serper as it answered on the phone, through the real parser. */
+    private class ReplaySerper(
+        private val fixture: Fixture,
+        private val googleHoldsLinks: Boolean,
+    ) : WebSearchService {
+        override val provider = SearchProvider.SERPER
+
+        override suspend fun search(
+            query: String,
+            apiKey: String,
+            limit: Int,
+        ): List<WebSearchResult> {
+            val organic = fixture.search.firstOrNull { (scope, _) -> query.contains("site:$scope") }?.second ?: JsonArray()
+            val body =
+                JsonObject().apply {
+                    add(
+                        "organic",
+                        JsonArray().apply {
+                            organic.forEach { el ->
+                                val src = el.asJsonObject
+                                add(
+                                    JsonObject().apply {
+                                        addProperty("title", src.get("title").asString)
+                                        addProperty("link", servedLink(src.get("link").asString, src.get("via").asString))
+                                        addProperty("snippet", src.get("snippet").asString)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            val parsed = parseSerperResults(body.toString(), limit)
+            // Serper's /resolve, as described for the Oct 30 change: goto links resolve (here,
+            // after one short retry-after), opaque ones never do.
+            val redirects = parsed.withIndex().filter { isSearchRedirect(it.value.url) }.associate { it.index to it.value.url }
+            var calls = 0
+            val resolved =
+                resolveRedirectLinks(redirects, maxWaitMs = 1_000) { links ->
+                    calls++
+                    // Google releases links about 30 s after the search; too long to wait for.
+                    if (googleHoldsLinks) return@resolveRedirectLinks ResolveReply(emptyMap(), retryAfterSeconds = 30)
+                    val ready = links.filter { (_, link) -> link in tokens }.let { if (calls == 1) it.take(it.size / 2) else it }
+                    ResolveReply(ready.associate { (index, link) -> index to tokens.getValue(link) }, retryAfterSeconds = if (calls == 1) 0 else null)
+                }
+            return parsed.mapIndexed { index, result -> resolved[index]?.let { result.copy(url = it) } ?: result }
+        }
+
+        private val tokens = mutableMapOf<String, String>()
+
+        /** The link as Serper returned it: plain, a readable goto redirect, or an unreadable one. */
+        private fun servedLink(
+            link: String,
+            via: String,
+        ): String =
+            when (via) {
+                // Google's encrypted token: nothing readable inside, only Serper can resolve it.
+                "goto" -> goto(link).also { tokens[it] = link }
+                "opaque" -> goto(link)
+                else -> link
+            }
+
+        private fun goto(link: String): String {
+            val token = Base64.getUrlEncoder().withoutPadding().encodeToString(("CAES" + link.hashCode()).toByteArray())
+            return "https://www.google.com/goto?url=$token"
+        }
+    }
+
+    /** Page text: the fixture's where given, otherwise a readable listing built from the result. */
+    private class ReplayReader(
+        private val fixture: Fixture,
+    ) : PageReaderService {
+        private val byUrl =
+            fixture.search
+                .flatMap { (_, organic) -> organic.map { it.asJsonObject } }
+                .associate { it.get("link").asString to it }
+
+        override suspend fun read(
+            pageUrl: String,
+            apiKey: String,
+            maxChars: Int,
+        ): String? {
+            fixture.pages[pageUrl]?.let { return it }
+            val src = byUrl[pageUrl] ?: return null
+            val text =
+                "${src.get("title").asString}\n\n${src.get("snippet").asString}\n\n" +
+                    "Condition: used, works as it should. Ships within two days, or local pickup. " +
+                    "Listed by a seller with good reviews. Ask any questions before buying. " +
+                    "Item is exactly as pictured, from a smoke-free home, and comes with batteries."
+            return text.take(maxChars)
+        }
+    }
+
+    /**
+     * Stands in for the model: judges every new result by its title, runs follow-up searches on four
+     * marketplaces, then finishes. [matchWhen] decides what counts as a match; other Sony voice
+     * remotes are near matches; the rest are rejected, as in the Dec 22 run.
+     */
+    private class RuleModel(
+        private val matchWhen: (String) -> Boolean,
+    ) : ModelAdapter,
+        ModelConversation {
+        private val pending = ArrayDeque<Triple<String, String, Double?>>()
+        private val matches = mutableListOf<String>()
+        private val searches = ArrayDeque(listOf("mercari", "offerup", "fbmarket", "craigslist"))
+        private var finished = false
+        private var turn = 0
+
+        override fun start(
+            systemPrompt: String,
+            userMessage: String,
+            tools: List<ToolSpec>,
+        ): ModelConversation {
+            queue(JsonParser.parseString(userMessage).asJsonObject.getAsJsonArray("evidence"))
+            return this
+        }
+
+        override suspend fun next(choice: ToolChoice): ModelReply {
+            turn++
+            val forced = choice is ToolChoice.Only
+            val call =
+                when {
+                    pending.isNotEmpty() && !forced -> judgeAll()
+                    searches.isNotEmpty() && !finished && !forced ->
+                        ToolCall("s$turn", "marketplace_search", """{"platform":"${searches.removeFirst()}","query":"Sony RMF-TX800U voice remote"}""")
+                    else -> {
+                        finished = true
+                        val ids = matches.joinToString(",") { "\"$it\"" }
+                        ToolCall(
+                            "f$turn",
+                            "finish",
+                            """{"matches":[$ids],"summary":"Replay finish.","confidence":20,""" +
+                                """"missing_detail":"The model number printed on the back of the remote, e.g. RMF-TX800U or RMF-TX920U."}""",
+                        )
+                    }
+                }
+            return ModelReply("", listOf(call), ModelUsage(3_000, 200))
+        }
+
+        override fun addToolResults(results: List<Pair<ToolCall, String>>) {
+            results.forEach { (_, output) ->
+                runCatching { JsonParser.parseString(output).asJsonObject.getAsJsonArray("results") }.getOrNull()?.let(::queue)
+            }
+        }
+
+        override fun addUserNote(text: String) = Unit
+
+        private fun queue(records: JsonArray?) {
+            records?.forEach { el ->
+                val obj = el.asJsonObject
+                // Like the real model, state the price the text shows (code checks it against the text).
+                val price = obj.get("price")?.asDouble ?: obj.getAsJsonArray("dollar_amounts_in_text")?.firstOrNull()?.asDouble
+                pending.add(Triple(obj.get("id").asString, obj.get("title").asString, price))
+            }
+        }
+
+        private fun judgeAll(): ToolCall {
+            val verdicts =
+                pending.joinToString(",") { (id, title, price) ->
+                    val verdict =
+                        when {
+                            matchWhen(title) && !Regex("(?i)lot|pack|parts|tv \\(|tv with").containsMatchIn(title) -> "match".also { matches.add(id) }
+                            title.contains("Sony", ignoreCase = true) &&
+                                title.contains("remote", ignoreCase = true) &&
+                                !Regex("(?i)blu-?ray|lot|pack|parts|tv with").containsMatchIn(title) -> "near_match"
+                            else -> "reject"
+                        }
+                    // Prices only for matches: near matches lean on the one amount their text shows.
+                    val stated = price?.takeIf { verdict == "match" }?.let { ",\"price\":$it" }.orEmpty()
+                    """{"id":"$id","verdict":"$verdict","note":"replay: $verdict"$stated}"""
+                }
+            pending.clear()
+            return ToolCall("v$turn", "record_evidence", """{"verdicts":[$verdicts]}""")
+        }
+    }
+}

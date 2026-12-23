@@ -7,6 +7,7 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.data.model.RobustPriceStats
+import com.shelfsnap.app.data.model.VariantPriceRange
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.confidenceFromComps
@@ -19,6 +20,7 @@ import com.twobits.agent.PriceStats
 import com.twobits.agent.StepKind
 import com.twobits.agent.StopReason
 import com.twobits.agent.Verdict
+import com.twobits.agent.dollarAmounts
 import com.twobits.agent.textMentionsPrice
 
 /**
@@ -66,6 +68,7 @@ internal fun buildDeepResearchResult(
                     .copy(
                         unusableMatches = unusableMatches(run.evidence, cited, comps),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
+                        variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
                     ),
         )
     return PriceResearchResult(
@@ -108,6 +111,69 @@ internal fun unusableMatches(
             RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason)
         }
 }
+
+/**
+ * The spread of near-match prices code can confirm, for a run with no exact match. A phone test
+ * set aside 11 close Sony remotes and showed no figure at all; this gives the seller a rough guide
+ * without calling it the item's price.
+ */
+internal fun variantRange(evidence: EvidenceStore): VariantPriceRange? {
+    val verdicts = evidence.verdicts()
+    val prices =
+        evidence
+            .all()
+            .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH && it.platform?.let(Platform::fromKey) != null }
+            // The prompt allows near_match for a bundle too; a bundle's price isn't one item's.
+            .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
+            .mapNotNull { confirmedPrice(it, verdicts[it.id]?.statedPrice) ?: singleAmountInText(it) }
+    if (prices.size < MIN_VARIANT_PRICES) return null
+    val stats = RobustPriceStats.of(prices) ?: return null
+    return VariantPriceRange(low = stats.low, high = stats.high, median = stats.median, count = prices.size)
+}
+
+/**
+ * The price a near match's own text shows, when exactly one amount there reads as the listing's
+ * price: in the title, leading the snippet or a part of it ("$18 · Sony RMF-TX800U"), or after a
+ * word like "price" or "asking". Amounts next to shipping, fees, tax or discounts never count.
+ * The model often states a price only for matches.
+ */
+internal fun singleAmountInText(record: Evidence): Double? {
+    val inTitle = dollarAmounts(record.title).filterNot { ancillaryIn(record.title, it) }
+    val inSnippet =
+        LISTING_PRICE
+            .findAll(record.snippet)
+            .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
+            .toList()
+    return (inTitle + inSnippet)
+        .distinct()
+        .singleOrNull()
+        ?.takeIf { it > 0.0 }
+}
+
+private fun ancillaryIn(
+    text: String,
+    amount: Double,
+): Boolean = ANCILLARY_AMOUNT.findAll(text).any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
+
+private const val AMOUNT = """\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
+
+// "$18 · …" at the start of the snippet or of one of its parts, or "price: $18", "asking $18".
+private val LISTING_PRICE =
+    Regex("""(?:^|[·|•]\s*|\b(?:price|priced|asking|listed (?:at|for)|sold for|buy it now)\b[:\s]*)""" + AMOUNT, RegexOption.IGNORE_CASE)
+
+private val ANCILLARY_AMOUNT =
+    Regex("""\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon)\b[^$]{0,12}""" + AMOUNT, RegexOption.IGNORE_CASE)
+
+/** True when a title or verdict reason says several items are sold together. */
+internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
+
+private val BUNDLE_WORDS =
+    Regex(
+        // Quantity words only. "x2" and "2x" are lowercase and joined, so model and spec text
+        // like "iPhone X 64 GB" or "1080x720" isn't read as a quantity; "pair" is left out
+        // because remotes and headphones "pair" with things.
+        """(?i:\b(lot|lots|bundle|bundled|set of|bulk|pack of|\d+\s*(pack|pk|pcs|pieces|count|ct|units)|(two|three|four|five|six)[- ]pack)\b)|\bx[2-9]\b|\b[2-9]x\b""",
+    )
 
 /** The cited, accepted records as comps, each with a price code could confirm. */
 internal fun compsFrom(
@@ -184,5 +250,6 @@ private fun deepResearchInfo(
 }
 
 private const val MAX_COMPS = 15
+private const val MIN_VARIANT_PRICES = 2
 private const val MAX_CITATIONS = 8
 private const val MAX_SUMMARY_CHARS = 400

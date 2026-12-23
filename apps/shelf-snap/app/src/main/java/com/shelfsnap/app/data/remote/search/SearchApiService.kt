@@ -61,17 +61,21 @@ class SearchApiService
                         .get()
                         .build()
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "SearchAPI.io search failed: HTTP ${response.code}")
-                        throw IOException("SearchAPI.io search failed: HTTP ${response.code}")
+                val (results, tokens) =
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            Log.w(TAG, "SearchAPI.io search failed: HTTP ${response.code}")
+                            throw IOException("SearchAPI.io search failed: HTTP ${response.code}")
+                        }
+                        val json = response.body?.string().orEmpty()
+                        val parsed = parseSearchApiResponse(json, limit, soldIntent = isEbay && isSoldIntentQuery(query), ebayEngine = isEbay)
+                        parsed to searchApiLinkTokens(json, parsed)
                     }
-                    parseSearchApiResponse(
-                        response.body?.string().orEmpty(),
-                        limit,
-                        soldIntent = isEbay && isSoldIntentQuery(query),
-                        ebayEngine = isEbay,
-                    )
+                // Google redirect links beyond the top three come with a link_token; the free
+                // Google Resolve API turns each into the listing's own address.
+                val resolved = resolveRedirectLinks(tokens) { batch -> searchApiResolveOnce(client, apiKey, batch) }
+                results.mapIndexed { index, result ->
+                    resolved[index]?.let { result.copy(url = it, platformKey = result.platformKey ?: marketplaceKeyFromUrl(it)) } ?: result
                 }
             }
 
@@ -112,6 +116,28 @@ internal fun buildSearchApiUrl(
     return builder.build()
 }
 
+/**
+ * Each still-redirected result's `link_token`, by its index in [results] (matched on the link),
+ * for the Google Resolve API.
+ */
+internal fun searchApiLinkTokens(
+    json: String,
+    results: List<WebSearchResult>,
+): Map<Int, String> =
+    runCatching {
+        val rows = JsonParser.parseString(json).asJsonObject.getAsJsonArray("organic_results") ?: return emptyMap()
+        val tokenByLink =
+            rows
+                .mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+                .mapNotNull { row -> row.string("link")?.let { link -> row.string("link_token")?.let { link to it } } }
+                .toMap()
+        results
+            .withIndex()
+            .filter { isSearchRedirect(it.value.url) }
+            .mapNotNull { (index, result) -> tokenByLink[result.url]?.let { index to it } }
+            .toMap()
+    }.getOrDefault(emptyMap())
+
 internal fun parseSearchApiResponse(
     json: String,
     limit: Int,
@@ -129,11 +155,12 @@ internal fun parseSearchApiResponse(
         results.take(limit).mapNotNull { element ->
             val result = element.asJsonObject
             val title = result.string("title") ?: return@mapNotNull null
-            val resultUrl =
+            val rawUrl =
                 result.string("link")
                     ?: result.string("product_link")
                     ?: result.string("url")
                     ?: return@mapNotNull null
+            val resultUrl = unwrapSearchRedirect(rawUrl)
             val priceText = result.string("price")
             val price =
                 result.number("extracted_price")

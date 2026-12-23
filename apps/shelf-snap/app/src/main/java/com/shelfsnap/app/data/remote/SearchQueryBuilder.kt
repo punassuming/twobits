@@ -39,7 +39,11 @@ private const val MAX_KEYWORDS_WITH_MODEL = 3
 private const val MAX_KEYWORDS_WITHOUT_MODEL = 5
 private const val MIN_MODEL_NUMBER_LENGTH = 3
 
-private val TOKEN = Regex("""[A-Za-z0-9][A-Za-z0-9+]*(?:[-./][A-Za-z0-9+]+)*""")
+/**
+ * Any letter or digit in any script, with accents kept: an ASCII-only pattern split "Pokémon"
+ * into "Pok" and "mon" and dropped Japanese titles entirely.
+ */
+private val TOKEN = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N}+]*(?:[-./][\p{L}\p{M}\p{N}+]+)*""")
 
 /**
  * Words that say nothing about which product it is: grammar words, condition and seller talk.
@@ -166,6 +170,11 @@ private fun tokens(text: String): List<String> =
         .filter { it.isNotBlank() }
         .toList()
 
+/** One Latin letter says nothing, but one Chinese or Japanese character can be a whole word (靴, shoes). */
+private fun isTooShort(token: String): Boolean = token.length < 2 && token.all { it.code < LATIN_LIMIT }
+
+private const val LATIN_LIMIT = 0x0250
+
 /** A token that looks like a model or part number: letters and digits together, e.g. WH-1000XM4. */
 private fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_MODEL_NUMBER_LENGTH && token.any { it.isDigit() } && token.any { it.isLetter() }
 
@@ -198,7 +207,7 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || lower.length < 2 || lower.all { it.isDigit() }) continue
+            if (lower in used || lower in NOISE_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
             used += lower
             keywords += token
         }

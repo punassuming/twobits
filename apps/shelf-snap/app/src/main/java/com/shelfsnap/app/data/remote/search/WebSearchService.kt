@@ -56,14 +56,85 @@ fun conditionFromSnippet(snippet: String?): String? =
         .find(snippet.orEmpty())
         ?.groupValues
         ?.getOrNull(1)
+        // Page text can run on after "Condition:" with no line break; keep the first phrase.
+        ?.substringBefore(". ")
+        ?.trim()
+        ?.take(MAX_CONDITION_CHARS)
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
+
+private const val MAX_CONDITION_CHARS = 40
 
 private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 private val LISTING_DATE =
     Regex("""\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b""", RegexOption.IGNORE_CASE)
 private val SHIPPING_AMOUNT = Regex("""\$\s*([0-9]+(?:\.[0-9]{1,2})?)""")
 private val CONDITION_IN_SNIPPET = Regex("""Condition:\s*([^·|\n]+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * The address a search engine's redirect link points to, or [url] unchanged.
+ *
+ * Google's older `/url?q=` form carries the address as plain text, which is read here. The newer
+ * `/goto?url=CAES…` form (rolled out from mid-2026) carries the address encrypted, so it can't be
+ * read on the device: the search provider's own resolve endpoint turns it into the address
+ * ([SerperSearchService], [SearchApiService]), and [listingScopeKey] keeps a result that still
+ * couldn't be resolved.
+ */
+fun unwrapSearchRedirect(url: String): String {
+    if (!isSearchRedirect(url)) return url
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+    val params =
+        uri.rawQuery
+            .orEmpty()
+            .split('&')
+            .mapNotNull { part ->
+                val key = part.substringBefore('=', "")
+                val value = part.substringAfter('=', "")
+                if (key.isBlank() || value.isBlank()) null else key to value
+            }.toMap()
+    val raw = REDIRECT_PARAMS.firstNotNullOfOrNull { params[it] } ?: return url
+    val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    return decoded.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: url
+}
+
+/** True for a search engine's redirect link (`google.com/url?…`, `/goto?…`, `/aclk?…`). */
+fun isSearchRedirect(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase() ?: return false
+    val isGoogle = host == "google.com" || host.endsWith(".google.com") || GOOGLE_HOST.matches(host)
+    return isGoogle && uri.path in REDIRECT_PATHS
+}
+
+/**
+ * The marketplace a `site:` scope limits a search to, when that scope is a listing path (so every
+ * result is a listing page on that marketplace). Used for a result whose redirect link couldn't be
+ * decoded: the query itself says where it is. A bare domain like `site:craigslist.org` also returns
+ * search pages, so it gives no key.
+ */
+fun listingScopeKey(query: String): String? {
+    val scope =
+        SITE_SCOPE
+            .find(query)
+            ?.groupValues
+            ?.get(1)
+            ?.lowercase()
+            ?.removePrefix("www.")
+            ?.trimEnd('/') ?: return null
+    return LISTING_SCOPES[scope]
+}
+
+private val SITE_SCOPE = Regex("""\bsite:(\S+)""")
+private val LISTING_SCOPES =
+    mapOf(
+        "ebay.com/itm" to "ebay",
+        "mercari.com/us/item" to "mercari",
+        "offerup.com/item" to "offerup",
+        "facebook.com/marketplace/item" to "fbmarket",
+    )
+
+private val GOOGLE_HOST = Regex("""(www\.)?google\.[a-z.]{2,8}""")
+private val REDIRECT_PATHS = setOf("/url", "/goto", "/aclk")
+private val REDIRECT_PARAMS = listOf("url", "q", "u", "adurl")
 
 /**
  * Maps a result URL to a supported marketplace [com.shelfsnap.app.data.model.Platform.key],
@@ -120,7 +191,10 @@ private val US_EBAY_HOSTS = setOf("ebay.com", "www.ebay.com", "m.ebay.com")
 private val MERCARI_ITEM = Regex("""^(/us)?/item/[^/]+/?$""")
 private val OFFERUP_ITEM = Regex("""^/item/(detail/)?[^/]+/?$""")
 private val FACEBOOK_ITEM = Regex("""^/marketplace/(?:[^/]+/)?item/\d+/?$""")
-private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$""")
+
+// Post pages: the classic `/<area>/<cat>/d/<slug>/<id>.html` and the newer `/view/d/<slug>/<id>`
+// that a phone test's search results used. Search pages (`/search/…`) stay out.
+private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$|^/view/d/[^/]+/[A-Za-z0-9]+/?$""")
 
 /** Whether [path] on marketplace [key] is a single listing rather than a search or category page. */
 internal fun isListingPath(

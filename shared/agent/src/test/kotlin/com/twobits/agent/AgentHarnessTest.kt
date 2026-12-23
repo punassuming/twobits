@@ -231,6 +231,23 @@ class AgentHarnessTest {
     }
 
     @Test
+    fun promptEvidenceShowsAmountsFromTextBeyondTheSnippetCut() {
+        // A read page's price sits past the 200 characters of snippet the model sees.
+        val store = EvidenceStore()
+        val page = "Sony remote. " + "Details. ".repeat(40) + "Price \$14.99"
+        store.add(NewEvidence("seed", "Sony RMT-TX100U", "https://www.mercari.com/us/item/m1", "mercari", snippet = page))
+        store.add(NewEvidence("seed", "Priced remote", "https://www.mercari.com/us/item/m2", "mercari", price = 20.0, snippet = "\$20"))
+
+        val json = compactEvidenceJson(store.all())
+
+        val first = json[0].asJsonObject
+        assertFalse(first.get("snippet").asString.contains("14.99"))
+        assertEquals(14.99, first.getAsJsonArray("dollar_amounts_in_text")[0].asDouble, 0.001)
+        // A record with a price field doesn't need the list.
+        assertFalse(json[1].asJsonObject.has("dollar_amounts_in_text"))
+    }
+
+    @Test
     fun statedPriceIsRecordedWithTheVerdict() =
         runTest {
             val evidence = EvidenceStore()
@@ -242,6 +259,92 @@ class AgentHarnessTest {
                 )
             AgentHarness(model).run(request(emptyList(), evidence))
             assertEquals(38.0, evidence.verdict("e1")?.statedPrice!!, 0.001)
+        }
+
+    @Test
+    fun anIdJudgedTwiceInOneCallCountsOnce() =
+        runTest {
+            val evidence = EvidenceStore()
+            evidence.add(NewEvidence("seed", "Duo", "https://o.example/1", "offerup"))
+            evidence.add(NewEvidence("seed", "Duo 8qt", "https://o.example/2", "offerup"))
+            val model =
+                ScriptedModel(
+                    reply(
+                        call(
+                            "record_evidence",
+                            """{"verdicts":[{"id":"e1","verdict":"reject","note":"x"},{"id":"e2","verdict":"near_match","note":"8qt"},""" +
+                                """{"id":"e1","verdict":"near_match","note":"close"}]}""",
+                        ),
+                    ),
+                    reply(call("finish", "{}")),
+                )
+            val result = AgentHarness(model).run(request(emptyList(), evidence))
+            assertTrue(result.trace.any { it.label == "Checked 2 results: 2 near match" })
+            assertEquals(Verdict.NEAR_MATCH, evidence.verdict("e1")?.verdict)
+        }
+
+    @Test
+    fun skippedCallsCostNothingAndDontTurnTheProviderOff() =
+        runTest {
+            val evidence = EvidenceStore()
+            var real = 0
+            val reader =
+                object : AgentTool {
+                    override val spec = ToolSpec("read_page", "read", JsonObject())
+                    override val providerKey = "reader"
+                    override val costUsd = 0.01
+                    override val countsAsPageRead = true
+
+                    override suspend fun call(
+                        args: JsonObject,
+                        context: ToolContext,
+                    ): ToolOutcome =
+                        if (args.get("id")?.asString == "skip") {
+                            ToolOutcome.Skipped("no page")
+                        } else {
+                            real++
+                            ToolOutcome.Ok(JsonObject(), "Read it")
+                        }
+                }
+            val model =
+                ScriptedModel(
+                    reply(call("read_page", """{"id":"skip"}""", "a")),
+                    reply(call("read_page", """{"id":"skip"}""", "b")),
+                    reply(call("read_page", """{"id":"skip"}""", "c")),
+                    reply(call("read_page", """{"id":"ok"}""", "d")),
+                    reply(call("finish", "{}")),
+                )
+            // One page read allowed: three skipped calls must not use it up.
+            val result = AgentHarness(model).run(request(listOf(reader), evidence, AgentBudget(maxPageReads = 1)))
+            assertEquals(1, real)
+            assertEquals(1, result.pageReads)
+            assertEquals(1, result.toolCalls)
+        }
+
+    @Test
+    fun aListingJudgedAgainLaterIsNotCountedTwice() =
+        runTest {
+            val evidence = EvidenceStore()
+            evidence.add(NewEvidence("seed", "Duo", "https://o.example/1", "offerup"))
+            evidence.add(NewEvidence("seed", "Duo 8qt", "https://o.example/2", "offerup"))
+            val model =
+                ScriptedModel(
+                    reply(call("record_evidence", """{"verdicts":[{"id":"e1","verdict":"near_match","note":"x"}]}""", "a")),
+                    reply(
+                        call(
+                            "record_evidence",
+                            """{"verdicts":[{"id":"e1","verdict":"near_match","note":"again"},{"id":"e2","verdict":"reject","note":"8qt"}]}""",
+                            "b",
+                        ),
+                    ),
+                    reply(call("record_evidence", """{"verdicts":[{"id":"e2","verdict":"reject","note":"again"}]}""", "c")),
+                    reply(call("finish", "{}")),
+                )
+            val result = AgentHarness(model).run(request(emptyList(), evidence))
+            val labels = result.trace.map { it.label }
+            assertTrue(labels.contains("Checked 1 result: 1 near match"))
+            assertTrue(labels.contains("Checked 1 result: 1 reject"))
+            assertTrue(labels.contains("Rechecked 1 result"))
         }
 
     @Test

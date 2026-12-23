@@ -18,6 +18,70 @@ import org.junit.Test
 
 class DeepResearchResultTest {
     @Test
+    fun closeVariantsGiveARoughRangeOnlyWhenNothingMatched() {
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony RMF-TX800U remote", "https://www.mercari.com/us/item/m1", "mercari", 18.0))
+        store.add(NewEvidence("seed", "Sony RMF-TX920U remote", "https://offerup.com/item/detail/2", "offerup", 25.0))
+        store.add(NewEvidence("seed", "Sony remote, blog", "https://blog.example/r", null, 99.0))
+        store.add(NewEvidence("seed", "Universal remote", "https://www.mercari.com/us/item/m3", "mercari", 6.0))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e3", Verdict.NEAR_MATCH, "not a marketplace")
+        store.setVerdict("e4", Verdict.REJECT, "universal")
+        store.add(NewEvidence("seed", "Sony RMF-TX800U remote 2 pack", "https://www.mercari.com/us/item/m6", "mercari", 40.0))
+        store.add(NewEvidence("seed", "Sony remotes", "https://offerup.com/item/detail/7", "offerup", 45.0))
+        store.setVerdict("e5", Verdict.NEAR_MATCH, "close model, two remotes")
+        store.setVerdict("e6", Verdict.NEAR_MATCH, "bundle of three")
+
+        val result = buildDeepResearchResult(run(store, matches = emptyList()), seed())
+
+        assertNull(result.suggestedValue)
+        val range = result.research.deepResearch!!.variantRange!!
+        assertEquals(2, range.count)
+        assertEquals(18.0, range.low, 0.001)
+        assertEquals(25.0, range.high, 0.001)
+
+        // With a real match, the variant range is left out.
+        store.add(NewEvidence("seed", "Sony RMF-TX800U exact", "https://www.ebay.com/itm/7", "ebay", 20.0, true))
+        store.setVerdict("e7", Verdict.MATCH, "same")
+        val matched = buildDeepResearchResult(run(store, matches = listOf("e7")), seed())
+        assertNull(matched.research.deepResearch!!.variantRange)
+    }
+
+    @Test
+    fun onlyAnAmountThatReadsAsTheListingPriceCounts() {
+        fun amount(
+            title: String,
+            snippet: String,
+        ): Double? {
+            val store = EvidenceStore()
+            store.add(NewEvidence("seed", title, "https://www.mercari.com/us/item/m1", "mercari", snippet = snippet))
+            return singleAmountInText(store.all().single())
+        }
+        assertEquals(18.0, amount("Sony remote", "\$18 · Sony RMF-TX800U")!!, 0.001)
+        assertEquals(40.0, amount("Sony remote", "Asking \$40 firm, shipping \$10")!!, 0.001)
+        assertEquals(10.0, amount("Sony TV remote - \$10", "Pick up only")!!, 0.001)
+        assertNull(amount("Sony remote", "Works great. Shipping \$5.99"))
+        assertNull(amount("Sony remote, free shipping \$5", "Works great"))
+        // Two different prices: no way to tell which, so none.
+        assertNull(amount("Sony remote \$12", "\$15 · or best offer"))
+    }
+
+    @Test
+    fun bundleWordsAreSpotted() {
+        assertTrue(looksLikeBundle("LOT of 3 remotes"))
+        assertTrue(looksLikeBundle("Sony remote 2 pack"))
+        assertTrue(looksLikeBundle("bundle of three"))
+        assertFalse(looksLikeBundle("Sony RMF-TX800U voice remote"))
+        assertFalse(looksLikeBundle("Sony Bravia remote, works great"))
+        assertTrue(looksLikeBundle("Sony remote x2"))
+        assertFalse(looksLikeBundle("Apple iPhone X 64 GB unlocked"))
+        assertFalse(looksLikeBundle("Apple iPhone X 256 GB unlocked"))
+        assertFalse(looksLikeBundle("Monitor 1920x1080"))
+        assertFalse(looksLikeBundle("Voice remote, easy to pair"))
+    }
+
+    @Test
     fun pricesComeFromCitedMatchesOnly() {
         val store = EvidenceStore()
         store.add(NewEvidence("seed", "Instant Pot Duo 6qt", "https://www.ebay.com/itm/1", "ebay", 45.0, true))

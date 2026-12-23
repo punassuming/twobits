@@ -160,6 +160,8 @@ fun MarketTab(
                     when {
                         unusableMatches == 1 -> stringResource(R.string.match_without_price)
                         unusableMatches > 1 -> stringResource(R.string.matches_without_price, unusableMatches)
+                        // Close variants with prices: say so, not "no listings match".
+                        research.deepResearch?.variantRange != null -> stringResource(R.string.close_variants_only)
                         ranResearch -> stringResource(R.string.no_matching_listings)
                         else -> stringResource(R.string.no_market_research)
                     },
