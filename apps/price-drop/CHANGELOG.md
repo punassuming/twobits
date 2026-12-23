@@ -9,6 +9,7 @@
 ### Fixes
 
 * Shared: agent module shows the model every dollar amount in a result's text (not used by PriceDrop yet)
+* Shared: agent module counts a result judged a second time once in its step list (not used by PriceDrop yet)
 
 ## 0.25.6 (2026-12-21)
 

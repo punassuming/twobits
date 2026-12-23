@@ -26,6 +26,8 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
+import com.shelfsnap.app.data.remote.search.isSearchRedirect
+import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
@@ -135,10 +137,13 @@ internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_
  * nor contribute a comparable listing. Structured providers already set the key, so theirs
  * is left alone.
  */
-private fun WebSearchResult.withBackfilledPlatform(): WebSearchResult {
+internal fun WebSearchResult.withBackfilledPlatform(query: String = ""): WebSearchResult {
     // Any provider can hand back a search engine's redirect link; use the listing's own address.
+    // When the link can't be decoded, a listing-path site: scope still says which marketplace
+    // the result is on, so it isn't thrown away as "not a listing".
     val direct = unwrapSearchRedirect(url)
-    return copy(url = direct, platformKey = platformKey ?: marketplaceKeyFromUrl(direct))
+    val key = platformKey ?: marketplaceKeyFromUrl(direct) ?: listingScopeKey(query)?.takeIf { isSearchRedirect(direct) }
+    return copy(url = direct, platformKey = key)
 }
 
 /**
@@ -734,7 +739,8 @@ class PriceResearchService
             var pageOutcomes: List<PageReadOutcome> = emptyList()
             val candidatesByMarketplace: Map<String?, List<Int>> =
                 merged.indices
-                    .filter { merged[it].platformKey != null }
+                    // A Google redirect that couldn't be resolved can't be opened as a listing.
+                    .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.
@@ -881,7 +887,7 @@ class PriceResearchService
                                 SearchAttempt(
                                     provider = service.provider,
                                     query = query,
-                                    results = results.map { it.withBackfilledPlatform() },
+                                    results = results.map { it.withBackfilledPlatform(query) },
                                 )
                             },
                             onFailure = { e ->

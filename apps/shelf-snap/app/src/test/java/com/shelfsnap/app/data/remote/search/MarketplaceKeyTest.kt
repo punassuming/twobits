@@ -4,6 +4,7 @@ import com.shelfsnap.app.data.model.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarketplaceKeyTest {
@@ -97,23 +98,26 @@ class MarketplaceKeyTest {
     }
 
     @Test
-    fun `google redirect links unwrap to the listing`() {
+    fun `google redirect links unwrap only when the address is readable`() {
         val listing = "https://www.mercari.com/us/item/m40688750954/"
         // Older form: the address is plain text in q.
         val plain = "https://www.google.com/url?q=" + java.net.URLEncoder.encode(listing, "UTF-8") + "&sa=U"
         assertEquals(listing, unwrapSearchRedirect(plain))
-        // Newer form Serper returned: base64 of a protobuf-style blob with the address inside.
-        val blob =
-            byteArrayOf(0x08, 0x01, 0x12, listing.length.toByte()) +
-                listing.toByteArray() +
-                byteArrayOf(0x1a, 0x03, 'a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte())
-        val encoded =
-            java.util.Base64
-                .getUrlEncoder()
-                .withoutPadding()
-                .encodeToString(blob)
-        assertEquals(listing, unwrapSearchRedirect("https://www.google.com/goto?url=$encoded"))
-        assertEquals("mercari", marketplaceKeyFromUrl(unwrapSearchRedirect("https://www.google.com/goto?url=$encoded")))
+        // Newer form: an encrypted token. It stays as it is and is still known as a redirect.
+        val goto = "https://www.google.com/goto?url=CAESVQHrOzAVxxxxyyyyzzzz"
+        assertEquals(goto, unwrapSearchRedirect(goto))
+        assertTrue(isSearchRedirect(goto))
+        assertNull(marketplaceKeyFromUrl(goto))
+    }
+
+    @Test
+    fun `a listing-path site scope places a redirect that could not be resolved`() {
+        assertEquals("mercari", listingScopeKey("\"Sony\" remote site:mercari.com/us/item"))
+        assertEquals("fbmarket", listingScopeKey("remote site:facebook.com/marketplace/item"))
+        assertEquals("ebay", listingScopeKey("remote site:ebay.com/itm sold"))
+        // A bare domain also returns search pages, so it places nothing.
+        assertNull(listingScopeKey("remote site:craigslist.org"))
+        assertNull(listingScopeKey("remote"))
     }
 
     @Test

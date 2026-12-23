@@ -11,9 +11,11 @@ import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
+import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
+import com.shelfsnap.app.data.remote.withBackfilledPlatform
 import com.twobits.agent.AgentTool
 import com.twobits.agent.Evidence
 import com.twobits.agent.NewEvidence
@@ -164,7 +166,7 @@ private suspend fun searchAndRecord(
             .filter { it.url.isNotBlank() }
             .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
-    val records = found.map { context.evidence.add(it.toEvidence(toolName)) }
+    val records = found.map { context.evidence.add(it.withBackfilledPlatform(query).toEvidence(toolName)) }
     val result =
         JsonObject().apply {
             addProperty("query", query)
@@ -253,9 +255,9 @@ class MarketplaceSearchTool(
         val query = args.stringArg("query") ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
         val site =
-            AGENT_MARKETPLACES[args.stringArg("platform")]
+            AGENT_MARKETPLACES[platformKeyFor(args.stringArg("platform"))]
                 ?: return ToolOutcome.Failed("platform must be one of ${platforms.joinToString()}", retryable = true)
-        val place = Platform.fromKey(args.stringArg("platform").orEmpty())?.displayName ?: "a marketplace"
+        val place = Platform.fromKey(platformKeyFor(args.stringArg("platform")).orEmpty())?.displayName ?: "a marketplace"
         return searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query)
     }
 }
@@ -289,6 +291,11 @@ class ReadPageTool(
     ): ToolOutcome {
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = true)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("No evidence with id $id", retryable = false)
+        if (isSearchRedirect(record.url)) {
+            // Google's encrypted link that the search provider couldn't resolve: no page to open,
+            // and no read is spent on it.
+            return ToolOutcome.Failed("That result's link couldn't be resolved to the listing page; judge it from its snippet", retryable = false)
+        }
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
         val marketplace = platformName(record)
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
@@ -352,6 +359,20 @@ internal fun searchCostUsd(provider: SearchProvider): Double =
         SearchProvider.SERPER, SearchProvider.JINA -> 0.001
         SearchProvider.NONE -> 0.0
     }
+
+/** The marketplace key for what the model wrote, accepting everyday names like "facebook". */
+internal fun platformKeyFor(name: String?): String? {
+    val key = name?.trim()?.lowercase() ?: return null
+    return PLATFORM_ALIASES[key] ?: key
+}
+
+private val PLATFORM_ALIASES =
+    mapOf(
+        "facebook" to "fbmarket",
+        "facebook marketplace" to "fbmarket",
+        "fb" to "fbmarket",
+        "fb marketplace" to "fbmarket",
+    )
 
 /**
  * Marketplaces the agent may search, by [Platform] key, with the `site:` scope for each. The

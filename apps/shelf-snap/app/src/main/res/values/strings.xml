@@ -157,6 +157,7 @@
     <string name="no_market_research">No price research yet. Tap “Research price” to gather comparable listings and a suggested price.</string>
     <string name="match_without_price">Deep research found 1 matching listing but couldn’t price from it (the reason is below), so there’s no price yet.</string>
     <string name="matches_without_price">Deep research found %1$d matching listings but couldn’t price from them (the reasons are below), so there’s no price yet.</string>
+    <string name="close_variants_only">No listing matched this exact item, so there’s no price yet. Close variants and their prices are below as a rough guide.</string>
     <string name="no_matching_listings">This research found no listings that match the item, so there’s no price yet. The details below show what was searched and what it cost.</string>
     <string name="last_researched">Last researched %1$s</string>
     <string name="confidence_percent">%1$d%% confidence</string>

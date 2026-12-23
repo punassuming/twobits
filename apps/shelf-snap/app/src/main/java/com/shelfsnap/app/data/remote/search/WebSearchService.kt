@@ -56,8 +56,14 @@ fun conditionFromSnippet(snippet: String?): String? =
         .find(snippet.orEmpty())
         ?.groupValues
         ?.getOrNull(1)
+        // Page text can run on after "Condition:" with no line break; keep the first phrase.
+        ?.substringBefore(". ")
+        ?.trim()
+        ?.take(MAX_CONDITION_CHARS)
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
+
+private const val MAX_CONDITION_CHARS = 40
 
 private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 private val LISTING_DATE =
@@ -68,16 +74,15 @@ private val CONDITION_IN_SNIPPET = Regex("""Condition:\s*([^·|\n]+)""", RegexOp
 /**
  * The address a search engine's redirect link points to, or [url] unchanged.
  *
- * A phone test's Serper results came back as `https://www.google.com/goto?url=CA…` for most
- * listings, so they read as "not a listing" and couldn't be opened. Google's older `/url?q=` form
- * carries the address as plain text; the newer `/goto?url=` form carries an encoded blob with the
- * address inside, which is decoded here and searched for the first web address.
+ * Google's older `/url?q=` form carries the address as plain text, which is read here. The newer
+ * `/goto?url=CAES…` form (rolled out from mid-2026) carries the address encrypted, so it can't be
+ * read on the device: the search provider's own resolve endpoint turns it into the address
+ * ([SerperSearchService], [SearchApiService]), and [listingScopeKey] keeps a result that still
+ * couldn't be resolved.
  */
 fun unwrapSearchRedirect(url: String): String {
+    if (!isSearchRedirect(url)) return url
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
-    val host = uri.host?.lowercase() ?: return url
-    val isGoogle = host == "google.com" || host.endsWith(".google.com") || GOOGLE_HOST.matches(host)
-    if (!isGoogle || uri.path !in REDIRECT_PATHS) return url
     val params =
         uri.rawQuery
             .orEmpty()
@@ -89,60 +94,47 @@ fun unwrapSearchRedirect(url: String): String {
             }.toMap()
     val raw = REDIRECT_PARAMS.firstNotNullOfOrNull { params[it] } ?: return url
     val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-    if (decoded.startsWith("http://") || decoded.startsWith("https://")) return decoded
-    return addressInsideBlob(decoded) ?: url
+    return decoded.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: url
 }
 
-private fun addressInsideBlob(blob: String): String? {
-    val padded = blob.trim().let { it + "=".repeat((4 - it.length % 4) % 4) }
-    val bytes =
-        runCatching {
-            java.util.Base64
-                .getUrlDecoder()
-                .decode(padded)
-        }.getOrNull()
-            ?: runCatching {
-                java.util.Base64
-                    .getDecoder()
-                    .decode(padded)
-            }.getOrNull()
-            ?: return null
-    // Protobuf-style blob: the address is a length-prefixed string. Read exactly that many bytes
-    // when the length is there, so the next field's bytes aren't taken as part of the address.
-    val text = String(bytes, Charsets.ISO_8859_1)
-    val match = EMBEDDED_ADDRESS.find(text) ?: return null
-    val start = match.range.first
-    val length = lengthBefore(bytes, start)
-    if (length != null && start + length <= bytes.size) {
-        val exact = text.substring(start, start + length)
-        if (EMBEDDED_ADDRESS.matches(exact)) return exact
-    }
-    return match.value
+/** True for a search engine's redirect link (`google.com/url?…`, `/goto?…`, `/aclk?…`). */
+fun isSearchRedirect(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase() ?: return false
+    val isGoogle = host == "google.com" || host.endsWith(".google.com") || GOOGLE_HOST.matches(host)
+    return isGoogle && uri.path in REDIRECT_PATHS
 }
 
-/** The protobuf length (one- or two-byte varint) just before [start], if there is one. */
-private fun lengthBefore(
-    bytes: ByteArray,
-    start: Int,
-): Int? {
-    if (start < 1) return null
-    val last = bytes[start - 1].toInt() and BYTE_MASK
-    if (last and VARINT_MORE == 0 && start >= 2 && bytes[start - 2].toInt() and VARINT_MORE != 0) {
-        val first = bytes[start - 2].toInt() and BYTE_MASK
-        return (first and VARINT_VALUE) or (last shl VARINT_SHIFT)
-    }
-    return last.takeIf { it and VARINT_MORE == 0 }
+/**
+ * The marketplace a `site:` scope limits a search to, when that scope is a listing path (so every
+ * result is a listing page on that marketplace). Used for a result whose redirect link couldn't be
+ * decoded: the query itself says where it is. A bare domain like `site:craigslist.org` also returns
+ * search pages, so it gives no key.
+ */
+fun listingScopeKey(query: String): String? {
+    val scope =
+        SITE_SCOPE
+            .find(query)
+            ?.groupValues
+            ?.get(1)
+            ?.lowercase()
+            ?.removePrefix("www.")
+            ?.trimEnd('/') ?: return null
+    return LISTING_SCOPES[scope]
 }
 
-private const val BYTE_MASK = 0xFF
-private const val VARINT_MORE = 0x80
-private const val VARINT_VALUE = 0x7F
-private const val VARINT_SHIFT = 7
+private val SITE_SCOPE = Regex("""\bsite:(\S+)""")
+private val LISTING_SCOPES =
+    mapOf(
+        "ebay.com/itm" to "ebay",
+        "mercari.com/us/item" to "mercari",
+        "offerup.com/item" to "offerup",
+        "facebook.com/marketplace/item" to "fbmarket",
+    )
 
 private val GOOGLE_HOST = Regex("""(www\.)?google\.[a-z.]{2,8}""")
 private val REDIRECT_PATHS = setOf("/url", "/goto", "/aclk")
 private val REDIRECT_PARAMS = listOf("url", "q", "u", "adurl")
-private val EMBEDDED_ADDRESS = Regex("""https?://[A-Za-z0-9.-]+(?:/[!#-~]*)?""")
 
 /**
  * Maps a result URL to a supported marketplace [com.shelfsnap.app.data.model.Platform.key],

@@ -262,6 +262,54 @@ class AgentHarnessTest {
         }
 
     @Test
+    fun anIdJudgedTwiceInOneCallCountsOnce() =
+        runTest {
+            val evidence = EvidenceStore()
+            evidence.add(NewEvidence("seed", "Duo", "https://o.example/1", "offerup"))
+            evidence.add(NewEvidence("seed", "Duo 8qt", "https://o.example/2", "offerup"))
+            val model =
+                ScriptedModel(
+                    reply(
+                        call(
+                            "record_evidence",
+                            """{"verdicts":[{"id":"e1","verdict":"reject","note":"x"},{"id":"e2","verdict":"near_match","note":"8qt"},""" +
+                                """{"id":"e1","verdict":"near_match","note":"close"}]}""",
+                        ),
+                    ),
+                    reply(call("finish", "{}")),
+                )
+            val result = AgentHarness(model).run(request(emptyList(), evidence))
+            assertTrue(result.trace.any { it.label == "Checked 2 results: 2 near match" })
+            assertEquals(Verdict.NEAR_MATCH, evidence.verdict("e1")?.verdict)
+        }
+
+    @Test
+    fun aListingJudgedAgainLaterIsNotCountedTwice() =
+        runTest {
+            val evidence = EvidenceStore()
+            evidence.add(NewEvidence("seed", "Duo", "https://o.example/1", "offerup"))
+            evidence.add(NewEvidence("seed", "Duo 8qt", "https://o.example/2", "offerup"))
+            val model =
+                ScriptedModel(
+                    reply(call("record_evidence", """{"verdicts":[{"id":"e1","verdict":"near_match","note":"x"}]}""", "a")),
+                    reply(
+                        call(
+                            "record_evidence",
+                            """{"verdicts":[{"id":"e1","verdict":"near_match","note":"again"},{"id":"e2","verdict":"reject","note":"8qt"}]}""",
+                            "b",
+                        ),
+                    ),
+                    reply(call("record_evidence", """{"verdicts":[{"id":"e2","verdict":"reject","note":"again"}]}""", "c")),
+                    reply(call("finish", "{}")),
+                )
+            val result = AgentHarness(model).run(request(emptyList(), evidence))
+            val labels = result.trace.map { it.label }
+            assertTrue(labels.contains("Checked 1 result: 1 near match"))
+            assertTrue(labels.contains("Checked 1 result: 1 reject"))
+            assertTrue(labels.contains("Rechecked 1 result"))
+        }
+
+    @Test
     fun verdictsSentWithFinishAreStillRecorded() =
         runTest {
             val evidence = EvidenceStore()

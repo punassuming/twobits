@@ -20,6 +20,7 @@ import com.twobits.agent.PriceStats
 import com.twobits.agent.StepKind
 import com.twobits.agent.StopReason
 import com.twobits.agent.Verdict
+import com.twobits.agent.dollarAmounts
 import com.twobits.agent.textMentionsPrice
 
 /**
@@ -124,11 +125,21 @@ internal fun variantRange(evidence: EvidenceStore): VariantPriceRange? {
             .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH && it.platform?.let(Platform::fromKey) != null }
             // The prompt allows near_match for a bundle too; a bundle's price isn't one item's.
             .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
-            .mapNotNull { confirmedPrice(it, verdicts[it.id]?.statedPrice) }
+            .mapNotNull { confirmedPrice(it, verdicts[it.id]?.statedPrice) ?: singleAmountInText(it) }
     if (prices.size < MIN_VARIANT_PRICES) return null
     val stats = RobustPriceStats.of(prices) ?: return null
     return VariantPriceRange(low = stats.low, high = stats.high, median = stats.median, count = prices.size)
 }
+
+/**
+ * The price a near match's own text shows when it shows exactly one amount. The model often states
+ * a price only for matches, and a search snippet like "$18 · Sony RMF-TX800U" leaves no doubt.
+ */
+private fun singleAmountInText(record: Evidence): Double? =
+    dollarAmounts(record.title + "\n" + record.snippet)
+        .distinct()
+        .singleOrNull()
+        ?.takeIf { it > 0.0 }
 
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)

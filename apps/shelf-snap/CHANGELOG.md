@@ -12,11 +12,16 @@
 * searches keep accented and non-Latin letters, so "Pokémon" and Japanese titles search whole
 * the research model sees every price in a listing's text, not just the first lines
 * its follow-up marketplace searches look only at listing pages, like the standard searches
-* Google redirect links from Serper are unwrapped, so most first-round results count as listings again
+* Google's encrypted redirect links (results past the top three) are resolved through Serper's and SearchApi's own free resolve endpoints, so most first-round results count as listings again; one that can't be resolved yet still counts when its search was limited to a marketplace's listing pages, and is never sent to the page reader
 * Craigslist post pages in the newer `/view/d/` form are recognized
 * when nothing matches exactly, a rough range from close single-item variants is shown (bundles, lots and multi-packs are left out), clearly not the item's price
 * the footer counts only the pages Deep research itself opened ("more pages opened"), matching the debug totals
 * a listing of the same brand and kind with the item's features can count as a match when the item's own model is unknown
+* a listing found again by a follow-up search is no longer counted twice in "Checked N results"
+* follow-up Facebook Marketplace searches accept "facebook" as well as "fbmarket"
+* a condition read from page text keeps only its first phrase, not the rest of the page
+* the headline says close variants were found, instead of "no listings match", when it shows their price range
+* a replay test runs the Dec 22 Sony remote run offline (no paid calls) through the real search, page checks and Deep research code
 
 ## 1.34.7 (2026-12-22)
 

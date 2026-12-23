@@ -66,36 +66,43 @@ class SerperSearchService
                         .post(body)
                         .build()
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "Serper search failed: HTTP ${response.code}")
-                        throw IOException("Serper search failed: HTTP ${response.code}")
-                    }
-                    parse(response.body?.string().orEmpty(), limit)
-                }
-            }
-
-        private fun parse(
-            json: String,
-            limit: Int,
-        ): List<WebSearchResult> =
-            runCatching {
                 val results =
-                    JsonParser.parseString(json).asJsonObject.getAsJsonArray("organic")
-                        ?: return emptyList()
-                results.take(limit).mapNotNull { el ->
-                    val obj = el.asJsonObject
-                    val title = obj.get("title")?.asString ?: return@mapNotNull null
-                    val resultUrl = obj.get("link")?.asString?.let(::unwrapSearchRedirect) ?: return@mapNotNull null
-                    val snippet = obj.get("snippet")?.asString ?: ""
-                    WebSearchResult(title = title, url = resultUrl, snippet = snippet)
-                }
-            }.getOrElse {
-                Log.w(TAG, "Failed to parse Serper response: ${it.javaClass.simpleName}")
-                emptyList()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            Log.w(TAG, "Serper search failed: HTTP ${response.code}")
+                            throw IOException("Serper search failed: HTTP ${response.code}")
+                        }
+                        parseSerperResults(response.body?.string().orEmpty(), limit)
+                    }
+                // Results past the top three can come back as Google's encrypted /goto links;
+                // Serper's free /resolve endpoint turns them into the listings' own addresses.
+                val redirects = results.withIndex().filter { isSearchRedirect(it.value.url) }.associate { it.index to it.value.url }
+                val resolved = resolveRedirectLinks(redirects) { links -> serperResolveOnce(client, apiKey, links) }
+                results.mapIndexed { index, result -> resolved[index]?.let { result.copy(url = it) } ?: result }
             }
 
         private companion object {
             const val TAG = "SerperSearchService"
         }
+    }
+
+/** Serper's `organic` results as [WebSearchResult]s, with redirect links unwrapped. */
+internal fun parseSerperResults(
+    json: String,
+    limit: Int,
+): List<WebSearchResult> =
+    runCatching {
+        val results =
+            JsonParser.parseString(json).asJsonObject.getAsJsonArray("organic")
+                ?: return emptyList()
+        results.take(limit).mapNotNull { el ->
+            val obj = el.asJsonObject
+            val title = obj.get("title")?.asString ?: return@mapNotNull null
+            val resultUrl = obj.get("link")?.asString?.let(::unwrapSearchRedirect) ?: return@mapNotNull null
+            val snippet = obj.get("snippet")?.asString ?: ""
+            WebSearchResult(title = title, url = resultUrl, snippet = snippet)
+        }
+    }.getOrElse {
+        Log.w("SerperSearchService", "Failed to parse Serper response: ${it.javaClass.simpleName}")
+        emptyList()
     }
