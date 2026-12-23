@@ -89,4 +89,38 @@ class MarketplaceKeyTest {
             SearchProvider.entries.filter { it.suppliesStructuredListings },
         )
     }
+
+    @Test
+    fun `craigslist view pages count and search pages do not`() {
+        assertEquals("craigslist", marketplaceKeyFromUrl("https://www.craigslist.org/view/d/sony-tv-remote/7812345678"))
+        assertNull(marketplaceKeyFromUrl("https://www.craigslist.org/search/sss?query=sony+remote"))
+    }
+
+    @Test
+    fun `google redirect links unwrap to the listing`() {
+        val listing = "https://www.mercari.com/us/item/m40688750954/"
+        // Older form: the address is plain text in q.
+        val plain = "https://www.google.com/url?q=" + java.net.URLEncoder.encode(listing, "UTF-8") + "&sa=U"
+        assertEquals(listing, unwrapSearchRedirect(plain))
+        // Newer form Serper returned: base64 of a protobuf-style blob with the address inside.
+        val blob =
+            byteArrayOf(0x08, 0x01, 0x12, listing.length.toByte()) +
+                listing.toByteArray() +
+                byteArrayOf(0x1a, 0x03, 'a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte())
+        val encoded =
+            java.util.Base64
+                .getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(blob)
+        assertEquals(listing, unwrapSearchRedirect("https://www.google.com/goto?url=$encoded"))
+        assertEquals("mercari", marketplaceKeyFromUrl(unwrapSearchRedirect("https://www.google.com/goto?url=$encoded")))
+    }
+
+    @Test
+    fun `other links are left as they are`() {
+        val listing = "https://www.ebay.com/itm/325577253687"
+        assertEquals(listing, unwrapSearchRedirect(listing))
+        assertEquals("https://www.google.com/search?q=x", unwrapSearchRedirect("https://www.google.com/search?q=x"))
+        assertEquals("https://www.google.com/goto?url=%%%", unwrapSearchRedirect("https://www.google.com/goto?url=%%%"))
+    }
 }

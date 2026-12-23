@@ -129,11 +129,12 @@ internal fun parseSearchApiResponse(
         results.take(limit).mapNotNull { element ->
             val result = element.asJsonObject
             val title = result.string("title") ?: return@mapNotNull null
-            val resultUrl =
+            val rawUrl =
                 result.string("link")
                     ?: result.string("product_link")
                     ?: result.string("url")
                     ?: return@mapNotNull null
+            val resultUrl = unwrapSearchRedirect(rawUrl)
             val priceText = result.string("price")
             val price =
                 result.number("extracted_price")

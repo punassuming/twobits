@@ -90,6 +90,19 @@ data class DeepResearchInfo(
     val unusableMatches: List<RejectedListing>? = null,
     /** What would pin down the exact item, in the agent's words, e.g. the model number on the back. */
     val missingDetail: String? = null,
+    /**
+     * When nothing matched exactly: the price spread of close variants with a confirmed price,
+     * as a rough guide. Never used as the suggested price. Null when there are fewer than two.
+     */
+    val variantRange: VariantPriceRange? = null,
+)
+
+/** Prices of close variants (near matches), shown only as a rough guide. */
+data class VariantPriceRange(
+    val low: Double,
+    val high: Double,
+    val median: Double,
+    val count: Int,
 )
 
 /** A search result the agent set aside, e.g. "lot of 3" or "8 qt, not 6 qt". */

@@ -28,6 +28,7 @@ import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.parseListingDate
+import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.core.localmodels.DEFAULT_MAX_CONTEXT_TOKENS
 import com.twobits.core.localmodels.LocalLlmModel
@@ -134,7 +135,11 @@ internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_
  * nor contribute a comparable listing. Structured providers already set the key, so theirs
  * is left alone.
  */
-private fun WebSearchResult.withBackfilledPlatform(): WebSearchResult = if (platformKey != null) this else copy(platformKey = marketplaceKeyFromUrl(url))
+private fun WebSearchResult.withBackfilledPlatform(): WebSearchResult {
+    // Any provider can hand back a search engine's redirect link; use the listing's own address.
+    val direct = unwrapSearchRedirect(url)
+    return copy(url = direct, platformKey = platformKey ?: marketplaceKeyFromUrl(direct))
+}
 
 /**
  * Produces resale price guidance for an item.

@@ -114,7 +114,8 @@
         <item quantity="one">%1$d listing set aside</item>
         <item quantity="other">%1$d listings set aside</item>
     </plurals>
-    <string name="deep_research_usage">%1$d more searches · %2$d pages opened · about $%3$.3f</string>
+    <string name="deep_research_usage">%1$d more searches · %2$d more pages opened · about $%3$.3f</string>
+    <string name="deep_research_variant_range">No exact match, so there’s no price. %1$d close variants are mostly listed between $%2$.2f and $%3$.2f (middle $%4$.2f), as a rough guide.</string>
     <string name="deep_research_missing_detail">To price this exactly: %1$s</string>
     <plurals name="deep_research_unusable">
         <item quantity="one">1 match without a usable price</item>

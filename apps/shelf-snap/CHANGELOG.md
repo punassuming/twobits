@@ -12,6 +12,11 @@
 * searches keep accented and non-Latin letters, so "Pokémon" and Japanese titles search whole
 * the research model sees every price in a listing's text, not just the first lines
 * its follow-up marketplace searches look only at listing pages, like the standard searches
+* Google redirect links from Serper are unwrapped, so most first-round results count as listings again
+* Craigslist post pages in the newer `/view/d/` form are recognized
+* when nothing matches exactly, a rough range from close variants is shown, clearly not the item's price
+* the footer counts only the pages Deep research itself opened ("more pages opened"), matching the debug totals
+* a listing of the same brand and kind with the item's features can count as a match when the item's own model is unknown
 
 ## 1.34.7 (2026-12-22)
 

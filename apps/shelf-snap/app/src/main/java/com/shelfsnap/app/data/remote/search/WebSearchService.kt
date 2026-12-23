@@ -66,6 +66,85 @@ private val SHIPPING_AMOUNT = Regex("""\$\s*([0-9]+(?:\.[0-9]{1,2})?)""")
 private val CONDITION_IN_SNIPPET = Regex("""Condition:\s*([^·|\n]+)""", RegexOption.IGNORE_CASE)
 
 /**
+ * The address a search engine's redirect link points to, or [url] unchanged.
+ *
+ * A phone test's Serper results came back as `https://www.google.com/goto?url=CA…` for most
+ * listings, so they read as "not a listing" and couldn't be opened. Google's older `/url?q=` form
+ * carries the address as plain text; the newer `/goto?url=` form carries an encoded blob with the
+ * address inside, which is decoded here and searched for the first web address.
+ */
+fun unwrapSearchRedirect(url: String): String {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+    val host = uri.host?.lowercase() ?: return url
+    val isGoogle = host == "google.com" || host.endsWith(".google.com") || GOOGLE_HOST.matches(host)
+    if (!isGoogle || uri.path !in REDIRECT_PATHS) return url
+    val params =
+        uri.rawQuery
+            .orEmpty()
+            .split('&')
+            .mapNotNull { part ->
+                val key = part.substringBefore('=', "")
+                val value = part.substringAfter('=', "")
+                if (key.isBlank() || value.isBlank()) null else key to value
+            }.toMap()
+    val raw = REDIRECT_PARAMS.firstNotNullOfOrNull { params[it] } ?: return url
+    val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    if (decoded.startsWith("http://") || decoded.startsWith("https://")) return decoded
+    return addressInsideBlob(decoded) ?: url
+}
+
+private fun addressInsideBlob(blob: String): String? {
+    val padded = blob.trim().let { it + "=".repeat((4 - it.length % 4) % 4) }
+    val bytes =
+        runCatching {
+            java.util.Base64
+                .getUrlDecoder()
+                .decode(padded)
+        }.getOrNull()
+            ?: runCatching {
+                java.util.Base64
+                    .getDecoder()
+                    .decode(padded)
+            }.getOrNull()
+            ?: return null
+    // Protobuf-style blob: the address is a length-prefixed string. Read exactly that many bytes
+    // when the length is there, so the next field's bytes aren't taken as part of the address.
+    val text = String(bytes, Charsets.ISO_8859_1)
+    val match = EMBEDDED_ADDRESS.find(text) ?: return null
+    val start = match.range.first
+    val length = lengthBefore(bytes, start)
+    if (length != null && start + length <= bytes.size) {
+        val exact = text.substring(start, start + length)
+        if (EMBEDDED_ADDRESS.matches(exact)) return exact
+    }
+    return match.value
+}
+
+/** The protobuf length (one- or two-byte varint) just before [start], if there is one. */
+private fun lengthBefore(
+    bytes: ByteArray,
+    start: Int,
+): Int? {
+    if (start < 1) return null
+    val last = bytes[start - 1].toInt() and BYTE_MASK
+    if (last and VARINT_MORE == 0 && start >= 2 && bytes[start - 2].toInt() and VARINT_MORE != 0) {
+        val first = bytes[start - 2].toInt() and BYTE_MASK
+        return (first and VARINT_VALUE) or (last shl VARINT_SHIFT)
+    }
+    return last.takeIf { it and VARINT_MORE == 0 }
+}
+
+private const val BYTE_MASK = 0xFF
+private const val VARINT_MORE = 0x80
+private const val VARINT_VALUE = 0x7F
+private const val VARINT_SHIFT = 7
+
+private val GOOGLE_HOST = Regex("""(www\.)?google\.[a-z.]{2,8}""")
+private val REDIRECT_PATHS = setOf("/url", "/goto", "/aclk")
+private val REDIRECT_PARAMS = listOf("url", "q", "u", "adurl")
+private val EMBEDDED_ADDRESS = Regex("""https?://[A-Za-z0-9.-]+(?:/[!#-~]*)?""")
+
+/**
  * Maps a result URL to a supported marketplace [com.shelfsnap.app.data.model.Platform.key],
  * or null when the URL isn't a marketplace listing at all (blogs, retailer pages, forums).
  *
@@ -120,7 +199,10 @@ private val US_EBAY_HOSTS = setOf("ebay.com", "www.ebay.com", "m.ebay.com")
 private val MERCARI_ITEM = Regex("""^(/us)?/item/[^/]+/?$""")
 private val OFFERUP_ITEM = Regex("""^/item/(detail/)?[^/]+/?$""")
 private val FACEBOOK_ITEM = Regex("""^/marketplace/(?:[^/]+/)?item/\d+/?$""")
-private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$""")
+
+// Post pages: the classic `/<area>/<cat>/d/<slug>/<id>.html` and the newer `/view/d/<slug>/<id>`
+// that a phone test's search results used. Search pages (`/search/…`) stay out.
+private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$|^/view/d/[^/]+/[A-Za-z0-9]+/?$""")
 
 /** Whether [path] on marketplace [key] is a single listing rather than a search or category page. */
 internal fun isListingPath(

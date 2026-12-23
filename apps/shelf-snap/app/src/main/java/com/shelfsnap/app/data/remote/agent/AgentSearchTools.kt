@@ -13,6 +13,7 @@ import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.twobits.agent.AgentTool
 import com.twobits.agent.Evidence
 import com.twobits.agent.NewEvidence
@@ -127,7 +128,12 @@ internal fun parseWorkerResults(body: String): List<WebSearchResult> {
 }
 
 /** Turns a search result into evidence; marketplace keys are filled from the URL when missing. */
-internal fun WebSearchResult.toEvidence(source: String): NewEvidence =
+internal fun WebSearchResult.toEvidence(source: String): NewEvidence = toEvidenceAt(source, unwrapSearchRedirect(url))
+
+private fun WebSearchResult.toEvidenceAt(
+    source: String,
+    url: String,
+): NewEvidence =
     NewEvidence(
         source = source,
         title = title,

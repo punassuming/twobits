@@ -86,7 +86,7 @@ class SerperSearchService
                 results.take(limit).mapNotNull { el ->
                     val obj = el.asJsonObject
                     val title = obj.get("title")?.asString ?: return@mapNotNull null
-                    val resultUrl = obj.get("link")?.asString ?: return@mapNotNull null
+                    val resultUrl = obj.get("link")?.asString?.let(::unwrapSearchRedirect) ?: return@mapNotNull null
                     val snippet = obj.get("snippet")?.asString ?: ""
                     WebSearchResult(title = title, url = resultUrl, snippet = snippet)
                 }

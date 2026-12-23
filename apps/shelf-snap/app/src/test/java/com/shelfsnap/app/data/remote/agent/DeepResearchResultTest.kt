@@ -18,6 +18,33 @@ import org.junit.Test
 
 class DeepResearchResultTest {
     @Test
+    fun closeVariantsGiveARoughRangeOnlyWhenNothingMatched() {
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony RMF-TX800U remote", "https://www.mercari.com/us/item/m1", "mercari", 18.0))
+        store.add(NewEvidence("seed", "Sony RMF-TX920U remote", "https://offerup.com/item/detail/2", "offerup", 25.0))
+        store.add(NewEvidence("seed", "Sony remote, blog", "https://blog.example/r", null, 99.0))
+        store.add(NewEvidence("seed", "Universal remote", "https://www.mercari.com/us/item/m3", "mercari", 6.0))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e3", Verdict.NEAR_MATCH, "not a marketplace")
+        store.setVerdict("e4", Verdict.REJECT, "universal")
+
+        val result = buildDeepResearchResult(run(store, matches = emptyList()), seed())
+
+        assertNull(result.suggestedValue)
+        val range = result.research.deepResearch!!.variantRange!!
+        assertEquals(2, range.count)
+        assertEquals(18.0, range.low, 0.001)
+        assertEquals(25.0, range.high, 0.001)
+
+        // With a real match, the variant range is left out.
+        store.add(NewEvidence("seed", "Sony RMF-TX800U exact", "https://www.ebay.com/itm/5", "ebay", 20.0, true))
+        store.setVerdict("e5", Verdict.MATCH, "same")
+        val matched = buildDeepResearchResult(run(store, matches = listOf("e5")), seed())
+        assertNull(matched.research.deepResearch!!.variantRange)
+    }
+
+    @Test
     fun pricesComeFromCitedMatchesOnly() {
         val store = EvidenceStore()
         store.add(NewEvidence("seed", "Instant Pot Duo 6qt", "https://www.ebay.com/itm/1", "ebay", 45.0, true))

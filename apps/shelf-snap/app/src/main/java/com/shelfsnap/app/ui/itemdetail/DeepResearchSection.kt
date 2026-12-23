@@ -56,6 +56,13 @@ internal fun DeepResearchSection(info: DeepResearchInfo) {
             if (info.summary.isNotBlank()) {
                 Text(info.summary, style = MaterialTheme.typography.bodyMedium)
             }
+            info.variantRange?.let { range ->
+                Text(
+                    text = stringResource(R.string.deep_research_variant_range, range.count, range.low, range.high, range.median),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             info.missingDetail?.takeIf { it.isNotBlank() }?.let {
                 DeepResearchNote(stringResource(R.string.deep_research_missing_detail, it))
             }

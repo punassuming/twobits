@@ -7,6 +7,7 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.data.model.RobustPriceStats
+import com.shelfsnap.app.data.model.VariantPriceRange
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.confidenceFromComps
@@ -66,6 +67,7 @@ internal fun buildDeepResearchResult(
                     .copy(
                         unusableMatches = unusableMatches(run.evidence, cited, comps),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
+                        variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
                     ),
         )
     return PriceResearchResult(
@@ -107,6 +109,23 @@ internal fun unusableMatches(
                 }
             RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason)
         }
+}
+
+/**
+ * The spread of near-match prices code can confirm, for a run with no exact match. A phone test
+ * set aside 11 close Sony remotes and showed no figure at all; this gives the seller a rough guide
+ * without calling it the item's price.
+ */
+internal fun variantRange(evidence: EvidenceStore): VariantPriceRange? {
+    val verdicts = evidence.verdicts()
+    val prices =
+        evidence
+            .all()
+            .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH && it.platform?.let(Platform::fromKey) != null }
+            .mapNotNull { confirmedPrice(it, verdicts[it.id]?.statedPrice) }
+    if (prices.size < MIN_VARIANT_PRICES) return null
+    val stats = RobustPriceStats.of(prices) ?: return null
+    return VariantPriceRange(low = stats.low, high = stats.high, median = stats.median, count = prices.size)
 }
 
 /** The cited, accepted records as comps, each with a price code could confirm. */
@@ -184,5 +203,6 @@ private fun deepResearchInfo(
 }
 
 private const val MAX_COMPS = 15
+private const val MIN_VARIANT_PRICES = 2
 private const val MAX_CITATIONS = 8
 private const val MAX_SUMMARY_CHARS = 400
