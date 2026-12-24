@@ -325,8 +325,7 @@ class SearchAllMarketplacesTool(
     ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
-        val searches = JsonArray()
-        var found = 0
+        val byMarketplace = linkedMapOf<String, List<Evidence>>()
         var failures = 0
         AGENT_MARKETPLACES.forEach { (key, site) ->
             val place = Platform.fromKey(key)?.displayName ?: key
@@ -336,25 +335,64 @@ class SearchAllMarketplacesTool(
                         failures++
                         null
                     }
-            val results = (outcome as? ToolOutcome.Ok)?.result?.asJsonObject?.getAsJsonArray("results") ?: JsonArray()
-            found += results.size()
-            searches.add(
-                JsonObject().apply {
-                    addProperty("marketplace", key)
-                    add("results", results)
-                },
-            )
+            val ids =
+                (outcome as? ToolOutcome.Ok)
+                    ?.result
+                    ?.asJsonObject
+                    ?.getAsJsonArray("results")
+                    ?.mapNotNull { it.asJsonObject.get("id")?.asString }
+                    .orEmpty()
+            byMarketplace[key] = ids.mapNotNull { context.evidence.get(it) }
         }
         if (failures == AGENT_MARKETPLACES.size) return ToolOutcome.Failed("Every marketplace search failed", retryable = true)
-        val result =
-            JsonObject().apply {
-                addProperty("query", query)
-                add("searches", searches)
-            }
+        val found = byMarketplace.values.sumOf { it.size }
+        val result = searchAllResult(query, byMarketplace)
         val count = "$found result${if (found == 1) "" else "s"}"
         return ToolOutcome.Ok(result, "Searched every marketplace for \"${shortLabel(query)}\": $count")
     }
 }
+
+/**
+ * The combined result, kept under [SEARCH_ALL_MAX_CHARS] so the harness never cuts it off
+ * mid-record (it truncates tool results at 8,000 characters): snippets get shorter first,
+ * then each marketplace keeps fewer results, so every marketplace still shows some.
+ */
+internal fun searchAllResult(
+    query: String,
+    byMarketplace: Map<String, List<Evidence>>,
+): JsonObject {
+    fun build(
+        snippetChars: Int,
+        perMarketplace: Int,
+    ): JsonObject =
+        JsonObject().apply {
+            addProperty("query", query)
+            add(
+                "searches",
+                JsonArray().apply {
+                    byMarketplace.forEach { (key, records) ->
+                        add(
+                            JsonObject().apply {
+                                addProperty("marketplace", key)
+                                add("results", compactEvidenceJson(records.take(perMarketplace), snippetChars))
+                                if (records.size > perMarketplace) addProperty("more_not_shown", records.size - perMarketplace)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    val most = byMarketplace.values.maxOfOrNull { it.size } ?: 0
+    val tries = SEARCH_ALL_SNIPPET_CHARS.map { it to most } + (most - 1 downTo 1).map { 0 to it }
+    return tries
+        .asSequence()
+        .map { (chars, per) -> build(chars, per) }
+        .firstOrNull { it.toString().length <= SEARCH_ALL_MAX_CHARS }
+        ?: build(0, 1)
+}
+
+private const val SEARCH_ALL_MAX_CHARS = 7_500
+private val SEARCH_ALL_SNIPPET_CHARS = listOf(200, 120, 60, 0)
 
 /** `read_page(id)`: opens one listing through the user's page reader and records what it says. */
 class ReadPageTool(
