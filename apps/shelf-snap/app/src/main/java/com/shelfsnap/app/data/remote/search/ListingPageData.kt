@@ -58,7 +58,9 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
             .orEmpty()
             .mapNotNull { it.stringOrNull() }
             .flatMap { script -> runCatching { products(script) }.getOrDefault(emptyList()) }
-    val product = offers.firstOrNull { it.price != null } ?: offers.firstOrNull()
+    // The first Product is the listing itself; later ones are usually "you may also like"
+    // items, so their prices are never borrowed for this listing.
+    val product = offers.firstOrNull()
     val metaPrice =
         listOf("product:price:amount", "og:price:amount", "twitter:data1")
             .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) }
@@ -144,8 +146,8 @@ private fun productOf(obj: JsonObject): ProductOffer {
     val offer = firstOffer(obj.get("offers"))
     return ProductOffer(
         title = obj.get("name").stringOrNull()?.takeIf { it.isNotBlank() },
-        price = offer?.let { priceOf(it) },
-        currency = offer?.get("priceCurrency").stringOrNull(),
+        price = offer?.let { priceOf(it) }?.first,
+        currency = offer?.let { priceOf(it) }?.second,
         condition = conditionWord(obj.get("itemCondition").stringOrNull() ?: offer?.get("itemCondition").stringOrNull()),
         availability = availabilityWord(offer?.get("availability").stringOrNull()),
     )
@@ -154,8 +156,8 @@ private fun productOf(obj: JsonObject): ProductOffer {
 private fun offerOnly(obj: JsonObject): ProductOffer =
     ProductOffer(
         title = obj.get("name").stringOrNull(),
-        price = priceOf(obj),
-        currency = obj.get("priceCurrency").stringOrNull(),
+        price = priceOf(obj)?.first,
+        currency = priceOf(obj)?.second,
         condition = conditionWord(obj.get("itemCondition").stringOrNull()),
         availability = availabilityWord(obj.get("availability").stringOrNull()),
     )
@@ -177,17 +179,24 @@ private fun firstOffer(element: JsonElement?): JsonObject? =
         else -> null
     }
 
-private fun priceOf(offer: JsonObject): Double? =
-    priceNumber(offer.get("price").stringOrNull())
-        ?: priceNumber(offer.get("lowPrice").stringOrNull())
-        ?: specPrice(offer.get("priceSpecification"))
+/** The offer's price and the currency given with it (on the offer or its price specification). */
+private fun priceOf(offer: JsonObject): Pair<Double, String?>? {
+    val offerCurrency = offer.get("priceCurrency").stringOrNull()
+    val direct = priceNumber(offer.get("price").stringOrNull()) ?: priceNumber(offer.get("lowPrice").stringOrNull())
+    if (direct != null) return direct to offerCurrency
+    val (specPrice, specCurrency) = specPrice(offer.get("priceSpecification")) ?: return null
+    return specPrice to (specCurrency ?: offerCurrency)
+}
 
 /** `priceSpecification` can be one object, a list of them, or null. */
-private fun specPrice(element: JsonElement?): Double? =
+private fun specPrice(element: JsonElement?): Pair<Double, String?>? =
     when {
         element == null -> null
         element.isJsonArray -> element.asJsonArray.firstNotNullOfOrNull { specPrice(it) }
-        element.isJsonObject -> priceNumber(element.asJsonObject.get("price").stringOrNull())
+        element.isJsonObject -> {
+            val spec = element.asJsonObject
+            priceNumber(spec.get("price").stringOrNull())?.let { it to spec.get("priceCurrency").stringOrNull() }
+        }
         else -> null
     }
 

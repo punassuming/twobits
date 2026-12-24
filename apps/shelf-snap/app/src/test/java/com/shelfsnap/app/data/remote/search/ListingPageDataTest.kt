@@ -75,6 +75,24 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun aRelatedProductsPriceIsNeverBorrowed() {
+        val main = """{"@type":"Product","name":"Sony RMF-TX520U","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}"""
+        val related = """{"@type":"Product","name":"Remote cover","offers":{"@type":"Offer","price":"6.99","priceCurrency":"USD"}}"""
+        val data = parseListingPage(page(jsonld = listOf(main, related)))
+        assertEquals("Sony RMF-TX520U", data.title)
+        assertNull(data.price)
+    }
+
+    @Test
+    fun aPriceSpecificationKeepsItsCurrency() {
+        val yen = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":{"price":1800,"priceCurrency":"JPY"}}}"""
+        val data = parseListingPage(page(jsonld = listOf(yen)))
+        assertEquals(1800.0, data.price!!, 0.001)
+        assertEquals("JPY", data.currency)
+        assertNull(pageDataPrice(data.toReaderText(2_000)))
+    }
+
+    @Test
     fun brokenOrEmptyPagesGiveNothing() {
         assertNull(parseListingPage("not json").price)
         assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)
