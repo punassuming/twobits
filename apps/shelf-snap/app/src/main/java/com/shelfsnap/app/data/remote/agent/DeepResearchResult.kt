@@ -144,6 +144,7 @@ internal fun singleAmountInText(record: Evidence): Double? {
         LISTING_PRICE
             .findAll(record.snippet)
             .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
+            .filterNot { ancillaryIn(record.snippet, it) }
             .toList()
     return (inTitle + inSnippet)
         .distinct()
@@ -154,7 +155,9 @@ internal fun singleAmountInText(record: Evidence): Double? {
 private fun ancillaryIn(
     text: String,
     amount: Double,
-): Boolean = ANCILLARY_AMOUNT.findAll(text).any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
+): Boolean =
+    (ANCILLARY_AMOUNT.findAll(text) + ANCILLARY_AFTER.findAll(text))
+        .any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
 
 private const val AMOUNT = """\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
 
@@ -164,6 +167,10 @@ private val LISTING_PRICE =
 
 private val ANCILLARY_AMOUNT =
     Regex("""\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon)\b[^$]{0,12}""" + AMOUNT, RegexOption.IGNORE_CASE)
+
+// "$5 shipping", "$4 in fees", "$2 off": the charge named after the amount ("$15 + shipping" is a price).
+private val ANCILLARY_AFTER =
+    Regex(AMOUNT + """\s*(?:for\s+|in\s+)?(?:shipping|ship|delivery|postage|fee|fees|tax|off)\b""", RegexOption.IGNORE_CASE)
 
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)

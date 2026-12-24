@@ -63,6 +63,18 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun oddPriceSpecificationsNeverThrow() {
+        val list = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":[{"price":"16"}]}}"""
+        assertEquals(16.0, parseListingPage(page(jsonld = listOf(list))).price!!, 0.001)
+        val nullSpec = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":null}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(nullSpec))).price)
+        val text = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":"call"}}"""
+        assertEquals("Remote", parseListingPage(page(jsonld = listOf(text))).title)
+        // meta that isn't an object
+        assertEquals("", parseListingPage("""{"meta":[1,2],"jsonld":"x"}""").text)
+    }
+
+    @Test
     fun brokenOrEmptyPagesGiveNothing() {
         assertNull(parseListingPage("not json").price)
         assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)

@@ -32,7 +32,11 @@ data class ListingPageData(
  * script's text), `meta` (meta tags by property or name) and `text` (the page's visible text).
  * Never throws; a page with none of it gives an empty [ListingPageData].
  */
-fun parseListingPage(json: String): ListingPageData {
+fun parseListingPage(json: String): ListingPageData =
+    // A page's own data can take any shape; one odd page never fails the research run.
+    runCatching { parseListingPageOrThrow(json) }.getOrElse { ListingPageData() }
+
+private fun parseListingPageOrThrow(json: String): ListingPageData {
     val root = runCatching { JsonParser.parseString(json) }.getOrNull()
     val obj =
         when {
@@ -53,7 +57,7 @@ fun parseListingPage(json: String): ListingPageData {
             .getAsJsonArray("jsonld")
             .orEmpty()
             .mapNotNull { it.stringOrNull() }
-            .flatMap { products(it) }
+            .flatMap { script -> runCatching { products(script) }.getOrDefault(emptyList()) }
     val product = offers.firstOrNull { it.price != null } ?: offers.firstOrNull()
     val metaPrice =
         listOf("product:price:amount", "og:price:amount", "twitter:data1")
@@ -176,11 +180,16 @@ private fun firstOffer(element: JsonElement?): JsonObject? =
 private fun priceOf(offer: JsonObject): Double? =
     priceNumber(offer.get("price").stringOrNull())
         ?: priceNumber(offer.get("lowPrice").stringOrNull())
-        ?: offer
-            .getAsJsonObject("priceSpecification")
-            ?.get("price")
-            .stringOrNull()
-            ?.let(::priceNumber)
+        ?: specPrice(offer.get("priceSpecification"))
+
+/** `priceSpecification` can be one object, a list of them, or null. */
+private fun specPrice(element: JsonElement?): Double? =
+    when {
+        element == null -> null
+        element.isJsonArray -> element.asJsonArray.firstNotNullOfOrNull { specPrice(it) }
+        element.isJsonObject -> priceNumber(element.asJsonObject.get("price").stringOrNull())
+        else -> null
+    }
 
 private fun typesOf(obj: JsonObject): Set<String> {
     val type = obj.get("@type") ?: return emptySet()

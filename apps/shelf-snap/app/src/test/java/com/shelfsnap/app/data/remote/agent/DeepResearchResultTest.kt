@@ -63,6 +63,11 @@ class DeepResearchResultTest {
         assertEquals(10.0, amount("Sony TV remote - \$10", "Pick up only")!!, 0.001)
         assertNull(amount("Sony remote", "Works great. Shipping \$5.99"))
         assertNull(amount("Sony remote, free shipping \$5", "Works great"))
+        // Charges in the snippet, named before or after the amount, aren't the price.
+        assertNull(amount("Sony remote", "\$5 shipping. Works great."))
+        assertNull(amount("Sony remote", "Shipping price: \$5"))
+        assertEquals(15.0, amount("Sony remote", "\$15 · Works great, \$4 shipping")!!, 0.001)
+        assertEquals(15.0, amount("Sony remote", "Price: \$15 + shipping")!!, 0.001)
         // Two different prices: no way to tell which, so none.
         assertNull(amount("Sony remote \$12", "\$15 · or best offer"))
     }

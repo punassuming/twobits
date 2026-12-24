@@ -4,7 +4,7 @@
 
 ### Features
 
-* **In-app browser page reader (beta):** a new page reader in Settings > Services opens listings in a hidden browser on the phone and reads the price from the page's own listing data, for sites that block cloud readers (Mercari, OfferUp). It reads only, at most 3 pages at once and 1.5 s apart on one site, needs no key, and leaves eBay pages to Jina. Debug info shows when a page's own data gave its price.
+* **In-app browser page reader (beta):** a new page reader in Settings > Services opens listings in a hidden browser on the phone and reads the price from the page's own listing data, for sites that block cloud readers (Mercari, OfferUp). It reads only, at most 3 pages at once and 1.5 s apart on one site, needs no key, and leaves eBay pages to Jina. Debug info shows when a page's own data gave its price. A page with unusual listing data is skipped, never failing the run.
 
 ### Improvements
 
@@ -13,7 +13,7 @@
 **Deep research** — fixes from the Dec 24 Sony remote run:
 * a Google redirect link still unresolved after all the standard searches gets one more try, so Craigslist results aren't thrown out as "not a listing"; links the model judged a match get a last try before pricing; a redirect is matched to an earlier record only when its marketplace and listing text match too, so another seller's listing with the same title is kept
 * once the model finds a model number, it can search every marketplace with it in one step, not just one or two
-* a match whose listing text shows one price is priced even when the model didn't state the price
+* a match whose listing text shows one price is priced even when the model didn't state the price (never a shipping or fee amount)
 * Debug info shows "Priced matches" and "Matches without a price" instead of "Listings matched 0" next to 3 matches
 
 ## 1.34.8 (2026-12-23)
