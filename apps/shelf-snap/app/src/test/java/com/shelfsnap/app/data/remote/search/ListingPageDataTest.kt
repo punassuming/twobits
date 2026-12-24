@@ -93,6 +93,14 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun twitterDataCountsOnlyWhenLabelledAsAPrice() {
+        assertNull(parseListingPage(page(meta = mapOf("twitter:label1" to "Storage", "twitter:data1" to "128 GB"))).price)
+        assertNull(parseListingPage(page(meta = mapOf("twitter:label1" to "Price", "twitter:data1" to "128 GB"))).price)
+        val priced = parseListingPage(page(meta = mapOf("twitter:label1" to "Price", "twitter:data1" to "$24.00")))
+        assertEquals(24.0, priced.price!!, 0.001)
+    }
+
+    @Test
     fun brokenOrEmptyPagesGiveNothing() {
         assertNull(parseListingPage("not json").price)
         assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)

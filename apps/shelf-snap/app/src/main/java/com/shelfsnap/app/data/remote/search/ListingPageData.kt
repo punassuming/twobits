@@ -61,9 +61,15 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
     // The first Product is the listing itself; later ones are usually "you may also like"
     // items, so their prices are never borrowed for this listing.
     val product = offers.firstOrNull()
+    // twitter:data1 holds any fact ("128 GB"); it counts only when its label says price and
+    // its value is a dollar amount.
+    val twitterPrice =
+        meta["twitter:data1"]
+            ?.takeIf { meta["twitter:label1"].orEmpty().contains("price", ignoreCase = true) && it.trim().startsWith("$") }
+            ?.let(::priceNumber)
     val metaPrice =
-        listOf("product:price:amount", "og:price:amount", "twitter:data1")
-            .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) }
+        listOf("product:price:amount", "og:price:amount")
+            .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) } ?: twitterPrice
     return ListingPageData(
         title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull(),
         price = product?.price ?: metaPrice,
