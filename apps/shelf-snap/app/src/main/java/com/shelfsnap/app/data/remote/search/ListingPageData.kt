@@ -208,7 +208,11 @@ private val NO_PRICE_KEYS = listOf("price", "lowPrice", "highPrice", "priceSpeci
 private fun specPrice(element: JsonElement?): Pair<Double, String?>? =
     when {
         element == null -> null
-        element.isJsonArray -> element.asJsonArray.firstNotNullOfOrNull { specPrice(it) }
+        element.isJsonArray -> {
+            // Several specifications at different prices give no one listing price.
+            val specs = element.asJsonArray.mapNotNull { specPrice(it) }
+            specs.firstOrNull()?.takeIf { specs.map { it.first }.distinct().size == 1 }
+        }
         element.isJsonObject -> {
             val spec = element.asJsonObject
             priceNumber(spec.get("price").stringOrNull())?.let { it to spec.get("priceCurrency").stringOrNull() }

@@ -6,7 +6,7 @@
 
 **Page reader** — new In-app browser option (beta) for sites that block cloud readers:
 * opens listings in a hidden browser on your phone, no key needed
-* reads the price from the page's own listing data
+* reads the price from the page's own listing data when it's clear
 * reads 3 pages at most at once, slowly per site; eBay pages still use Jina
 * Debug info shows when a page's own data gave the price
 

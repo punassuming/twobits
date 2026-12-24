@@ -114,6 +114,12 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun priceSpecificationsAtDifferentPricesGiveNoPrice() {
+        val two = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":[{"price":80,"priceCurrency":"USD"},{"price":20,"priceCurrency":"USD"}]}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(two))).price)
+    }
+
+    @Test
     fun brokenOrEmptyPagesGiveNothing() {
         assertNull(parseListingPage("not json").price)
         assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)
