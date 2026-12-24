@@ -68,6 +68,9 @@ class DeepResearchResultTest {
         assertNull(amount("Sony remote", "Shipping price: \$5"))
         assertEquals(15.0, amount("Sony remote", "\$15 · Works great, \$4 shipping")!!, 0.001)
         assertEquals(15.0, amount("Sony remote", "Price: \$15 + shipping")!!, 0.001)
+        // A range, or another price later in the text, isn't one listing price.
+        assertNull(amount("Sony remote", "Price: \$10–\$50 depending on condition"))
+        assertNull(amount("Sony remote", "\$20 · was \$35 new"))
         // Two different prices: no way to tell which, so none.
         assertNull(amount("Sony remote \$12", "\$15 · or best offer"))
     }

@@ -13,7 +13,7 @@
 **Deep research** — fixes from the Dec 24 Sony remote run:
 * a Google redirect link still unresolved after all the standard searches gets one more try, so Craigslist results aren't thrown out as "not a listing"; links the model judged a match get a last try before pricing; a redirect is matched to an earlier record only when its marketplace and listing text match too, so another seller's listing with the same title is kept
 * once the model finds a model number, it can search every marketplace with it in one step, not just one or two; long results are trimmed so every marketplace's listings still reach the model
-* a match whose listing text shows one price is priced even when the model didn't state the price (never a shipping or fee amount)
+* a match whose listing text shows one price is priced even when the model didn't state the price (never a shipping or fee amount, a price range or one of two prices)
 * Debug info shows "Priced matches" and "Matches without a price" instead of "Listings matched 0" next to 3 matches
 
 ## 1.34.8 (2026-12-23)

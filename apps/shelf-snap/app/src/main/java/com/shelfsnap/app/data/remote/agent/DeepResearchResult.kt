@@ -146,6 +146,10 @@ internal fun singleAmountInText(record: Evidence): Double? {
             .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
             .filterNot { ancillaryIn(record.snippet, it) }
             .toList()
+    // Every other amount in the text that isn't a charge: a range ("$10–$50") or a second
+    // price means there's no single listing price to take.
+    val allInSnippet = dollarAmounts(record.snippet).filterNot { ancillaryIn(record.snippet, it) }
+    if ((inTitle + allInSnippet).distinct().size > 1) return null
     return (inTitle + inSnippet)
         .distinct()
         .singleOrNull()
