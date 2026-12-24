@@ -4,17 +4,21 @@
 
 ### Features
 
-* **In-app browser page reader (beta):** a new page reader in Settings > Services opens listings in a hidden browser on the phone and reads the price from the page's own listing data, for sites that block cloud readers (Mercari, OfferUp). It reads only, at most 3 pages at once and 1.5 s apart on one site, needs no key, and leaves eBay pages to Jina. Debug info shows when a page's own data gave its price. A page with unusual listing data is skipped, never failing the run; only the listing's own product counts (never a related item's price, and no price when its offers differ), a price in another currency is never read as dollars, a page's other facts (like storage size) are never read as its price, and an out-of-stock listing is shown as no longer available, never as sold.
+**Page reader** — new In-app browser option (beta) for sites that block cloud readers:
+* opens listings in a hidden browser on your phone, no key needed
+* reads the price from the page's own listing data
+* reads 3 pages at most at once, slowly per site; eBay pages still use Jina
+* Debug info shows when a page's own data gave the price
 
 ### Improvements
 
 ### Fixes
 
 **Deep research** — fixes from the Dec 24 Sony remote run:
-* a Google redirect link still unresolved after all the standard searches gets one more try, so Craigslist results aren't thrown out as "not a listing"; links the model judged a match get a last try before pricing; a redirect is matched to an earlier record only when its marketplace and listing text match too, so another seller's listing with the same title is kept
-* once the model finds a model number, it can search every marketplace with it in one step, not just one or two; long results are trimmed so every marketplace's listings still reach the model
-* a match whose listing text shows one price is priced even when the model didn't state the price (never a shipping or fee amount, a reference price like MSRP or retail, a price range or one of two prices)
-* Debug info shows "Priced matches" and "Matches without a price" instead of "Listings matched 0" next to 3 matches
+* late Google links get one more lookup, so Craigslist results count
+* a found model number is searched on every marketplace in one step
+* a match whose text shows one clear price is priced
+* Debug info counts priced matches and matches without a price
 
 ## 1.34.8 (2026-12-23)
 
