@@ -1,0 +1,98 @@
+package com.shelfsnap.app.data.remote.search
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ListingPageDataTest {
+    private fun page(
+        jsonld: List<String> = emptyList(),
+        meta: Map<String, String> = emptyMap(),
+        title: String = "Page",
+        text: String = "Listing text",
+    ): String =
+        JsonObject()
+            .apply {
+                addProperty("title", title)
+                add("jsonld", JsonArray().apply { jsonld.forEach { add(it) } })
+                add("meta", JsonObject().apply { meta.forEach { (k, v) -> addProperty(k, v) } })
+                addProperty("text", text)
+            }.toString()
+
+    @Test
+    fun productOfferGivesPriceConditionAndStatus() {
+        val ld =
+            """{"@context":"https://schema.org","@type":"Product","name":"Sony RMF-TX520U Voice Remote",""" +
+                """"offers":{"@type":"Offer","price":"18.00","priceCurrency":"USD","itemCondition":"https://schema.org/UsedCondition",""" +
+                """"availability":"https://schema.org/InStock"}}"""
+        val data = parseListingPage(page(jsonld = listOf(ld)))
+        assertEquals("Sony RMF-TX520U Voice Remote", data.title)
+        assertEquals(18.0, data.price!!, 0.001)
+        assertEquals("Used", data.condition)
+        assertEquals("available", data.availability)
+    }
+
+    @Test
+    fun graphsArraysAndSoldOffersAreRead() {
+        val ld =
+            """{"@graph":[{"@type":"BreadcrumbList"},{"@type":["Product"],"name":"Remote",""" +
+                """"offers":[{"@type":"Offer","price":1299.5,"availability":"http://schema.org/SoldOut"}]}]}"""
+        val data = parseListingPage(page(jsonld = listOf("""{"@type":"WebSite"}""", ld)))
+        assertEquals(1299.5, data.price!!, 0.001)
+        assertEquals("sold", data.availability)
+    }
+
+    @Test
+    fun aPriceRangeIsNotTheListingsPrice() {
+        val ld = """{"@type":"Product","name":"Remote","offers":{"@type":"AggregateOffer","lowPrice":"9","highPrice":"40"}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(ld))).price)
+        val same = """{"@type":"Product","name":"Remote","offers":{"@type":"AggregateOffer","lowPrice":"15","highPrice":"15"}}"""
+        assertEquals(15.0, parseListingPage(page(jsonld = listOf(same))).price!!, 0.001)
+    }
+
+    @Test
+    fun metaTagsAreTheFallback() {
+        val data = parseListingPage(page(meta = mapOf("og:title" to "Sony remote", "product:price:amount" to "$22.00", "product:price:currency" to "USD")))
+        assertEquals("Sony remote", data.title)
+        assertEquals(22.0, data.price!!, 0.001)
+    }
+
+    @Test
+    fun brokenOrEmptyPagesGiveNothing() {
+        assertNull(parseListingPage("not json").price)
+        assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)
+        assertEquals("", parseListingPage("""{"error":"x"}""").text)
+    }
+
+    @Test
+    fun evaluateJavascriptsQuotedResultIsUnwrapped() {
+        val inner = page(meta = mapOf("og:price:amount" to "12"))
+        val quoted = JsonPrimitive(inner).toString()
+        assertEquals(12.0, parseListingPage(quoted).price!!, 0.001)
+    }
+
+    @Test
+    fun readerTextCarriesThePriceLineAndRoundTrips() {
+        val data = ListingPageData(title = "Remote", price = 18.0, currency = "USD", condition = "Used", availability = "sold", text = "Works great")
+        val text = data.toReaderText(2_000)
+        assertTrue(text.startsWith("Title: Remote\nPrice: \$18.00 "))
+        assertTrue(text.contains("Condition: Used"))
+        assertTrue(text.contains("Status: sold"))
+        assertEquals(18.0, pageDataPrice(text)!!, 0.001)
+        // Another currency is shown but never taken as a dollar price.
+        val euros = ListingPageData(price = 18.0, currency = "EUR").toReaderText(2_000)
+        assertNull(pageDataPrice(euros))
+        assertNull(pageDataPrice("Price: \$18 from a snippet"))
+    }
+
+    @Test
+    fun siteGroupsSubdomains() {
+        assertEquals("mercari.com", siteOf("https://www.mercari.com/us/item/m1/"))
+        assertEquals("mercari.com", siteOf("https://m.mercari.com/x"))
+        assertEquals("offerup.com", siteOf("https://offerup.com/item/detail/1"))
+    }
+}

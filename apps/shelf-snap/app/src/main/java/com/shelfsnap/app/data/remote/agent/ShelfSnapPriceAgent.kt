@@ -162,7 +162,7 @@ class ShelfSnapPriceAgent
             }
         }
 
-        private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.let { "${it.displayName} Reader" }
+        private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.readerLabel
 
         /** Which service a tool's calls go to, as the debug log and Debug info name it. */
         private fun serviceFor(
@@ -252,9 +252,10 @@ class ShelfSnapPriceAgent
                     ReadPageTool(
                         reader = pageReaderResolver.resolve(readerProvider),
                         readerKey = readerKey,
-                        readerLabel = "${readerProvider.displayName} Reader",
+                        readerLabel = readerProvider.readerLabel,
                         rejectionReason = priceResearchService::confirmedListingRejectionReason,
                         onOutcome = { agentReads.add(it) },
+                        readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
                     ),
                 )
             }
@@ -428,7 +429,9 @@ private fun seedCostUsd(
                 .average()
                 .takeIf { it.isFinite() } ?: 0.0
         }
-    return seed.queries.size * perQuery + seed.readAttempts * SEED_READ_COST_USD
+    // The in-app browser reads on the phone, at no cost.
+    val perRead = if (request.readerProvider == ReaderProvider.IN_APP) 0.0 else SEED_READ_COST_USD
+    return seed.queries.size * perQuery + seed.readAttempts * perRead
 }
 
 private fun progressFor(

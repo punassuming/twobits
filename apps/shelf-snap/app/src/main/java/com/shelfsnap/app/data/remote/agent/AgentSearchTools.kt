@@ -14,6 +14,7 @@ import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.data.remote.withBackfilledPlatform
 import com.twobits.agent.AgentTool
@@ -346,6 +347,8 @@ class ReadPageTool(
     private val rejectionReason: (String) -> String?,
     /** Each page read, readable or not, for the Debug info's page list. */
     private val onOutcome: (PageReadOutcome) -> Unit = {},
+    /** What one read costs; the in-app browser reads on the phone for nothing. */
+    private val readCostUsd: Double = READ_COST_USD,
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -356,7 +359,7 @@ class ReadPageTool(
             parameters = Schema.obj(mapOf("id" to Schema.string("Evidence id, e.g. e7")), listOf("id")),
         )
     override val providerKey get() = "reader"
-    override val costUsd get() = READ_COST_USD
+    override val costUsd get() = readCostUsd
     override val countsAsPageRead get() = true
 
     override fun progressLabel(args: JsonObject): String = "Opening a listing to check it"
@@ -381,7 +384,8 @@ class ReadPageTool(
         }
         val reason = rejectionReason(text)
         val unreadable = isUnreadablePage(text)
-        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable))
+        val pagePrice = pageDataPrice(text)
+        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable, pagePrice = pagePrice))
         val label = shortLabel(record.title, max = TITLE_LABEL_CHARS)
         if (unreadable) {
             // A blocked or sign-in page says nothing about the listing. Keep the search snippet
@@ -391,7 +395,8 @@ class ReadPageTool(
         // Keep the search snippet and add the page text, so a price shown in either can be
         // confirmed (see confirmedPrice).
         context.evidence.update(id) {
-            it.copy(snippet = it.snippet + "\n" + text, pageVerified = reason == null)
+            // A price from the page's own listing data is as good as a search engine's price field.
+            it.copy(snippet = it.snippet + "\n" + text, pageVerified = reason == null, price = it.price ?: pagePrice.takeIf { reason == null })
         }
         return ToolOutcome.Ok(pageResult(record, text.take(EXCERPT_CHARS), text, reason), "Opened the $marketplace listing \"$label\"")
     }
@@ -466,7 +471,7 @@ internal val AGENT_MARKETPLACES: Map<String, String> =
 private const val RESULTS_PER_SEARCH = 8
 private const val QUERY_LABEL_CHARS = 60
 private const val TITLE_LABEL_CHARS = 48
-private const val READ_COST_USD = 0.001
+internal const val READ_COST_USD = 0.001
 private const val PAGE_CHARS = 6_000
 private const val EXCERPT_CHARS = 1_200
 private const val MAX_AMOUNTS = 6

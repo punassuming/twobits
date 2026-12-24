@@ -14,10 +14,12 @@ class PageReaderResolver
     constructor(
         private val jina: JinaReaderService,
         private val firecrawl: FirecrawlReaderService,
+        private val inApp: WebViewPageReader,
     ) {
         fun resolve(provider: ReaderProvider): PageReaderService =
             when (provider) {
                 ReaderProvider.JINA -> jina
                 ReaderProvider.FIRECRAWL -> firecrawl
+                ReaderProvider.IN_APP -> inApp
             }
     }

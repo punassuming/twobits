@@ -1,0 +1,246 @@
+package com.shelfsnap.app.data.remote.search
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+
+/*
+ * What the in-app browser pulls out of a listing page, and the reader text built from it.
+ *
+ * Most listing pages describe their item for search engines in structured data: a schema.org
+ * Product or Offer in a JSON-LD script, and Open Graph or product meta tags. That data carries the
+ * price as a number, so it can be read without guessing from the page's words. Which of these
+ * Mercari, OfferUp and Facebook pages carry when opened in a phone's WebView isn't checked yet;
+ * the phone run with the in-app browser answers it.
+ */
+
+/** A listing as its page describes it. Any field the page doesn't give is null. */
+data class ListingPageData(
+    val title: String? = null,
+    val price: Double? = null,
+    val currency: String? = null,
+    val condition: String? = null,
+    /** "sold" or "available" when the page says so. */
+    val availability: String? = null,
+    val text: String = "",
+)
+
+/**
+ * Reads the JSON that [LISTING_EXTRACT_SCRIPT] returns from a page: `title`, `jsonld` (each JSON-LD
+ * script's text), `meta` (meta tags by property or name) and `text` (the page's visible text).
+ * Never throws; a page with none of it gives an empty [ListingPageData].
+ */
+fun parseListingPage(json: String): ListingPageData {
+    val root = runCatching { JsonParser.parseString(json) }.getOrNull()
+    val obj =
+        when {
+            root == null -> return ListingPageData()
+            // evaluateJavascript hands back a JSON string literal holding the JSON.
+            root.isJsonPrimitive -> runCatching { JsonParser.parseString(root.asString).asJsonObject }.getOrNull()
+            root.isJsonObject -> root.asJsonObject
+            else -> null
+        } ?: return ListingPageData()
+    val meta =
+        obj
+            .getAsJsonObject("meta")
+            ?.entrySet()
+            ?.associate { it.key.lowercase() to it.value.stringOrNull().orEmpty() }
+            .orEmpty()
+    val offers =
+        obj
+            .getAsJsonArray("jsonld")
+            .orEmpty()
+            .mapNotNull { it.stringOrNull() }
+            .flatMap { products(it) }
+    val product = offers.firstOrNull { it.price != null } ?: offers.firstOrNull()
+    val metaPrice =
+        listOf("product:price:amount", "og:price:amount", "twitter:data1")
+            .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) }
+    return ListingPageData(
+        title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull(),
+        price = product?.price ?: metaPrice,
+        currency = product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"],
+        condition = product?.condition,
+        availability = product?.availability,
+        text = obj.get("text").stringOrNull().orEmpty(),
+    )
+}
+
+/**
+ * The page as reader text: the structured facts first, in lines the rest of research already reads
+ * ("Price: $18.00", "Condition: Used"), then the page's own text, cut to [maxChars].
+ */
+fun ListingPageData.toReaderText(maxChars: Int): String {
+    val usd = currency == null || currency.equals("USD", ignoreCase = true)
+    val head =
+        listOfNotNull(
+            title?.let { "Title: $it" },
+            price?.takeIf { usd }?.let { "Price: $${"%.2f".format(it)} $PAGE_DATA_MARK" },
+            price?.takeIf { !usd }?.let { "Price: ${"%.2f".format(it)} $currency $PAGE_DATA_MARK" },
+            condition?.let { "Condition: $it" },
+            availability?.let { if (it == "sold") "Status: sold" else "Status: available" },
+        )
+    return (head + text.trim()).filter { it.isNotBlank() }.joinToString("\n").take(maxChars)
+}
+
+/** The price a page's structured data gave, from reader text built by [toReaderText]; US dollars only. */
+fun pageDataPrice(readerText: String): Double? =
+    PAGE_DATA_PRICE
+        .find(readerText)
+        ?.groupValues
+        ?.get(1)
+        ?.toDoubleOrNull()
+        ?.takeIf { it > 0.0 }
+
+private const val PAGE_DATA_MARK = "(from the page's listing data)"
+private val PAGE_DATA_PRICE = Regex("""Price: \$(\d+(?:\.\d{1,2})?) \(from the page's listing data\)""")
+
+private data class ProductOffer(
+    val title: String?,
+    val price: Double?,
+    val currency: String?,
+    val condition: String?,
+    val availability: String?,
+)
+
+/** Every Product (or bare Offer) in one JSON-LD script, including inside `@graph` and arrays. */
+private fun products(script: String): List<ProductOffer> {
+    val root = runCatching { JsonParser.parseString(script) }.getOrNull() ?: return emptyList()
+    val found = mutableListOf<ProductOffer>()
+
+    fun visit(
+        element: JsonElement?,
+        depth: Int,
+    ) {
+        if (element == null || depth > MAX_JSONLD_DEPTH) return
+        when {
+            element.isJsonArray -> element.asJsonArray.forEach { visit(it, depth + 1) }
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                val types = typesOf(obj)
+                when {
+                    "product" in types || "individualproduct" in types || "vehicle" in types -> found.add(productOf(obj))
+                    "offer" in types && obj.has("price") -> found.add(offerOnly(obj))
+                    else -> {
+                        visit(obj.get("@graph"), depth + 1)
+                        visit(obj.get("mainEntity"), depth + 1)
+                        visit(obj.get("itemOffered"), depth + 1)
+                    }
+                }
+            }
+        }
+    }
+    visit(root, 0)
+    return found
+}
+
+private fun productOf(obj: JsonObject): ProductOffer {
+    val offer = firstOffer(obj.get("offers"))
+    return ProductOffer(
+        title = obj.get("name").stringOrNull()?.takeIf { it.isNotBlank() },
+        price = offer?.let { priceOf(it) },
+        currency = offer?.get("priceCurrency").stringOrNull(),
+        condition = conditionWord(obj.get("itemCondition").stringOrNull() ?: offer?.get("itemCondition").stringOrNull()),
+        availability = availabilityWord(offer?.get("availability").stringOrNull()),
+    )
+}
+
+private fun offerOnly(obj: JsonObject): ProductOffer =
+    ProductOffer(
+        title = obj.get("name").stringOrNull(),
+        price = priceOf(obj),
+        currency = obj.get("priceCurrency").stringOrNull(),
+        condition = conditionWord(obj.get("itemCondition").stringOrNull()),
+        availability = availabilityWord(obj.get("availability").stringOrNull()),
+    )
+
+/** `offers` can be one Offer, a list, or an AggregateOffer with a single price. */
+private fun firstOffer(element: JsonElement?): JsonObject? =
+    when {
+        element == null -> null
+        element.isJsonArray -> element.asJsonArray.firstNotNullOfOrNull { firstOffer(it) }
+        element.isJsonObject -> {
+            val obj = element.asJsonObject
+            if ("aggregateoffer" in typesOf(obj)) {
+                // A range of prices isn't this listing's price, unless low and high agree.
+                obj.takeIf { priceNumber(it.get("lowPrice").stringOrNull()) == priceNumber(it.get("highPrice").stringOrNull()) }
+            } else {
+                obj
+            }
+        }
+        else -> null
+    }
+
+private fun priceOf(offer: JsonObject): Double? =
+    priceNumber(offer.get("price").stringOrNull())
+        ?: priceNumber(offer.get("lowPrice").stringOrNull())
+        ?: offer
+            .getAsJsonObject("priceSpecification")
+            ?.get("price")
+            .stringOrNull()
+            ?.let(::priceNumber)
+
+private fun typesOf(obj: JsonObject): Set<String> {
+    val type = obj.get("@type") ?: return emptySet()
+    val names = if (type.isJsonArray) type.asJsonArray.mapNotNull { it.stringOrNull() } else listOfNotNull(type.stringOrNull())
+    return names.map { it.substringAfterLast('/').lowercase() }.toSet()
+}
+
+private fun conditionWord(value: String?): String? =
+    when (value?.substringAfterLast('/')?.lowercase()) {
+        null, "" -> null
+        "newcondition" -> "New"
+        "usedcondition" -> "Used"
+        "refurbishedcondition" -> "Refurbished"
+        "damagedcondition" -> "Damaged"
+        else -> value.takeIf { it.length <= MAX_CONDITION_CHARS }
+    }
+
+private fun availabilityWord(value: String?): String? =
+    when (value?.substringAfterLast('/')?.lowercase()) {
+        "soldout", "outofstock", "discontinued" -> "sold"
+        "instock", "limitedavailability", "instoreonly", "onlineonly" -> "available"
+        else -> null
+    }
+
+/** "18", "18.00", "$1,299.99", "USD 18" → the number; zero or nothing → null. */
+private fun priceNumber(value: String?): Double? =
+    value
+        ?.replace(",", "")
+        ?.let { PRICE_NUMBER.find(it)?.value }
+        ?.toDoubleOrNull()
+        ?.takeIf { it > 0.0 }
+
+private fun JsonElement?.stringOrNull(): String? =
+    when {
+        this == null || isJsonNull -> null
+        isJsonPrimitive -> asString
+        else -> null
+    }
+
+private fun JsonArray?.orEmpty(): List<JsonElement> = this?.toList().orEmpty()
+
+private val PRICE_NUMBER = Regex("""\d+(?:\.\d+)?""")
+private const val MAX_JSONLD_DEPTH = 6
+private const val MAX_CONDITION_CHARS = 40
+
+/**
+ * Runs in the page: gathers what [parseListingPage] reads. Only reads the page; it never clicks,
+ * types or sends anything.
+ */
+const val LISTING_EXTRACT_SCRIPT = """
+(function () {
+  try {
+    var ld = [];
+    document.querySelectorAll('script[type="application/ld+json"]').forEach(function (s) { ld.push(s.textContent || ''); });
+    var meta = {};
+    document.querySelectorAll('meta[property], meta[name]').forEach(function (m) {
+      var k = m.getAttribute('property') || m.getAttribute('name');
+      if (k && !(k in meta)) meta[k] = m.getAttribute('content') || '';
+    });
+    var text = (document.body && document.body.innerText) || '';
+    return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000) });
+  } catch (e) { return JSON.stringify({ error: String(e) }); }
+})();
+"""

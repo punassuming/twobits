@@ -217,13 +217,14 @@ fun ServicesScreen(
                 // until they re-test it. Showing it whenever a key is saved AND not *actively*
                 // known-bad this session (null = not tested yet, true = known-good) avoids that
                 // regression while still hiding it for a key just proven invalid.
-                if (uiState.savedFirecrawlApiKey.isNotBlank() && uiState.firecrawlTestResult != false) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    ReaderProviderPicker(
-                        selected = uiState.readerProvider,
-                        onSelect = viewModel::onReaderProviderChange,
-                    )
-                }
+                // The in-app browser needs no key, so the picker always shows; Firecrawl is
+                // offered only with a key that isn't known to be bad.
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                ReaderProviderPicker(
+                    selected = uiState.readerProvider,
+                    firecrawlUsable = uiState.savedFirecrawlApiKey.isNotBlank() && uiState.firecrawlTestResult != false,
+                    onSelect = viewModel::onReaderProviderChange,
+                )
             }
         }
     }
@@ -233,20 +234,32 @@ fun ServicesScreen(
 @Composable
 private fun ReaderProviderPicker(
     selected: ReaderProvider,
+    firecrawlUsable: Boolean,
     onSelect: (ReaderProvider) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Page reader", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ReaderProvider.entries.forEach { provider ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(end = 16.dp),
-                ) {
+        ReaderProvider.entries
+            .filter { it != ReaderProvider.FIRECRAWL || firecrawlUsable || selected == it }
+            .forEach { provider ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selected == provider, onClick = { onSelect(provider) })
                     Text(provider.displayName, style = MaterialTheme.typography.bodyMedium)
+                    if (provider == ReaderProvider.IN_APP) {
+                        Text(
+                            text = "  beta",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                 }
             }
+        if (selected == ReaderProvider.IN_APP) {
+            Text(
+                text = "Opens listings on this phone, so sites that block cloud readers can be read. eBay pages still use Jina when a Jina key is saved.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

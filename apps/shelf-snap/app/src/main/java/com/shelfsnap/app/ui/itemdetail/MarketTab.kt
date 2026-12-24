@@ -592,6 +592,9 @@ private fun PageOutcomeRow(outcome: PageReadOutcome) {
                 Text(
                     text =
                         when {
+                            // The in-app browser shows whether the page's own data gave a price,
+                            // which is what the phone check is for.
+                            outcome.verified && outcome.pagePrice != null -> "Verified · $${"%.2f".format(outcome.pagePrice)} from page data"
                             outcome.verified -> "Verified"
                             outcome.unreadable -> "Couldn't read"
                             else -> outcome.reason ?: "Not a live listing"
