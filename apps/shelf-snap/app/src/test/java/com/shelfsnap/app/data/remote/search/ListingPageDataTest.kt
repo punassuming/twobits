@@ -44,7 +44,8 @@ class ListingPageDataTest {
                 """"offers":[{"@type":"Offer","price":1299.5,"availability":"http://schema.org/SoldOut"}]}]}"""
         val data = parseListingPage(page(jsonld = listOf("""{"@type":"WebSite"}""", ld)))
         assertEquals(1299.5, data.price!!, 0.001)
-        assertEquals("sold", data.availability)
+        assertEquals("no longer available", data.availability)
+        assertTrue(!data.toReaderText(2_000).contains("sold", ignoreCase = true))
     }
 
     @Test
@@ -116,11 +117,11 @@ class ListingPageDataTest {
 
     @Test
     fun readerTextCarriesThePriceLineAndRoundTrips() {
-        val data = ListingPageData(title = "Remote", price = 18.0, currency = "USD", condition = "Used", availability = "sold", text = "Works great")
+        val data = ListingPageData(title = "Remote", price = 18.0, currency = "USD", condition = "Used", availability = "available", text = "Works great")
         val text = data.toReaderText(2_000)
         assertTrue(text.startsWith("Title: Remote\nPrice: \$18.00 "))
         assertTrue(text.contains("Condition: Used"))
-        assertTrue(text.contains("Status: sold"))
+        assertTrue(text.contains("Status: available"))
         assertEquals(18.0, pageDataPrice(text)!!, 0.001)
         // Another currency is shown but never taken as a dollar price.
         val euros = ListingPageData(price = 18.0, currency = "EUR").toReaderText(2_000)

@@ -224,7 +224,8 @@ private fun conditionWord(value: String?): String? =
 
 private fun availabilityWord(value: String?): String? =
     when (value?.substringAfterLast('/')?.lowercase()) {
-        "soldout", "outofstock", "discontinued" -> "sold"
+        // Not a confirmed sale: the word "sold" in page text can make a listing count as one.
+        "soldout", "outofstock", "discontinued" -> "no longer available"
         "instock", "limitedavailability", "instoreonly", "onlineonly" -> "available"
         else -> null
     }
