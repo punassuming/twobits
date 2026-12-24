@@ -115,6 +115,26 @@ class EvidenceStore {
             true
         }
 
+    /**
+     * Points the record [id] at [url] with [platform], for a link resolved after it was recorded
+     * (a search engine's redirect). Keeps its id and verdict; returns false for an unknown id or
+     * when another record already has that address.
+     */
+    fun relink(
+        id: String,
+        url: String,
+        platform: String?,
+    ): Boolean =
+        synchronized(lock) {
+            val current = records[id] ?: return@synchronized false
+            val key = url.trim()
+            if (key.isEmpty() || idByUrl[key]?.let { it != id } == true) return@synchronized false
+            idByUrl.remove(current.url.trim())
+            idByUrl[key] = id
+            records[id] = current.copy(url = url, platform = platform ?: current.platform)
+            true
+        }
+
     /** Records the model's [verdict] for [id]; returns false for an id no tool returned. */
     fun setVerdict(
         id: String,

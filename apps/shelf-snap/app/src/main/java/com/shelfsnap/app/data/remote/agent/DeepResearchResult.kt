@@ -104,7 +104,8 @@ internal fun unusableMatches(
             val reason =
                 when {
                     record.platform?.let { Platform.fromKey(it) } == null -> "Not a resale marketplace listing, so it can't set a resale price"
-                    confirmedPrice(record, verdicts[record.id]?.statedPrice) == null -> "No price shown in the listing's text"
+                    confirmedPrice(record, verdicts[record.id]?.statedPrice) == null && singleAmountInText(record) == null ->
+                        "No price shown in the listing's text"
                     record.id !in citedIds -> "Judged a match but not used in the final answer"
                     else -> "Not used"
                 }
@@ -185,7 +186,9 @@ internal fun compsFrom(
         .validMatches(cited)
         .mapNotNull { record ->
             val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
-            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: return@mapNotNull null
+            // The model doesn't always state a match's price; one amount that reads as the
+            // listing price in its own text is enough (never a shipping or fee amount).
+            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: singleAmountInText(record) ?: return@mapNotNull null
             // Unknown sold status counts as an active listing: only a source that says "sold" makes a sale.
             val sold = record.sold ?: false
             MarketComp(

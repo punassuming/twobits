@@ -538,6 +538,40 @@ class PriceResearchService
                 }
             }
 
+        /**
+         * One more try at Google redirect links still unresolved after all the searches ran: by
+         * then Google has usually released them. A phone run on Dec 24 still showed one
+         * `google.com/goto` link under Craigslist, whose search isn't scoped to listing pages, so
+         * nothing else could place it.
+         */
+        private suspend fun resolveLeftoverRedirects(
+            attempts: List<SearchAttempt>,
+            services: List<Pair<WebSearchService, String>>,
+        ): List<SearchAttempt> {
+            val resolved = mutableMapOf<String, String>()
+            services.forEach { (service, key) ->
+                val leftover =
+                    attempts
+                        .filter { it.provider == service.provider }
+                        .flatMap { it.results }
+                        .map { it.url }
+                        .filter(::isSearchRedirect)
+                        .distinct()
+                if (leftover.isNotEmpty()) {
+                    resolved.putAll(runCatching { service.resolveLater(leftover, key) }.getOrDefault(emptyMap()))
+                }
+            }
+            if (resolved.isEmpty()) return attempts
+            return attempts.map { attempt ->
+                attempt.copy(
+                    results =
+                        attempt.results.map { result ->
+                            resolved[result.url]?.let { result.copy(url = it, platformKey = null).withBackfilledPlatform(attempt.query) } ?: result
+                        },
+                )
+            }
+        }
+
         private suspend fun gatherEvidence(
             item: Item,
             providers: List<Pair<SearchProvider, String>>,
@@ -673,7 +707,7 @@ class PriceResearchService
                     emptyList()
                 }
             val perProviderAttempts: List<List<SearchAttempt>> = immediateAttempts + braveAttempts
-            val allAttempts = perProviderAttempts.flatten()
+            val allAttempts = resolveLeftoverRedirects(perProviderAttempts.flatten(), services)
             for (attempt in allAttempts) {
                 queryLog.add(
                     MarketQuery(

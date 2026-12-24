@@ -55,6 +55,9 @@ interface AgentSearchBackend {
     val honorsSiteFilter: Boolean
 
     suspend fun search(query: String): List<WebSearchResult>
+
+    /** A later try at Google redirect links the search couldn't resolve; addresses by link. */
+    suspend fun resolveLater(links: List<String>): Map<String, String> = emptyMap()
 }
 
 /** A search provider the user enabled with their own key. */
@@ -68,6 +71,8 @@ class OwnKeySearchBackend(
     override val honorsSiteFilter: Boolean get() = service.provider.honorsSiteFilter
 
     override suspend fun search(query: String): List<WebSearchResult> = service.search(query, apiKey, RESULTS_PER_SEARCH)
+
+    override suspend fun resolveLater(links: List<String>): Map<String, String> = service.resolveLater(links, apiKey)
 }
 
 /** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */
@@ -166,7 +171,16 @@ private suspend fun searchAndRecord(
             .filter { it.url.isNotBlank() }
             .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
-    val records = found.map { context.evidence.add(it.withBackfilledPlatform(query).toEvidence(toolName)) }
+    val records =
+        found.map { result ->
+            // The same listing can come back as an unresolved Google link (each search gets a new
+            // token) after an earlier search found its real address: reuse that record.
+            context.evidence
+                .all()
+                .takeIf { isSearchRedirect(result.url) }
+                ?.firstOrNull { !isSearchRedirect(it.url) && it.title.equals(result.title, ignoreCase = true) }
+                ?: context.evidence.add(result.withBackfilledPlatform(query).toEvidence(toolName))
+        }
     val result =
         JsonObject().apply {
             addProperty("query", query)
@@ -259,6 +273,68 @@ class MarketplaceSearchTool(
                 ?: return ToolOutcome.Failed("platform must be one of ${platforms.joinToString()}", retryable = true)
         val place = Platform.fromKey(platformKeyFor(args.stringArg("platform")).orEmpty())?.displayName ?: "a marketplace"
         return searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query)
+    }
+}
+
+/**
+ * `search_all_marketplaces(query)`: the standard marketplace searches again with new words, in one
+ * call. A phone run on Dec 24 found the model number RMF-TX520U, then searched only two places
+ * with it; this runs every marketplace the agent may search.
+ */
+class SearchAllMarketplacesTool(
+    private val backend: AgentSearchBackend,
+) : AgentTool {
+    override val spec =
+        ToolSpec(
+            name = "search_all_marketplaces",
+            description =
+                "Run the marketplace searches again on every marketplace with new words, usually a model " +
+                    "number you just found. One call searches all of them. Results carry evidence ids.",
+            parameters =
+                Schema.obj(
+                    mapOf("query" to Schema.string("Item words without site: operators, e.g. 'Sony RMF-TX520U'")),
+                    listOf("query"),
+                ),
+        )
+    override val providerKey get() = backend.providerKey
+    override val costUsd get() = backend.costUsd * AGENT_MARKETPLACES.size
+
+    override fun progressLabel(args: JsonObject): String = "Searching every marketplace for \"${shortLabel(args.stringArg("query").orEmpty())}\""
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
+        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        val searches = JsonArray()
+        var found = 0
+        var failures = 0
+        AGENT_MARKETPLACES.forEach { (key, site) ->
+            val place = Platform.fromKey(key)?.displayName ?: key
+            val outcome =
+                runCatching { searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query) }
+                    .getOrElse {
+                        failures++
+                        null
+                    }
+            val results = (outcome as? ToolOutcome.Ok)?.result?.asJsonObject?.getAsJsonArray("results") ?: JsonArray()
+            found += results.size()
+            searches.add(
+                JsonObject().apply {
+                    addProperty("marketplace", key)
+                    add("results", results)
+                },
+            )
+        }
+        if (failures == AGENT_MARKETPLACES.size) return ToolOutcome.Failed("Every marketplace search failed", retryable = true)
+        val result =
+            JsonObject().apply {
+                addProperty("query", query)
+                add("searches", searches)
+            }
+        val count = "$found result${if (found == 1) "" else "s"}"
+        return ToolOutcome.Ok(result, "Searched every marketplace for \"${shortLabel(query)}\": $count")
     }
 }
 

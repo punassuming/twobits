@@ -17,6 +17,8 @@ import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.shelfsnap.app.data.remote.search.isSearchRedirect
+import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
@@ -30,6 +32,7 @@ import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.agent.OpenAiResponsesConfig
 import com.twobits.agent.StepKind
 import com.twobits.agent.TraceStep
+import com.twobits.agent.Verdict
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
@@ -125,6 +128,7 @@ class ShelfSnapPriceAgent
                     onProgress = { label -> onProgress(progressFor(label, seed)) },
                     onEvent = { event -> logEvent(event, request, usage) },
                 )
+            if (run.finished) relinkJudgedRedirects(request, run.evidence)
             val result =
                 if (run.finished) {
                     buildDeepResearchResult(run, seed)
@@ -134,6 +138,28 @@ class ShelfSnapPriceAgent
             val totals = usage.list()
             debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
             return result.withDebug(seed, run, request, startedAt, totals, agentReads.toList())
+        }
+
+        /**
+         * One more try, at the end, at Google redirect links the model judged a match or near
+         * match: by then Google has usually released them, and a listing on its real address can
+         * set a price. Others aren't worth the call.
+         */
+        private suspend fun relinkJudgedRedirects(
+            request: DeepResearchRequest,
+            evidence: EvidenceStore,
+        ) {
+            val verdicts = evidence.verdicts()
+            val pending =
+                evidence.all().filter { record ->
+                    isSearchRedirect(record.url) && verdicts[record.id]?.verdict.let { it == Verdict.MATCH || it == Verdict.NEAR_MATCH }
+                }
+            if (pending.isEmpty()) return
+            val backend = searchBackend(request) ?: return
+            val resolved = runCatching { backend.resolveLater(pending.map { it.url }) }.getOrDefault(emptyMap())
+            pending.forEach { record ->
+                resolved[record.url]?.let { address -> evidence.relink(record.id, address, marketplaceKeyFromUrl(address)) }
+            }
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.let { "${it.displayName} Reader" }
@@ -218,7 +244,7 @@ class ShelfSnapPriceAgent
             agentReads: MutableList<PageReadOutcome>,
         ): List<AgentTool> {
             val backend = searchBackend(request) ?: return emptyList()
-            val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), WebSearchTool(backend))
+            val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), SearchAllMarketplacesTool(backend), WebSearchTool(backend))
             val readerProvider = request.readerProvider
             val readerKey = request.readerKey
             if (request.workerSearchUrl == null && readerProvider != null && !readerKey.isNullOrBlank()) {

@@ -1,5 +1,5 @@
 {
-  "about": "Rebuilt from the Dec 22 2026 phone run (Shelf Snap 1.34.7, Serper + Jina, Deep research) on a Sony smart TV remote with no model number. Titles, links and counts follow the screenshots; snippets, prices and page text are made up to fit. via says how Serper returned the link: missing = the address itself (Serper resolves the top results), goto = an encrypted google.com/goto link that Serper's /resolve endpoint turns into the address, opaque = a goto link that never resolves.",
+  "about": "Rebuilt from the Dec 22 2026 phone run (Shelf Snap 1.34.7, Serper + Jina, Deep research) on a Sony smart TV remote with no model number. Titles, links and counts follow the screenshots; snippets, prices and page text are made up to fit. via says how Serper returned the link: missing = the address itself (Serper resolves the top results), goto = an encrypted google.com/goto link that Serper's /resolve endpoint turns into the address, opaque = a goto link that never resolves, late = one that resolves only on the second, later try (as on the Dec 24 run).",
   "item": {
     "title": "Smart TV Remote Control Netflix",
     "brand": "Sony",
@@ -11,63 +11,254 @@
     {
       "scope": "ebay.com/itm",
       "organic": [
-        {"title": "Sony RMF-TX800U Voice Remote Control OEM", "link": "https://www.ebay.com/itm/325577253687", "via": "goto", "snippet": "Sold Dec 3 · $14.99 · Pre-owned Sony voice remote with Netflix and YouTube buttons."},
-        {"title": "Genuine SONY Blu-Ray Netflix Remote Control RMT-VB201U", "link": "https://www.ebay.com/itm/335100000001", "via": "goto", "snippet": "Sold Nov 28 · $9.95 · Blu-ray player remote."},
-        {"title": "Replacement Smart TV Remote Control X004GKCFZT Black", "link": "https://www.ebay.com/itm/335100000002", "via": "goto", "snippet": "Sold Dec 1 · $7.49 · Replacement remote, fits most Sony TVs."},
-        {"title": "3 Pack Universal Smart TV Remote Control", "link": "https://www.ebay.com/itm/335100000003", "via": "goto", "snippet": "Sold Dec 5 · $11.99 · Pack of three universal remotes."},
-        {"title": "Sony RMF-TX920U Voice Backlit Remote Control", "link": "https://www.ebay.com/itm/335100000004", "via": "opaque", "snippet": "Sold Dec 2 · $24.00 · Backlit voice remote for 2023 Bravia."},
-        {"title": "Universal Remote With Netflix YouTube", "link": "https://www.ebay.com/itm/335100000005", "via": "goto", "snippet": "Sold Nov 30 · $6.50 · Universal remote."},
-        {"title": "TCL Google TV Remote Control OEM", "link": "https://www.ebay.com/itm/335100000006", "via": "goto", "snippet": "Sold Dec 4 · $8.00 · TCL remote."},
-        {"title": "Sony Bravia RMF-TX600U Voice Remote", "link": "https://www.ebay.com/itm/335100000007", "via": "missing", "snippet": "Sold Dec 6 · $12.50 · Sony voice remote, works."}
+        {
+          "title": "Sony RMF-TX800U Voice Remote Control OEM",
+          "link": "https://www.ebay.com/itm/325577253687",
+          "via": "goto",
+          "snippet": "Sold Dec 3 · $14.99 · Pre-owned Sony voice remote with Netflix and YouTube buttons."
+        },
+        {
+          "title": "Genuine SONY Blu-Ray Netflix Remote Control RMT-VB201U",
+          "link": "https://www.ebay.com/itm/335100000001",
+          "via": "goto",
+          "snippet": "Sold Nov 28 · $9.95 · Blu-ray player remote."
+        },
+        {
+          "title": "Replacement Smart TV Remote Control X004GKCFZT Black",
+          "link": "https://www.ebay.com/itm/335100000002",
+          "via": "goto",
+          "snippet": "Sold Dec 1 · $7.49 · Replacement remote, fits most Sony TVs."
+        },
+        {
+          "title": "3 Pack Universal Smart TV Remote Control",
+          "link": "https://www.ebay.com/itm/335100000003",
+          "via": "goto",
+          "snippet": "Sold Dec 5 · $11.99 · Pack of three universal remotes."
+        },
+        {
+          "title": "Sony RMF-TX920U Voice Backlit Remote Control",
+          "link": "https://www.ebay.com/itm/335100000004",
+          "via": "opaque",
+          "snippet": "Sold Dec 2 · $24.00 · Backlit voice remote for 2023 Bravia."
+        },
+        {
+          "title": "Universal Remote With Netflix YouTube",
+          "link": "https://www.ebay.com/itm/335100000005",
+          "via": "goto",
+          "snippet": "Sold Nov 30 · $6.50 · Universal remote."
+        },
+        {
+          "title": "TCL Google TV Remote Control OEM",
+          "link": "https://www.ebay.com/itm/335100000006",
+          "via": "goto",
+          "snippet": "Sold Dec 4 · $8.00 · TCL remote."
+        },
+        {
+          "title": "Sony Bravia RMF-TX600U Voice Remote",
+          "link": "https://www.ebay.com/itm/335100000007",
+          "via": "missing",
+          "snippet": "Sold Dec 6 · $12.50 · Sony voice remote, works."
+        }
       ]
     },
     {
       "scope": "mercari.com/us/item",
       "organic": [
-        {"title": "Sony OEM TV Remote Control, RMF-TX800U TV", "link": "https://www.mercari.com/us/item/m40688750954/", "via": "missing", "snippet": "$18 · Sony RMF-TX800U, includes all app shortcuts, model unspecified by seller."},
-        {"title": "Universal Smart TV Remote Control with", "link": "https://www.mercari.com/us/item/m92374238257/", "via": "missing", "snippet": "$8 · Universal remote."},
-        {"title": "Sony Smart TV Voice Remote w/ YouTube Netflix Prime", "link": "https://www.mercari.com/us/item/m20341111762/", "via": "missing", "snippet": "$22 · Sony voice remote, RMF-TX800U style."},
-        {"title": "Sony RMF-TX810U Voice Remote", "link": "https://www.mercari.com/us/item/m11111111111/", "via": "goto", "snippet": "$19 · Sony voice remote with Netflix button."},
-        {"title": "Remote Control for Netflix, Prime Video, Disney+ and Hulu", "link": "https://www.mercari.com/us/item/m22222222222/", "via": "goto", "snippet": "$7 · Generic universal remote."},
-        {"title": "Sony TV Remote RMF-TX800U Netflix YouTube", "link": "https://www.mercari.com/us/item/m33333333333/", "via": "opaque", "snippet": "$16 · Works great, minor wear."},
-        {"title": "Black Streaming TV Remote with Voice and App Shortcuts", "link": "https://www.mercari.com/us/item/m44444444444/", "via": "goto", "snippet": "$9 · No brand shown."},
-        {"title": "Roku Voice Remote Pro", "link": "https://www.mercari.com/us/item/m55555555555/", "via": "goto", "snippet": "$20 · Roku remote."}
+        {
+          "title": "Sony OEM TV Remote Control, RMF-TX800U TV",
+          "link": "https://www.mercari.com/us/item/m40688750954/",
+          "via": "missing",
+          "snippet": "$18 · Sony RMF-TX800U, includes all app shortcuts, model unspecified by seller."
+        },
+        {
+          "title": "Universal Smart TV Remote Control with",
+          "link": "https://www.mercari.com/us/item/m92374238257/",
+          "via": "missing",
+          "snippet": "$8 · Universal remote."
+        },
+        {
+          "title": "Sony Smart TV Voice Remote w/ YouTube Netflix Prime",
+          "link": "https://www.mercari.com/us/item/m20341111762/",
+          "via": "missing",
+          "snippet": "$22 · Sony voice remote, RMF-TX800U style."
+        },
+        {
+          "title": "Sony RMF-TX810U Voice Remote",
+          "link": "https://www.mercari.com/us/item/m11111111111/",
+          "via": "goto",
+          "snippet": "$19 · Sony voice remote with Netflix button."
+        },
+        {
+          "title": "Remote Control for Netflix, Prime Video, Disney+ and Hulu",
+          "link": "https://www.mercari.com/us/item/m22222222222/",
+          "via": "goto",
+          "snippet": "$7 · Generic universal remote."
+        },
+        {
+          "title": "Sony TV Remote RMF-TX800U Netflix YouTube",
+          "link": "https://www.mercari.com/us/item/m33333333333/",
+          "via": "opaque",
+          "snippet": "$16 · Works great, minor wear."
+        },
+        {
+          "title": "Black Streaming TV Remote with Voice and App Shortcuts",
+          "link": "https://www.mercari.com/us/item/m44444444444/",
+          "via": "goto",
+          "snippet": "$9 · No brand shown."
+        },
+        {
+          "title": "Sony Voice Remote Control RMF-TX520U Black",
+          "link": "https://www.mercari.com/us/item/m55555555555/",
+          "via": "missing",
+          "snippet": "$21 · Sony voice remote with YouTube, Netflix, Disney+ and Prime buttons."
+        }
       ]
     },
     {
       "scope": "offerup.com/item",
       "organic": [
-        {"title": "Sony 49\" 4K Smart TV (XBR-49X800H) – Like New", "link": "https://offerup.com/item/detail/de4f32e9-3315-4c1a-9a1f-000000000001", "via": "missing", "snippet": "$250 · TV with remote included."},
-        {"title": "Sony voice remote RMF-TX800U", "link": "https://offerup.com/item/detail/42903c35-fda7-4c1a-9a1f-000000000002", "via": "missing", "snippet": "$15 · Sony voice remote, Netflix button."},
-        {"title": "Sony Bravia remote control", "link": "https://offerup.com/item/detail/bebe2643-6730-4c1a-9a1f-000000000003", "via": "missing", "snippet": "$12 · Sony remote, model RMF-TX600U."},
-        {"title": "Universal TV remote", "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000004", "via": "goto", "snippet": "$5 · Universal."},
-        {"title": "Sony RMF-TX900U remote", "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000005", "via": "goto", "snippet": "$20 · Voice remote."},
-        {"title": "Vizio remote XRT140", "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000006", "via": "goto", "snippet": "$6 · Vizio."},
-        {"title": "Remote lot, 6 remotes", "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000007", "via": "goto", "snippet": "$15 · Lot of remotes."},
-        {"title": "Sony remote for parts", "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000008", "via": "goto", "snippet": "$3 · Buttons don't work."}
+        {
+          "title": "Sony 49\" 4K Smart TV (XBR-49X800H) – Like New",
+          "link": "https://offerup.com/item/detail/de4f32e9-3315-4c1a-9a1f-000000000001",
+          "via": "missing",
+          "snippet": "$250 · TV with remote included."
+        },
+        {
+          "title": "Sony voice remote RMF-TX800U",
+          "link": "https://offerup.com/item/detail/42903c35-fda7-4c1a-9a1f-000000000002",
+          "via": "missing",
+          "snippet": "$15 · Sony voice remote, Netflix button."
+        },
+        {
+          "title": "Sony Bravia remote control",
+          "link": "https://offerup.com/item/detail/bebe2643-6730-4c1a-9a1f-000000000003",
+          "via": "missing",
+          "snippet": "$12 · Sony remote, model RMF-TX600U."
+        },
+        {
+          "title": "Universal TV remote",
+          "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000004",
+          "via": "goto",
+          "snippet": "$5 · Universal."
+        },
+        {
+          "title": "Sony RMF-TX900U remote",
+          "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000005",
+          "via": "goto",
+          "snippet": "$20 · Voice remote."
+        },
+        {
+          "title": "Vizio remote XRT140",
+          "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000006",
+          "via": "goto",
+          "snippet": "$6 · Vizio."
+        },
+        {
+          "title": "Remote lot, 6 remotes",
+          "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000007",
+          "via": "goto",
+          "snippet": "$15 · Lot of remotes."
+        },
+        {
+          "title": "Sony remote for parts",
+          "link": "https://offerup.com/item/detail/00000000-0000-4c1a-9a1f-000000000008",
+          "via": "goto",
+          "snippet": "$3 · Buttons don't work."
+        }
       ]
     },
     {
       "scope": "craigslist.org",
       "organic": [
-        {"title": "Sony TV remote - $10", "link": "https://www.craigslist.org/view/d/sony-tv-remote/7812345678", "via": "missing", "snippet": "$10 · Sony voice remote, pick up only."},
-        {"title": "Sony smart TV remote RMF-TX800U - $15", "link": "https://www.craigslist.org/view/d/sony-smart-tv-remote/7812345679", "via": "missing", "snippet": "$15 · Like new."},
-        {"title": "remote for sale \"sony\" - craigslist", "link": "https://www.craigslist.org/search/sss?query=sony%20remote", "via": "missing", "snippet": "Search results for sony remote."},
-        {"title": "Sony remote control - $8", "link": "https://phoenix.craigslist.org/evl/ele/d/sony-remote-control/7812345680.html", "via": "missing", "snippet": "$8 · Sony remote."},
-        {"title": "Sony TV with remote - $120", "link": "https://phoenix.craigslist.org/evl/ele/d/sony-tv-with-remote/7812345681.html", "via": "missing", "snippet": "$120 · 43 inch TV and remote."}
+        {
+          "title": "Sony TV remote - $10",
+          "link": "https://www.craigslist.org/view/d/sony-tv-remote/7812345678",
+          "via": "missing",
+          "snippet": "$10 · Sony voice remote, pick up only."
+        },
+        {
+          "title": "Sony smart TV remote RMF-TX800U - $15",
+          "link": "https://www.craigslist.org/view/d/sony-smart-tv-remote/7812345679",
+          "via": "missing",
+          "snippet": "$15 · Like new."
+        },
+        {
+          "title": "remote for sale \"sony\" - craigslist",
+          "link": "https://www.craigslist.org/search/sss?query=sony%20remote",
+          "via": "missing",
+          "snippet": "Search results for sony remote."
+        },
+        {
+          "title": "Sony remote control - $8",
+          "link": "https://phoenix.craigslist.org/evl/ele/d/sony-remote-control/7812345680.html",
+          "via": "missing",
+          "snippet": "$8 · Sony remote."
+        },
+        {
+          "title": "Sony TV with remote - $120",
+          "link": "https://phoenix.craigslist.org/evl/ele/d/sony-tv-with-remote/7812345681.html",
+          "via": "missing",
+          "snippet": "$120 · 43 inch TV and remote."
+        },
+        {
+          "title": "Sony voice remote RMF-TX520U - $14",
+          "link": "https://www.craigslist.org/view/d/sony-voice-remote/7812345682",
+          "via": "late",
+          "snippet": "$14 · Works, tested."
+        }
       ]
     },
     {
       "scope": "facebook.com/marketplace/item",
       "organic": [
-        {"title": "Replacement RMF-TX920U Voice Backlit Remote", "link": "https://www.facebook.com/marketplace/item/1680000000000001/", "via": "missing", "snippet": "$12 · Replacement remote."},
-        {"title": "Hisense Erf6a80 Tv Remote Control Wireless", "link": "https://www.facebook.com/marketplace/item/1880000000000002/", "via": "missing", "snippet": "$10 · Hisense remote."},
-        {"title": "Black Streaming TV Remote with Voice and App Shortcuts", "link": "https://www.facebook.com/marketplace/item/3314000000000003/", "via": "missing", "snippet": "$9 · Voice remote."},
-        {"title": "Sony RMF-TX800U voice remote", "link": "https://www.facebook.com/marketplace/item/4400000000000004/", "via": "goto", "snippet": "$17 · Sony voice remote, Netflix and YouTube buttons."},
-        {"title": "Sony Bravia voice remote", "link": "https://www.facebook.com/marketplace/item/4400000000000005/", "via": "opaque", "snippet": "$14 · Sony Bravia remote."},
-        {"title": "Universal remote 2 pack", "link": "https://www.facebook.com/marketplace/item/4400000000000006/", "via": "goto", "snippet": "$10 · Two universal remotes."},
-        {"title": "Samsung smart remote", "link": "https://www.facebook.com/marketplace/item/4400000000000007/", "via": "goto", "snippet": "$15 · Samsung."},
-        {"title": "LG magic remote", "link": "https://www.facebook.com/marketplace/item/4400000000000008/", "via": "goto", "snippet": "$18 · LG."}
+        {
+          "title": "Replacement RMF-TX920U Voice Backlit Remote",
+          "link": "https://www.facebook.com/marketplace/item/1680000000000001/",
+          "via": "missing",
+          "snippet": "$12 · Replacement remote."
+        },
+        {
+          "title": "Hisense Erf6a80 Tv Remote Control Wireless",
+          "link": "https://www.facebook.com/marketplace/item/1880000000000002/",
+          "via": "missing",
+          "snippet": "$10 · Hisense remote."
+        },
+        {
+          "title": "Black Streaming TV Remote with Voice and App Shortcuts",
+          "link": "https://www.facebook.com/marketplace/item/3314000000000003/",
+          "via": "missing",
+          "snippet": "$9 · Voice remote."
+        },
+        {
+          "title": "Sony RMF-TX800U voice remote",
+          "link": "https://www.facebook.com/marketplace/item/4400000000000004/",
+          "via": "goto",
+          "snippet": "$17 · Sony voice remote, Netflix and YouTube buttons."
+        },
+        {
+          "title": "Sony Bravia voice remote",
+          "link": "https://www.facebook.com/marketplace/item/4400000000000005/",
+          "via": "opaque",
+          "snippet": "$14 · Sony Bravia remote."
+        },
+        {
+          "title": "Universal remote 2 pack",
+          "link": "https://www.facebook.com/marketplace/item/4400000000000006/",
+          "via": "goto",
+          "snippet": "$10 · Two universal remotes."
+        },
+        {
+          "title": "Samsung smart remote",
+          "link": "https://www.facebook.com/marketplace/item/4400000000000007/",
+          "via": "goto",
+          "snippet": "$15 · Samsung."
+        },
+        {
+          "title": "Sony Remote Control Rmf-tx520u. Tested, Works",
+          "link": "https://www.facebook.com/marketplace/item/4400000000000008/",
+          "via": "missing",
+          "snippet": "$15 · Tested and works, all buttons."
+        }
       ]
     }
   ],

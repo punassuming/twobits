@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* Shared: agent evidence can point a record at a link resolved after it was recorded (not used by Scrybe yet)
+
 ## 1.55.4 (2026-12-23)
 
 ### Features

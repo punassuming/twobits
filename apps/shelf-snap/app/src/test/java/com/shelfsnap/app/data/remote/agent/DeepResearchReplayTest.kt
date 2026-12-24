@@ -71,7 +71,8 @@ class DeepResearchReplayTest {
         assertTrue(debug.queries.flatMap { it.unrecognizedUrls.orEmpty() }.none { it.contains("google.com/goto") })
         // Craigslist: both /view/d/ posts and the classic post pages count; the search page doesn't.
         val craigslist = debug.queries.single { it.query.contains("site:craigslist.org") }
-        assertEquals(4, craigslist.legitResultCount)
+        // The Dec 24 run left one goto link under Craigslist; the later second try resolves it.
+        assertEquals(5, craigslist.legitResultCount)
         assertEquals(listOf("https://www.craigslist.org/search/sss?query=sony%20remote"), craigslist.unrecognizedUrls)
 
         // Pages: the blocked eBay page reads as unreadable and another eBay listing takes its slot;
@@ -123,6 +124,21 @@ class DeepResearchReplayTest {
         val suggested = assertNotNull(result.suggestedValue).let { result.suggestedValue!! }
         assertTrue("suggested $suggested", suggested in 10.0..25.0)
         assertNull(research.deepResearch!!.variantRange)
+    }
+
+    @Test
+    fun dec24FoundModelNumberIsSearchedEverywhereAndTextPricesCount() {
+        // Dec 24 on 1.34.8: the model found RMF-TX520U and matched three listings, but stated no
+        // price for them, so nothing was priced. Now it searches every marketplace with the model
+        // number, and a match's own listing price in its text is enough.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U")
+        val result = replay(model)
+        val deep = result.research.deepResearch!!
+
+        assertTrue(deep.steps.any { it.startsWith("Searched every marketplace for \"Sony RMF-TX520U\"") })
+        assertTrue("comps: ${result.research.comps}", result.research.comps.isNotEmpty())
+        assertNotNull(result.suggestedValue)
+        assertTrue(deep.unusableMatches.orEmpty().isEmpty())
     }
 
     // --- Replay plumbing -----------------------------------------------------------------------
@@ -232,6 +248,16 @@ class DeepResearchReplayTest {
         }
 
         private val tokens = mutableMapOf<String, String>()
+        private val late = mutableMapOf<String, String>()
+        var lateCalls = 0
+
+        override suspend fun resolveLater(
+            links: List<String>,
+            apiKey: String,
+        ): Map<String, String> {
+            lateCalls++
+            return if (googleHoldsLinks) emptyMap() else links.mapNotNull { link -> late[link]?.let { link to it } }.toMap()
+        }
 
         /** The link as Serper returned it: plain, a readable goto redirect, or an unreadable one. */
         private fun servedLink(
@@ -242,6 +268,7 @@ class DeepResearchReplayTest {
                 // Google's encrypted token: nothing readable inside, only Serper can resolve it.
                 "goto" -> goto(link).also { tokens[it] = link }
                 "opaque" -> goto(link)
+                "late" -> goto(link).also { late[it] = link }
                 else -> link
             }
 
@@ -283,11 +310,14 @@ class DeepResearchReplayTest {
      */
     private class RuleModel(
         private val matchWhen: (String) -> Boolean,
+        private val statePrices: Boolean = true,
+        /** When set, one search_all_marketplaces call with these words replaces the per-site searches. */
+        private val followUp: String? = null,
     ) : ModelAdapter,
         ModelConversation {
         private val pending = ArrayDeque<Triple<String, String, Double?>>()
         private val matches = mutableListOf<String>()
-        private val searches = ArrayDeque(listOf("mercari", "offerup", "fbmarket", "craigslist"))
+        private val searches = ArrayDeque(if (followUp != null) listOf("all") else listOf("mercari", "offerup", "fbmarket", "craigslist"))
         private var finished = false
         private var turn = 0
 
@@ -306,6 +336,10 @@ class DeepResearchReplayTest {
             val call =
                 when {
                     pending.isNotEmpty() && !forced -> judgeAll()
+                    searches.isNotEmpty() && !finished && !forced && followUp != null -> {
+                        searches.removeFirst()
+                        ToolCall("s$turn", "search_all_marketplaces", """{"query":"$followUp"}""")
+                    }
                     searches.isNotEmpty() && !finished && !forced ->
                         ToolCall("s$turn", "marketplace_search", """{"platform":"${searches.removeFirst()}","query":"Sony RMF-TX800U voice remote"}""")
                     else -> {
@@ -324,7 +358,9 @@ class DeepResearchReplayTest {
 
         override fun addToolResults(results: List<Pair<ToolCall, String>>) {
             results.forEach { (_, output) ->
-                runCatching { JsonParser.parseString(output).asJsonObject.getAsJsonArray("results") }.getOrNull()?.let(::queue)
+                val obj = runCatching { JsonParser.parseString(output).asJsonObject }.getOrNull() ?: return@forEach
+                obj.getAsJsonArray("results")?.let(::queue)
+                obj.getAsJsonArray("searches")?.forEach { search -> queue(search.asJsonObject.getAsJsonArray("results")) }
             }
         }
 
@@ -351,7 +387,7 @@ class DeepResearchReplayTest {
                             else -> "reject"
                         }
                     // Prices only for matches: near matches lean on the one amount their text shows.
-                    val stated = price?.takeIf { verdict == "match" }?.let { ",\"price\":$it" }.orEmpty()
+                    val stated = price?.takeIf { verdict == "match" && statePrices }?.let { ",\"price\":$it" }.orEmpty()
                     """{"id":"$id","verdict":"$verdict","note":"replay: $verdict"$stated}"""
                 }
             pending.clear()

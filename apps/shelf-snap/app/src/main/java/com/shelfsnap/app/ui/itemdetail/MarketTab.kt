@@ -744,7 +744,17 @@ private fun DebugInfoSection(
                         } else {
                             // Without a sold-price source every comp is an asking price, so count
                             // matches rather than always showing "0 sold".
-                            FactorRow("Listings matched", research.comps.size.toString(), good = research.comps.size >= 3)
+                            // Priced matches only: those set the price. Matches with no usable
+                            // price get their own row, so "0" doesn't contradict "3 matches".
+                            FactorRow("Priced matches", research.comps.size.toString(), good = research.comps.size >= 3)
+                        }
+                        val unpriced =
+                            research.deepResearch
+                                ?.unusableMatches
+                                .orEmpty()
+                                .size
+                        if (unpriced > 0) {
+                            FactorRow("Matches without a price", unpriced.toString(), good = false)
                         }
                         FactorRow("Platforms covered", platformCount.toString(), good = platformCount >= 2)
                         FactorRow("Pages read", debug.pagesRead.toString(), good = debug.pagesRead > 0)
