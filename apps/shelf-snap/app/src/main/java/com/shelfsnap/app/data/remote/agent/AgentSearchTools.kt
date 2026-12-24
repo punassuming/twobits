@@ -174,13 +174,15 @@ private suspend fun searchAndRecord(
             .take(RESULTS_PER_SEARCH)
     val records =
         found.map { result ->
+            val backfilled = result.withBackfilledPlatform(query)
             // The same listing can come back as an unresolved Google link (each search gets a new
-            // token) after an earlier search found its real address: reuse that record.
+            // token) after an earlier search found its real address: reuse that record, but only
+            // when the marketplace and the listing text match too. Sellers often share a title.
             context.evidence
                 .all()
-                .takeIf { isSearchRedirect(result.url) }
-                ?.firstOrNull { !isSearchRedirect(it.url) && it.title.equals(result.title, ignoreCase = true) }
-                ?: context.evidence.add(result.withBackfilledPlatform(query).toEvidence(toolName))
+                .takeIf { isSearchRedirect(result.url) && backfilled.platformKey != null }
+                ?.firstOrNull { sameListing(it, backfilled) }
+                ?: context.evidence.add(backfilled.toEvidence(toolName))
         }
     val result =
         JsonObject().apply {
@@ -190,6 +192,21 @@ private suspend fun searchAndRecord(
     val count = "${records.size} result${if (records.size == 1) "" else "s"}"
     return ToolOutcome.Ok(result, "Searched $place for \"${shortLabel(shownQuery)}\": $count")
 }
+
+/** True when [record] (with a real address) is the listing an unresolved [result] points at. */
+private fun sameListing(
+    record: Evidence,
+    result: WebSearchResult,
+): Boolean =
+    !isSearchRedirect(record.url) &&
+        record.platform == result.platformKey &&
+        record.title.equals(result.title, ignoreCase = true) &&
+        listingText(record.snippet).startsWith(listingText(result.snippet).take(SAME_LISTING_TEXT_CHARS))
+
+/** A snippet's text without spacing or case differences, for comparing listings. */
+private fun listingText(snippet: String): String = snippet.lowercase().replace(Regex("\\s+"), " ").trim()
+
+private const val SAME_LISTING_TEXT_CHARS = 80
 
 /**
  * Shortens text for a step label at a word boundary, with an ellipsis when cut. The phone test

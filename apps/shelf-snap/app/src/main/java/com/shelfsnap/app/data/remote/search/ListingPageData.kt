@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.util.Locale
 
 /*
  * What the in-app browser pulls out of a listing page, and the reader text built from it.
@@ -76,8 +77,8 @@ fun ListingPageData.toReaderText(maxChars: Int): String {
     val head =
         listOfNotNull(
             title?.let { "Title: $it" },
-            price?.takeIf { usd }?.let { "Price: $${"%.2f".format(it)} $PAGE_DATA_MARK" },
-            price?.takeIf { !usd }?.let { "Price: ${"%.2f".format(it)} $currency $PAGE_DATA_MARK" },
+            price?.takeIf { usd }?.let { "Price: $${String.format(Locale.US, "%.2f", it)} $PAGE_DATA_MARK" },
+            price?.takeIf { !usd }?.let { "Price: ${String.format(Locale.US, "%.2f", it)} $currency $PAGE_DATA_MARK" },
             condition?.let { "Condition: $it" },
             availability?.let { if (it == "sold") "Status: sold" else "Status: available" },
         )

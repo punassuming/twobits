@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class ListingPageDataTest {
     private fun page(
@@ -87,6 +88,19 @@ class ListingPageDataTest {
         val euros = ListingPageData(price = 18.0, currency = "EUR").toReaderText(2_000)
         assertNull(pageDataPrice(euros))
         assertNull(pageDataPrice("Price: \$18 from a snippet"))
+    }
+
+    @Test
+    fun readerTextIgnoresTheDefaultLocale() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            val text = ListingPageData(price = 18.5, currency = "USD").toReaderText(2_000)
+            assertTrue(text.contains("Price: \$18.50 "))
+            assertEquals(18.5, pageDataPrice(text)!!, 0.001)
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test
