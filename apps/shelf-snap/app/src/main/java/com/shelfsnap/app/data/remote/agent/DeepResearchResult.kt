@@ -170,7 +170,12 @@ private val LISTING_PRICE =
     Regex("""(?:^|[·|•]\s*|\b(?:price|priced|asking|listed (?:at|for)|sold for|buy it now)\b[:\s]*)""" + AMOUNT, RegexOption.IGNORE_CASE)
 
 private val ANCILLARY_AMOUNT =
-    Regex("""\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon)\b[^$]{0,12}""" + AMOUNT, RegexOption.IGNORE_CASE)
+    Regex(
+        // Charges, and reference prices that aren't the asking price ("MSRP $80", "was $35").
+        """\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon|msrp|rrp|retail|retails|original|originally|orig|""" +
+            """was|list price|reg|regular|compare at|value|new for|paid)\b[^$]{0,12}""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
 
 // "$5 shipping", "$4 in fees", "$2 off": the charge named after the amount ("$15 + shipping" is a price).
 private val ANCILLARY_AFTER =
