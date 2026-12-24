@@ -92,7 +92,7 @@ fun ListingPageData.toReaderText(maxChars: Int): String {
             price?.takeIf { usd }?.let { "Price: $${String.format(Locale.US, "%.2f", it)} $PAGE_DATA_MARK" },
             price?.takeIf { !usd }?.let { "Price: ${String.format(Locale.US, "%.2f", it)} $currency $PAGE_DATA_MARK" },
             condition?.let { "Condition: $it" },
-            availability?.let { if (it == "sold") "Status: sold" else "Status: available" },
+            availability?.let { "Status: $it" },
         )
     return (head + text.trim()).filter { it.isNotBlank() }.joinToString("\n").take(maxChars)
 }

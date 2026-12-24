@@ -45,7 +45,9 @@ class ListingPageDataTest {
         val data = parseListingPage(page(jsonld = listOf("""{"@type":"WebSite"}""", ld)))
         assertEquals(1299.5, data.price!!, 0.001)
         assertEquals("no longer available", data.availability)
-        assertTrue(!data.toReaderText(2_000).contains("sold", ignoreCase = true))
+        val shown = data.toReaderText(2_000)
+        assertTrue(shown.contains("Status: no longer available"))
+        assertTrue(!shown.contains("sold", ignoreCase = true))
     }
 
     @Test
