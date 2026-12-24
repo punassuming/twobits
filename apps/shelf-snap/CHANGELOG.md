@@ -4,7 +4,7 @@
 
 ### Features
 
-* **In-app browser page reader (beta):** a new page reader in Settings > Services opens listings in a hidden browser on the phone and reads the price from the page's own listing data, for sites that block cloud readers (Mercari, OfferUp). It reads only, at most 3 pages at once and 1.5 s apart on one site, needs no key, and leaves eBay pages to Jina. Debug info shows when a page's own data gave its price. A page with unusual listing data is skipped, never failing the run; only the listing's own product counts (never a related item's price), a price in another currency is never read as dollars, a page's other facts (like storage size) are never read as its price, and an out-of-stock listing is shown as no longer available, never as sold.
+* **In-app browser page reader (beta):** a new page reader in Settings > Services opens listings in a hidden browser on the phone and reads the price from the page's own listing data, for sites that block cloud readers (Mercari, OfferUp). It reads only, at most 3 pages at once and 1.5 s apart on one site, needs no key, and leaves eBay pages to Jina. Debug info shows when a page's own data gave its price. A page with unusual listing data is skipped, never failing the run; only the listing's own product counts (never a related item's price, and no price when its offers differ), a price in another currency is never read as dollars, a page's other facts (like storage size) are never read as its price, and an out-of-stock listing is shown as no longer available, never as sold.
 
 ### Improvements
 

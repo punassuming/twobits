@@ -104,6 +104,16 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun offersAtDifferentPricesGiveNoPrice() {
+        val two = """{"@type":"Product","name":"Remote","offers":[{"@type":"Offer","price":10,"availability":"https://schema.org/InStock"},{"@type":"Offer","price":50}]}"""
+        val data = parseListingPage(page(jsonld = listOf(two)))
+        assertNull(data.price)
+        assertEquals("available", data.availability)
+        val same = """{"@type":"Product","name":"Remote","offers":[{"@type":"Offer","price":12},{"@type":"Offer","price":"12.00"}]}"""
+        assertEquals(12.0, parseListingPage(page(jsonld = listOf(same))).price!!, 0.001)
+    }
+
+    @Test
     fun brokenOrEmptyPagesGiveNothing() {
         assertNull(parseListingPage("not json").price)
         assertNull(parseListingPage(page(jsonld = listOf("{broken"))).price)

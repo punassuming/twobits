@@ -172,7 +172,15 @@ private fun offerOnly(obj: JsonObject): ProductOffer =
 private fun firstOffer(element: JsonElement?): JsonObject? =
     when {
         element == null -> null
-        element.isJsonArray -> element.asJsonArray.firstNotNullOfOrNull { firstOffer(it) }
+        element.isJsonArray -> {
+            // Several offers at different prices (sizes, bundles) give no one listing price.
+            val offers = element.asJsonArray.mapNotNull { firstOffer(it) }
+            val prices = offers.mapNotNull { priceOf(it)?.first }.distinct()
+            when {
+                prices.size > 1 -> offers.firstOrNull()?.deepCopy()?.apply { NO_PRICE_KEYS.forEach { remove(it) } }
+                else -> offers.firstOrNull { priceOf(it) != null } ?: offers.firstOrNull()
+            }
+        }
         element.isJsonObject -> {
             val obj = element.asJsonObject
             if ("aggregateoffer" in typesOf(obj)) {
@@ -193,6 +201,8 @@ private fun priceOf(offer: JsonObject): Pair<Double, String?>? {
     val (specPrice, specCurrency) = specPrice(offer.get("priceSpecification")) ?: return null
     return specPrice to (specCurrency ?: offerCurrency)
 }
+
+private val NO_PRICE_KEYS = listOf("price", "lowPrice", "highPrice", "priceSpecification")
 
 /** `priceSpecification` can be one object, a list of them, or null. */
 private fun specPrice(element: JsonElement?): Pair<Double, String?>? =
