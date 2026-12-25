@@ -96,6 +96,19 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aPageYouAddedAndDroppedStaysInTheTray() {
+        // Codex on #256: a page the research never opened vanished from the tray once dropped.
+        val elsewhere = "https://www.mercari.com/us/item/m999/"
+        val dropped = research.addingPage(elsewhere, ListingPageData(price = 19.0, title = "Sony remote"), now = 1L).droppingPage(elsewhere)
+        val tab = trayTabsFor(dropped).single { it.url == elsewhere }
+        assertEquals(ResearchTabState.SET_ASIDE, tab.state)
+        assertEquals(DROPPED_BY_YOU, tab.note)
+        // Added again, it shows once, as added.
+        val again = dropped.addingPage(elsewhere, ListingPageData(price = 19.0), now = 2L)
+        assertEquals(ResearchTabState.ADDED, trayTabsFor(again).single { it.url == elsewhere }.state)
+    }
+
+    @Test
     fun onlyAMarketplaceListingWithADollarPriceCanBeAdded() {
         assertNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "USD")))
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = null)))

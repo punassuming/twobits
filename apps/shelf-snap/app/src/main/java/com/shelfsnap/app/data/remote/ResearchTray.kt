@@ -48,7 +48,15 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
         research.comps
             .filter { it.addedByYou == true && it.sourceUrl !in outcomes }
             .map { usedTab(it, marketplaceName(it.sourceUrl)) }
-    return tabs + added
+    // A page you added and then dropped was never opened by the research, so it has no outcome;
+    // it stays in the tray as set aside, where you can open it and add it again (Codex on #256).
+    val droppedByYou =
+        info
+            ?.rejected
+            .orEmpty()
+            .filter { it.reason == DROPPED_BY_YOU && it.url.isNotBlank() && it.url !in outcomes && it.url !in comps }
+            .map { ResearchTab(it.url, marketplaceName(it.url), it.title, ResearchTabState.SET_ASIDE, note = it.reason) }
+    return tabs + added + droppedByYou
 }
 
 private fun usedTab(
