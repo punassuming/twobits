@@ -74,10 +74,47 @@ class SearchQueryBuilderTest {
         val plan = buildSearchQueryPlan(Item(brand = "Lego", model = "75192"))
 
         assertEquals(
-            listOf("ebay.com/itm sold", "mercari.com/us/item", "offerup.com/item", "craigslist.org", "facebook.com/marketplace/item"),
+            listOf(
+                "ebay.com/itm sold",
+                "mercari.com/us/item",
+                "offerup.com/item",
+                "craigslist.org",
+                "facebook.com/marketplace/item",
+                "poshmark.com/listing",
+                "etsy.com/listing",
+                "swappa.com/listing/view",
+            ),
             plan.core.map { it.substringAfter("site:") },
         )
         assertEquals(listOf("\"Lego 75192\" site:ebay.com/itm for sale"), plan.structuredExtra)
+    }
+
+    @Test
+    fun aModelNumberGetsAGenericSearchOnEveryMarketplaceButEbay() {
+        // Rich, Dec 25: specific plus generic, for more listings to compare.
+        val item = Item(brand = "Sony", title = "Sony WH-1000XM4 Wireless Noise Cancelling Headphones")
+        val plan = buildSearchQueryPlan(item)
+        assertEquals(
+            listOf(
+                "\"Sony\" Wireless Noise Cancelling site:mercari.com/us/item",
+                "\"Sony\" Wireless Noise Cancelling site:offerup.com/item",
+                "\"Sony\" Wireless Noise Cancelling site:craigslist.org",
+                "\"Sony\" Wireless Noise Cancelling site:facebook.com/marketplace/item",
+                "\"Sony\" Wireless Noise Cancelling site:poshmark.com/listing",
+                "\"Sony\" Wireless Noise Cancelling site:etsy.com/listing",
+                "\"Sony\" Wireless Noise Cancelling site:swappa.com/listing/view",
+            ),
+            plan.generic,
+        )
+        assertTrue(plan.all.containsAll(plan.generic))
+    }
+
+    @Test
+    fun withoutAModelNumberTheCoreSearchIsTheGenericOne() {
+        val item = Item(brand = "Sony", title = "Smart TV Remote Control Netflix")
+        assertTrue(buildSearchQueryPlan(item).generic.isEmpty())
+        // Nothing but brand and model: no words to search by without the model.
+        assertTrue(buildSearchQueryPlan(Item(brand = "Lego", model = "75192")).generic.isEmpty())
     }
 
     @Test

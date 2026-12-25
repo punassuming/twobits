@@ -1,5 +1,7 @@
 package com.shelfsnap.app.data.remote.search
 
+import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
+
 /** A single result returned by a [WebSearchService]. */
 data class WebSearchResult(
     val title: String,
@@ -130,6 +132,9 @@ private val LISTING_SCOPES =
         "mercari.com/us/item" to "mercari",
         "offerup.com/item" to "offerup",
         "facebook.com/marketplace/item" to "fbmarket",
+        "poshmark.com/listing" to "poshmark",
+        "etsy.com/listing" to "etsy",
+        "swappa.com/listing/view" to "swappa",
     )
 
 private val GOOGLE_HOST = Regex("""(www\.)?google\.[a-z.]{2,8}""")
@@ -183,6 +188,9 @@ fun marketplaceHostKey(url: String): String? {
         matchesDomain("offerup.com") -> "offerup"
         matchesDomain("facebook.com") -> "fbmarket"
         matchesDomain("craigslist.org") -> "craigslist"
+        matchesDomain("poshmark.com") -> "poshmark"
+        matchesDomain("etsy.com") -> "etsy"
+        matchesDomain("swappa.com") -> "swappa"
         else -> null
     }
 }
@@ -196,6 +204,15 @@ private val FACEBOOK_ITEM = Regex("""^/marketplace/(?:[^/]+/)?item/\d+/?$""")
 // that a phone test's search results used. Search pages (`/search/…`) stay out.
 private val CRAIGSLIST_ITEM = Regex("""/\d+\.html$|^/view/d/[^/]+/[A-Za-z0-9]+/?$""")
 
+// Search-only marketplaces (see SEARCH_ONLY_MARKETPLACES): one listing each, not a shop, brand
+// or category page. Etsy and Swappa may put a language or region first (`/uk/listing/…`).
+private val POSHMARK_ITEM = Regex("""^/listing/[^/]+/?$""")
+private val ETSY_ITEM = Regex("""^(?:/[a-z]{2}(?:-[a-z]{2})?)?/listing/\d+(?:/[^/]*)?/?$""")
+private val SWAPPA_ITEM = Regex("""^(?:/[a-z]{2})?/listing/view/[a-z0-9]+/?$""")
+
+/** True when [url] is on a marketplace Shelf Snap prices only from search results. */
+fun isSearchOnlyMarketplace(url: String): Boolean = marketplaceHostKey(url) in SEARCH_ONLY_MARKETPLACES
+
 /** Whether [path] on marketplace [key] is a single listing rather than a search or category page. */
 internal fun isListingPath(
     key: String,
@@ -208,6 +225,9 @@ internal fun isListingPath(
         "offerup" -> OFFERUP_ITEM.matches(p)
         "fbmarket" -> FACEBOOK_ITEM.matches(p)
         "craigslist" -> CRAIGSLIST_ITEM.containsMatchIn(p)
+        "poshmark" -> POSHMARK_ITEM.matches(p)
+        "etsy" -> ETSY_ITEM.matches(p)
+        "swappa" -> SWAPPA_ITEM.matches(p)
         else -> false
     }
 }

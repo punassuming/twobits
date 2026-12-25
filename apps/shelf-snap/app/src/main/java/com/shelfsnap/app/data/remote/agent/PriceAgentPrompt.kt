@@ -61,7 +61,10 @@ internal fun priceAgentSystemPrompt(): String =
       aside only because the item's own model is unknown.
     - When you find the item's likely model number (in a listing that matches its features, or
       in its own details), call search_all_marketplaces with that model number before anything
-      else, so every marketplace is searched with it, not just one or two.
+      else, so every marketplace is searched with it, not just one or two. Give generic_query
+      too (the brand and what the item is, without the model number, e.g. "Sony voice remote",
+      never just the brand and a broad category such as "Sony electronics") so close variants
+      and listings that don't name the model come through as well.
     - If you have fewer than 3 matches, search again: drop words, try the model number alone, try
       another marketplace. Open a listing with read_page only when its details decide whether it
       matches or what it sold for.

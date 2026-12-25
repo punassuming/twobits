@@ -26,9 +26,12 @@ import androidx.compose.ui.unit.dp
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.ui.theme.PlatformCraigslist
 import com.shelfsnap.app.ui.theme.PlatformEbay
+import com.shelfsnap.app.ui.theme.PlatformEtsy
 import com.shelfsnap.app.ui.theme.PlatformFbMarketplace
 import com.shelfsnap.app.ui.theme.PlatformMercari
 import com.shelfsnap.app.ui.theme.PlatformOfferUp
+import com.shelfsnap.app.ui.theme.PlatformPoshmark
+import com.shelfsnap.app.ui.theme.PlatformSwappa
 
 /** Brand color for a selling platform. */
 fun Platform.brandColor(): Color =
@@ -38,6 +41,9 @@ fun Platform.brandColor(): Color =
         Platform.OFFERUP -> PlatformOfferUp
         Platform.FB_MARKETPLACE -> PlatformFbMarketplace
         Platform.CRAIGSLIST -> PlatformCraigslist
+        Platform.POSHMARK -> PlatformPoshmark
+        Platform.ETSY -> PlatformEtsy
+        Platform.SWAPPA -> PlatformSwappa
     }
 
 /** Representative icon for a selling platform. */
@@ -48,6 +54,9 @@ fun Platform.icon(): ImageVector =
         Platform.OFFERUP -> Icons.Default.LocalOffer
         Platform.FB_MARKETPLACE -> Icons.Default.Groups
         Platform.CRAIGSLIST -> Icons.Default.ListAlt
+        Platform.POSHMARK -> Icons.Default.ShoppingBag
+        Platform.ETSY -> Icons.Default.Storefront
+        Platform.SWAPPA -> Icons.Default.LocalOffer
     }
 
 /** A small pill showing a platform's icon + name in its brand color. */

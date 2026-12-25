@@ -21,7 +21,7 @@ class PlatformAndListingTest {
 
     @Test
     fun `unknown platform key resolves to null`() {
-        assertNull(Platform.fromKey("etsy"))
+        assertNull(Platform.fromKey("depop"))
         assertNull(Platform.fromKey(""))
     }
 

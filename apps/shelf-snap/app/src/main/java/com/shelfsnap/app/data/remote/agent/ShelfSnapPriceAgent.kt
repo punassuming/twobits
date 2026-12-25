@@ -7,6 +7,7 @@ import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
+import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -18,6 +19,7 @@ import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.twobits.agent.AgentBudget
@@ -222,6 +224,8 @@ class ShelfSnapPriceAgent
                             record.url !in alreadyRead &&
                             !record.pageVerified &&
                             (AGENT_EBAY_FOLLOW_UPS_ALLOWED || record.platform != "ebay") &&
+                            record.platform !in SEARCH_ONLY_MARKETPLACES &&
+                            !isSearchOnlyMarketplace(record.url) &&
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
                             singleAmountInText(record) == null
                     }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }

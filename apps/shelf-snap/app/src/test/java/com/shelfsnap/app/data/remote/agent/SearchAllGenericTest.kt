@@ -1,0 +1,84 @@
+package com.shelfsnap.app.data.remote.agent
+
+import com.google.gson.JsonObject
+import com.shelfsnap.app.data.remote.search.PageReaderService
+import com.shelfsnap.app.data.remote.search.WebSearchResult
+import com.twobits.agent.EvidenceStore
+import com.twobits.agent.ToolContext
+import com.twobits.agent.ToolOutcome
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.util.Collections
+
+class SearchAllGenericTest {
+    private class FakeBackend(
+        override val providerKey: String,
+        private val fail: Boolean = false,
+        private val results: (String) -> List<WebSearchResult> = { emptyList() },
+    ) : AgentSearchBackend {
+        val queries: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        override val label = providerKey
+        override val costUsd = 0.001
+        override val honorsSiteFilter = true
+
+        override suspend fun search(query: String): List<WebSearchResult> {
+            queries.add(query)
+            if (fail) throw IOException("$providerKey down")
+            return results(query)
+        }
+    }
+
+    private fun listing(
+        id: String,
+        site: String = "mercari.com/us/item",
+    ) = WebSearchResult(title = "Sony RMF-TX520U $id", url = "https://www.$site/m$id/", snippet = "Sony voice remote")
+
+    @Test
+    fun searchAllRunsTheSpecificAndGenericWordsOnEveryMarketplace() {
+        val backend =
+            FakeBackend("serper") { query ->
+                val site = query.substringAfter("site:")
+                if (query.startsWith("Sony RMF")) listOf(listing("10", site)) else listOf(listing("10", site), listing("11", site))
+            }
+        val context = ToolContext(EvidenceStore())
+        val args =
+            JsonObject().apply {
+                addProperty("query", "Sony RMF-TX520U")
+                addProperty("generic_query", "Sony voice remote")
+            }
+
+        val outcome = runBlocking { SearchAllMarketplacesTool(backend).call(args, context) }
+
+        assertTrue(outcome is ToolOutcome.Ok)
+        assertEquals(AGENT_MARKETPLACES.size * 2, backend.queries.size)
+        assertTrue(backend.queries.any { it == "Sony voice remote site:offerup.com/item" })
+        val searches = (outcome as ToolOutcome.Ok).result.asJsonObject.getAsJsonArray("searches")
+        // Each marketplace lists its listings once, from both searches.
+        searches.forEach { assertEquals(2, it.asJsonObject.getAsJsonArray("results").size()) }
+    }
+
+    @Test
+    fun searchOnlyMarketplacePagesAreNeverOpened() {
+        val reader =
+            object : PageReaderService {
+                override suspend fun read(
+                    pageUrl: String,
+                    apiKey: String,
+                    maxChars: Int,
+                ): String? = throw AssertionError("opened $pageUrl")
+            }
+        val evidence = EvidenceStore()
+        val record =
+            evidence.add(
+                WebSearchResult(title = "Sony Walkman WM-FX301", url = "https://www.etsy.com/listing/1865915630/sony", snippet = "$45").toEvidence("seed"),
+            )
+        val tool = ReadPageTool(reader = reader, readerKey = "in-app-browser", readerLabel = "In-app browser", rejectionReason = { null })
+
+        val outcome = runBlocking { tool.call(JsonObject().apply { addProperty("id", record.id) }, ToolContext(evidence)) }
+
+        assertTrue(outcome is ToolOutcome.Failed)
+    }
+}

@@ -2,6 +2,7 @@ package com.shelfsnap.app.data.remote.search
 
 import com.shelfsnap.app.data.model.Platform
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -126,5 +127,20 @@ class MarketplaceKeyTest {
         assertEquals(listing, unwrapSearchRedirect(listing))
         assertEquals("https://www.google.com/search?q=x", unwrapSearchRedirect("https://www.google.com/search?q=x"))
         assertEquals("https://www.google.com/goto?url=%%%", unwrapSearchRedirect("https://www.google.com/goto?url=%%%"))
+    }
+
+    @Test
+    fun `search-only marketplaces count single listings only`() {
+        assertEquals("poshmark", marketplaceKeyFromUrl("https://poshmark.com/listing/Sony-Voice-Remote-65a1b2c3d4e5f6a7b8c9d0e1"))
+        assertEquals("etsy", marketplaceKeyFromUrl("https://www.etsy.com/listing/1865915630/sony-wm-fx301-walkman"))
+        assertEquals("etsy", marketplaceKeyFromUrl("https://www.etsy.com/uk/listing/4519220196"))
+        assertEquals("swappa", marketplaceKeyFromUrl("https://swappa.com/listing/view/LADD68662"))
+        assertEquals("swappa", marketplaceKeyFromUrl("https://swappa.com/en/listing/view/LAHO37065"))
+        assertNull(marketplaceKeyFromUrl("https://poshmark.com/brand/Sony"))
+        assertNull(marketplaceKeyFromUrl("https://www.etsy.com/shop/VintageAudio"))
+        assertNull(marketplaceKeyFromUrl("https://swappa.com/en/prices/apple-iphone-14"))
+        assertTrue(isSearchOnlyMarketplace("https://www.etsy.com/listing/1865915630/sony"))
+        assertFalse(isSearchOnlyMarketplace("https://www.mercari.com/us/item/m40688750954/"))
+        assertEquals("swappa", listingScopeKey("\"Sony\" remote site:swappa.com/listing/view"))
     }
 }

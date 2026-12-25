@@ -64,6 +64,7 @@ class WebViewPageReader
             maxChars: Int,
         ): String? {
             val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
+            if (isSearchOnlyMarketplace(pageUrl)) return null.also { diagnoses[pageUrl] = "not opened: this marketplace is priced from search results only" }
             if (marketplaceHostKey(pageUrl) == "ebay") {
                 val jinaKey = apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }
                 if (jinaKey == null) {

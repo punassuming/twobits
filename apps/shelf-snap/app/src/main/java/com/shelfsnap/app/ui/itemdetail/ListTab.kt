@@ -84,7 +84,7 @@ fun ListTab(
     val item = uiState.item ?: return
     val existing = item.listings.filter { it.status != ListingStatus.UNLISTED }
     val existingKeys = existing.map { it.platformKey }.toSet()
-    val available = Platform.entries.filter { it.key !in existingKeys }
+    val available = Platform.entries.filter { it.crossList && it.key !in existingKeys }
     var selected by remember(item.id, existingKeys) { mutableStateOf(emptySet<Platform>()) }
 
     val clipboardManager = LocalClipboardManager.current

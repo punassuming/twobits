@@ -14,6 +14,13 @@
 * eBay rows under the in-app reader say whether Jina read them or why not
 * a stopped run's searches no longer show as failed searches in Debug info
 
+**Deep research** — more listings to compare:
+* once the model number is known, every marketplace gets a specific search and a generic one (brand and what the item is)
+* also searches Etsy, Poshmark and Swappa, from Google's results only: their pages aren't opened
+* keeps up to 16 search results instead of 12
+* the generic search must say what the item is, never just the brand and a broad category like "Sony electronics"
+* the photo identifier now names what the item is in its title, with the model number, e.g. "Sony voice TV remote RMF-TX520U", instead of just "Electronics"
+
 ## 1.34.10 (2026-12-25)
 
 ### Features

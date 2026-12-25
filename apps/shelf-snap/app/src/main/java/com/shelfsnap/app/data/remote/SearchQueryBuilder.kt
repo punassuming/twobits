@@ -14,8 +14,14 @@ internal data class SearchQueryPlan(
     val core: List<String>,
     val structuredExtra: List<String>,
     val broadening: List<String>,
+    /**
+     * When the item has a model number: the same marketplaces searched without it (brand and what
+     * the item is), so close variants and listings that don't name the model come through too.
+     * Empty when there's no model number, since [core] is already the generic search then.
+     */
+    val generic: List<String> = emptyList(),
 ) {
-    val all: List<String> get() = core + structuredExtra + broadening
+    val all: List<String> get() = core + structuredExtra + generic + broadening
 }
 
 /**
@@ -163,6 +169,43 @@ private val NOISE_WORDS =
         "product",
     )
 
+/**
+ * Category words too broad to say what an item is. Rich, Dec 25: "Sony electric is way too
+ * generic". They never make up a search's what-it-is words.
+ */
+internal val BROAD_CATEGORY_WORDS =
+    setOf(
+        "electronics",
+        "electronic",
+        "electric",
+        "electrical",
+        "item",
+        "items",
+        "misc",
+        "miscellaneous",
+        "stuff",
+        "goods",
+        "household",
+        "home",
+        "accessory",
+        "accessories",
+        "tech",
+        "gadget",
+        "gadgets",
+        "device",
+        "devices",
+        "other",
+    )
+
+/** True when [words], less [known] words (the brand, the model), still say what the item is. */
+internal fun saysWhatItIs(
+    words: String,
+    known: String = "",
+): Boolean {
+    val skip = tokens(known).map { it.lowercase() }.toSet()
+    return tokens(words).map { it.lowercase() }.any { it !in skip && it !in BROAD_CATEGORY_WORDS && it !in NOISE_WORDS && !isTooShort(it) }
+}
+
 private fun tokens(text: String): List<String> =
     TOKEN
         .findAll(text)
@@ -207,7 +250,7 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
+            if (lower in used || lower in NOISE_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
             used += lower
             keywords += token
         }
@@ -240,6 +283,9 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
             "$descriptor site:offerup.com/item",
             "$descriptor site:craigslist.org",
             "$descriptor site:facebook.com/marketplace/item",
+            "$descriptor site:poshmark.com/listing",
+            "$descriptor site:etsy.com/listing",
+            "$descriptor site:swappa.com/listing/view",
         ).map { it.trim() }
     val structuredExtra = listOf("$descriptor site:ebay.com/itm for sale".trim())
 
@@ -249,5 +295,45 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
         broadening.add("$descriptor $tagHint price".trim())
     }
     broadening.add(listOf(descriptor, item.category, "resale price used").filter { it.isNotBlank() }.distinct().joinToString(" "))
-    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct())
+    // Specific plus generic: with a model number, each marketplace other than eBay also gets the
+    // brand and what-it-is words alone, for more listings to compare (Rich, Dec 25).
+    val genericWords = genericDescriptor(item, terms)
+    val generic =
+        if (genericWords == null) {
+            emptyList()
+        } else {
+            GENERIC_SITES.map { "$genericWords site:$it" }
+        }
+    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic)
+}
+
+/** The marketplaces the generic search covers: every core one but eBay, whose use stays as it is. */
+private val GENERIC_SITES =
+    listOf(
+        "mercari.com/us/item",
+        "offerup.com/item",
+        "craigslist.org",
+        "facebook.com/marketplace/item",
+        "poshmark.com/listing",
+        "etsy.com/listing",
+        "swappa.com/listing/view",
+    )
+
+/**
+ * Brand and what-it-is words without the model number, e.g. `"Sony" voice remote`, or null when
+ * the item has no model number (the core search is generic already) or nothing else to search by.
+ */
+internal fun genericDescriptor(
+    item: Item,
+    terms: SearchTerms = buildSearchTerms(item),
+): String? {
+    val brand = item.brand.trim()
+    val identityTokens = tokens(terms.identity).map { it.lowercase() }.toSet()
+    val brandTokens = tokens(brand).map { it.lowercase() }.toSet()
+    val modelTokens = identityTokens - brandTokens
+    if (modelTokens.isEmpty()) return null
+    val categoryTokens = tokens(item.category).map { it.lowercase() }.toSet()
+    val words = terms.keywords.filter { it.lowercase() !in modelTokens && it.lowercase() !in categoryTokens }
+    if (words.isEmpty() || !saysWhatItIs(words.joinToString(" "), brand)) return null
+    return listOfNotNull(brand.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, words.joinToString(" ")).joinToString(" ")
 }
