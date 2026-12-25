@@ -338,8 +338,18 @@ class SearchAllMarketplacesTool(
         )
     override val providerKey get() = backend.providerKey
 
-    // The most a call runs: both searches on every marketplace, as far as [maxCallUsd] allows.
-    override val costUsd get() = backend.costUsd * maxSearches(AGENT_MARKETPLACES.size * 2)
+    /** The most a call runs: both searches on every marketplace, as far as [maxCallUsd] allows. */
+    internal val maxCostUsd get() = backend.costUsd * maxSearches(AGENT_MARKETPLACES.size * 2)
+
+    // The harness reads a tool's cost right after its call returns, so this is what the last call
+    // ran: seven searches when no generic query was given, not fourteen (Codex on #256). Calls that
+    // overlap can't tell their charges apart, so each of them is charged the most a call runs.
+    private val chargeLock = Any()
+    private var running = 0
+    private var overlapped = false
+    private var lastChargeUsd = 0.0
+
+    override val costUsd get() = synchronized(chargeLock) { lastChargeUsd }
 
     private fun maxSearches(wanted: Int): Int = if (backend.costUsd <= 0.0) wanted else minOf(wanted, (maxCallUsd / backend.costUsd + SEARCH_COST_ROUNDING).toInt()).coerceAtLeast(1)
 
@@ -348,6 +358,27 @@ class SearchAllMarketplacesTool(
     override suspend fun call(
         args: JsonObject,
         context: ToolContext,
+    ): ToolOutcome {
+        synchronized(chargeLock) {
+            running++
+            if (running > 1) overlapped = true
+        }
+        var searches = 0
+        try {
+            return searchAll(args, context) { searches = it }
+        } finally {
+            synchronized(chargeLock) {
+                lastChargeUsd = if (overlapped) maxCostUsd else backend.costUsd * searches
+                running--
+                if (running == 0) overlapped = false
+            }
+        }
+    }
+
+    private suspend fun searchAll(
+        args: JsonObject,
+        context: ToolContext,
+        onPlanned: (Int) -> Unit,
     ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
@@ -367,6 +398,7 @@ class SearchAllMarketplacesTool(
             listOfNotNull(query, generic)
                 .flatMap { words -> order.map { (key, site) -> Triple(key, site, words) } }
                 .let { it.take(maxSearches(it.size)) }
+        onPlanned(planned.size)
         // The marketplaces are searched at once: one at a time took 65 s on the Dec 25 phone run,
         // since each search can wait on Google to release its result links.
         val outcomes =

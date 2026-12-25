@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /** Tabs in the v2 item-detail screen. */
@@ -86,6 +88,9 @@ class ItemDetailViewModel
         private val researchTabTracker: ResearchTabTracker,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(ItemDetailUiState())
+
+        /** Tray edits save one at a time; see [saveResearch]. */
+        private val trayEdits = Mutex()
         val uiState: StateFlow<ItemDetailUiState> = _uiState.asStateFlow()
 
         /** The research tray of the run in flight: the pages the in-app browser has open or has read. */
@@ -268,7 +273,7 @@ class ItemDetailViewModel
                 _uiState.update { it.copy(trayMessage = reason) }
                 return
             }
-            saveResearch(item.id, item.marketResearch.addingPage(url, data)) { research ->
+            saveResearch(item.id, { it.addingPage(url, data) }) { research ->
                 "Added at $%.2f. The price is now $%.2f.".format(data.price, research.averageSoldPrice)
             }
         }
@@ -277,19 +282,26 @@ class ItemDetailViewModel
         fun dropListing(url: String) {
             val item = _uiState.value.item ?: return
             if (_uiState.value.isResearching) return
-            saveResearch(item.id, item.marketResearch.droppingPage(url)) { research ->
+            saveResearch(item.id, { it.droppingPage(url) }) { research ->
                 if (research.comps.isEmpty()) "Dropped. No listings are left to price from." else "Dropped. The price is now $%.2f.".format(research.averageSoldPrice)
             }
         }
 
+        /**
+         * Saves one tray edit. Edits run one at a time, each on the research the last one saved, so
+         * two quick drops don't each start from the same research and undo each other (Codex on #256).
+         */
         private fun saveResearch(
             itemId: Long,
-            research: MarketResearch,
+            edit: (MarketResearch) -> MarketResearch,
             message: (MarketResearch) -> String,
         ) {
             viewModelScope.launch {
-                val saved = repository.saveMarketResearch(itemId, research) ?: return@launch
-                _uiState.update { it.copy(item = it.item?.copy(marketResearch = saved.marketResearch), trayMessage = message(saved.marketResearch)) }
+                trayEdits.withLock {
+                    val current = _uiState.value.item?.takeIf { it.id == itemId } ?: return@withLock
+                    val saved = repository.saveMarketResearch(itemId, edit(current.marketResearch)) ?: return@withLock
+                    _uiState.update { it.copy(item = it.item?.copy(marketResearch = saved.marketResearch), trayMessage = message(saved.marketResearch)) }
+                }
             }
         }
 

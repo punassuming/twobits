@@ -136,4 +136,27 @@ class SearchAllGenericTest {
         assertTrue(backend.queries.all { it.startsWith("Sony RMF-TX520U site:") })
         assertEquals(0.028, tool.costUsd, 1e-9)
     }
+
+    @Test
+    fun aCallIsChargedForTheSearchesItRan() {
+        // Codex on #256: with no generic query a call runs 7 searches, so it costs 7, not 14.
+        val backend = FakeBackend("serper")
+        val tool = SearchAllMarketplacesTool(backend, brand = "Sony")
+        runBlocking { tool.call(JsonObject().apply { addProperty("query", "Sony RMF-TX520U") }, ToolContext(EvidenceStore())) }
+        assertEquals(7, backend.queries.size)
+        assertEquals(0.007, tool.costUsd, 1e-9)
+        runBlocking {
+            tool.call(
+                JsonObject().apply {
+                    addProperty("query", "Sony RMF-TX520U")
+                    addProperty("generic_query", "Sony voice remote")
+                },
+                ToolContext(EvidenceStore()),
+            )
+        }
+        assertEquals(0.014, tool.costUsd, 1e-9)
+        // A call that runs nothing costs nothing.
+        runBlocking { tool.call(JsonObject(), ToolContext(EvidenceStore())) }
+        assertEquals(0.0, tool.costUsd, 1e-9)
+    }
 }

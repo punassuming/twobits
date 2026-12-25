@@ -10,6 +10,7 @@
 * tap a page to open it in the app's browser, sign in if the site asks, and tap Use this page to add its price
 * drop a listing from the price with its close button; the price is worked out again either way
 * pages can be added or dropped once the research finishes, and a listing added again keeps a proven sale
+* quick drops one after another all count
 * the research reader keeps a browser profile of its own where the phone supports it, so your sign-ins stay out of its reads
 
 ### Improvements
@@ -24,6 +25,7 @@
 
 **Deep research** — more listings to compare:
 * once the model number is known, every marketplace gets a specific search and a generic one (brand and what the item is)
+* a search with no generic words counts only the searches it ran against the run's spending cap
 * also searches Etsy, Poshmark and Swappa, from Google's results only: their pages aren't opened
 * keeps up to 16 search results instead of 12
 * with a pricier search service such as SearchAPI, the extra searches are left out when they'd use up the run's cost cap
