@@ -104,7 +104,8 @@ internal fun unusableMatches(
             val reason =
                 when {
                     record.platform?.let { Platform.fromKey(it) } == null -> "Not a resale marketplace listing, so it can't set a resale price"
-                    confirmedPrice(record, verdicts[record.id]?.statedPrice) == null -> "No price shown in the listing's text"
+                    confirmedPrice(record, verdicts[record.id]?.statedPrice) == null && singleAmountInText(record) == null ->
+                        "No price shown in the listing's text"
                     record.id !in citedIds -> "Judged a match but not used in the final answer"
                     else -> "Not used"
                 }
@@ -143,7 +144,12 @@ internal fun singleAmountInText(record: Evidence): Double? {
         LISTING_PRICE
             .findAll(record.snippet)
             .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
+            .filterNot { ancillaryIn(record.snippet, it) }
             .toList()
+    // Every other amount in the text that isn't a charge: a range ("$10–$50") or a second
+    // price means there's no single listing price to take.
+    val allInSnippet = dollarAmounts(record.snippet).filterNot { ancillaryIn(record.snippet, it) }
+    if ((inTitle + allInSnippet).distinct().size > 1) return null
     return (inTitle + inSnippet)
         .distinct()
         .singleOrNull()
@@ -153,7 +159,9 @@ internal fun singleAmountInText(record: Evidence): Double? {
 private fun ancillaryIn(
     text: String,
     amount: Double,
-): Boolean = ANCILLARY_AMOUNT.findAll(text).any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
+): Boolean =
+    (ANCILLARY_AMOUNT.findAll(text) + ANCILLARY_AFTER.findAll(text))
+        .any { match -> match.groupValues[1].replace(",", "").toDoubleOrNull() == amount }
 
 private const val AMOUNT = """\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
 
@@ -162,7 +170,16 @@ private val LISTING_PRICE =
     Regex("""(?:^|[·|•]\s*|\b(?:price|priced|asking|listed (?:at|for)|sold for|buy it now)\b[:\s]*)""" + AMOUNT, RegexOption.IGNORE_CASE)
 
 private val ANCILLARY_AMOUNT =
-    Regex("""\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon)\b[^$]{0,12}""" + AMOUNT, RegexOption.IGNORE_CASE)
+    Regex(
+        // Charges, and reference prices that aren't the asking price ("MSRP $80", "was $35").
+        """\b(?:shipping|ship|delivery|postage|fee|fees|tax|off|save|coupon|msrp|rrp|retail|retails|original|originally|orig|""" +
+            """was|list price|reg|regular|compare at|value|new for|paid)\b[^$]{0,12}""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
+
+// "$5 shipping", "$4 in fees", "$2 off": the charge named after the amount ("$15 + shipping" is a price).
+private val ANCILLARY_AFTER =
+    Regex(AMOUNT + """\s*(?:for\s+|in\s+)?(?:shipping|ship|delivery|postage|fee|fees|tax|off)\b""", RegexOption.IGNORE_CASE)
 
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
@@ -185,7 +202,9 @@ internal fun compsFrom(
         .validMatches(cited)
         .mapNotNull { record ->
             val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
-            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: return@mapNotNull null
+            // The model doesn't always state a match's price; one amount that reads as the
+            // listing price in its own text is enough (never a shipping or fee amount).
+            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: singleAmountInText(record) ?: return@mapNotNull null
             // Unknown sold status counts as an active listing: only a source that says "sold" makes a sale.
             val sold = record.sold ?: false
             MarketComp(

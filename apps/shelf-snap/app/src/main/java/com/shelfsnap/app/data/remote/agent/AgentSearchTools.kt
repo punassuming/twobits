@@ -14,6 +14,7 @@ import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.data.remote.withBackfilledPlatform
 import com.twobits.agent.AgentTool
@@ -55,6 +56,9 @@ interface AgentSearchBackend {
     val honorsSiteFilter: Boolean
 
     suspend fun search(query: String): List<WebSearchResult>
+
+    /** A later try at Google redirect links the search couldn't resolve; addresses by link. */
+    suspend fun resolveLater(links: List<String>): Map<String, String> = emptyMap()
 }
 
 /** A search provider the user enabled with their own key. */
@@ -68,6 +72,8 @@ class OwnKeySearchBackend(
     override val honorsSiteFilter: Boolean get() = service.provider.honorsSiteFilter
 
     override suspend fun search(query: String): List<WebSearchResult> = service.search(query, apiKey, RESULTS_PER_SEARCH)
+
+    override suspend fun resolveLater(links: List<String>): Map<String, String> = service.resolveLater(links, apiKey)
 }
 
 /** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */
@@ -166,7 +172,18 @@ private suspend fun searchAndRecord(
             .filter { it.url.isNotBlank() }
             .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
-    val records = found.map { context.evidence.add(it.withBackfilledPlatform(query).toEvidence(toolName)) }
+    val records =
+        found.map { result ->
+            val backfilled = result.withBackfilledPlatform(query)
+            // The same listing can come back as an unresolved Google link (each search gets a new
+            // token) after an earlier search found its real address: reuse that record, but only
+            // when the marketplace and the listing text match too. Sellers often share a title.
+            context.evidence
+                .all()
+                .takeIf { isSearchRedirect(result.url) && backfilled.platformKey != null }
+                ?.firstOrNull { sameListing(it, backfilled) }
+                ?: context.evidence.add(backfilled.toEvidence(toolName))
+        }
     val result =
         JsonObject().apply {
             addProperty("query", query)
@@ -175,6 +192,21 @@ private suspend fun searchAndRecord(
     val count = "${records.size} result${if (records.size == 1) "" else "s"}"
     return ToolOutcome.Ok(result, "Searched $place for \"${shortLabel(shownQuery)}\": $count")
 }
+
+/** True when [record] (with a real address) is the listing an unresolved [result] points at. */
+private fun sameListing(
+    record: Evidence,
+    result: WebSearchResult,
+): Boolean =
+    !isSearchRedirect(record.url) &&
+        record.platform == result.platformKey &&
+        record.title.equals(result.title, ignoreCase = true) &&
+        listingText(record.snippet).startsWith(listingText(result.snippet).take(SAME_LISTING_TEXT_CHARS))
+
+/** A snippet's text without spacing or case differences, for comparing listings. */
+private fun listingText(snippet: String): String = snippet.lowercase().replace(Regex("\\s+"), " ").trim()
+
+private const val SAME_LISTING_TEXT_CHARS = 80
 
 /**
  * Shortens text for a step label at a word boundary, with an ellipsis when cut. The phone test
@@ -262,6 +294,106 @@ class MarketplaceSearchTool(
     }
 }
 
+/**
+ * `search_all_marketplaces(query)`: the standard marketplace searches again with new words, in one
+ * call. A phone run on Dec 24 found the model number RMF-TX520U, then searched only two places
+ * with it; this runs every marketplace the agent may search.
+ */
+class SearchAllMarketplacesTool(
+    private val backend: AgentSearchBackend,
+) : AgentTool {
+    override val spec =
+        ToolSpec(
+            name = "search_all_marketplaces",
+            description =
+                "Run the marketplace searches again on every marketplace with new words, usually a model " +
+                    "number you just found. One call searches all of them. Results carry evidence ids.",
+            parameters =
+                Schema.obj(
+                    mapOf("query" to Schema.string("Item words without site: operators, e.g. 'Sony RMF-TX520U'")),
+                    listOf("query"),
+                ),
+        )
+    override val providerKey get() = backend.providerKey
+    override val costUsd get() = backend.costUsd * AGENT_MARKETPLACES.size
+
+    override fun progressLabel(args: JsonObject): String = "Searching every marketplace for \"${shortLabel(args.stringArg("query").orEmpty())}\""
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
+        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        val byMarketplace = linkedMapOf<String, List<Evidence>>()
+        var failures = 0
+        AGENT_MARKETPLACES.forEach { (key, site) ->
+            val place = Platform.fromKey(key)?.displayName ?: key
+            val outcome =
+                runCatching { searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query) }
+                    .getOrElse {
+                        failures++
+                        null
+                    }
+            val ids =
+                (outcome as? ToolOutcome.Ok)
+                    ?.result
+                    ?.asJsonObject
+                    ?.getAsJsonArray("results")
+                    ?.mapNotNull { it.asJsonObject.get("id")?.asString }
+                    .orEmpty()
+            byMarketplace[key] = ids.mapNotNull { context.evidence.get(it) }
+        }
+        if (failures == AGENT_MARKETPLACES.size) return ToolOutcome.Failed("Every marketplace search failed", retryable = true)
+        val found = byMarketplace.values.sumOf { it.size }
+        val result = searchAllResult(query, byMarketplace)
+        val count = "$found result${if (found == 1) "" else "s"}"
+        return ToolOutcome.Ok(result, "Searched every marketplace for \"${shortLabel(query)}\": $count")
+    }
+}
+
+/**
+ * The combined result, kept under [SEARCH_ALL_MAX_CHARS] so the harness never cuts it off
+ * mid-record (it truncates tool results at 8,000 characters): snippets get shorter first,
+ * then each marketplace keeps fewer results, so every marketplace still shows some.
+ */
+internal fun searchAllResult(
+    query: String,
+    byMarketplace: Map<String, List<Evidence>>,
+): JsonObject {
+    fun build(
+        snippetChars: Int,
+        perMarketplace: Int,
+    ): JsonObject =
+        JsonObject().apply {
+            addProperty("query", query)
+            add(
+                "searches",
+                JsonArray().apply {
+                    byMarketplace.forEach { (key, records) ->
+                        add(
+                            JsonObject().apply {
+                                addProperty("marketplace", key)
+                                add("results", compactEvidenceJson(records.take(perMarketplace), snippetChars))
+                                if (records.size > perMarketplace) addProperty("more_not_shown", records.size - perMarketplace)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    val most = byMarketplace.values.maxOfOrNull { it.size } ?: 0
+    val tries = SEARCH_ALL_SNIPPET_CHARS.map { it to most } + (most - 1 downTo 1).map { 0 to it }
+    return tries
+        .asSequence()
+        .map { (chars, per) -> build(chars, per) }
+        .firstOrNull { it.toString().length <= SEARCH_ALL_MAX_CHARS }
+        ?: build(0, 1)
+}
+
+private const val SEARCH_ALL_MAX_CHARS = 7_500
+private val SEARCH_ALL_SNIPPET_CHARS = listOf(200, 120, 60, 0)
+
 /** `read_page(id)`: opens one listing through the user's page reader and records what it says. */
 class ReadPageTool(
     private val reader: PageReaderService,
@@ -270,6 +402,8 @@ class ReadPageTool(
     private val rejectionReason: (String) -> String?,
     /** Each page read, readable or not, for the Debug info's page list. */
     private val onOutcome: (PageReadOutcome) -> Unit = {},
+    /** What one read costs; the in-app browser reads on the phone for nothing. */
+    private val readCostUsd: Double = READ_COST_USD,
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -280,7 +414,7 @@ class ReadPageTool(
             parameters = Schema.obj(mapOf("id" to Schema.string("Evidence id, e.g. e7")), listOf("id")),
         )
     override val providerKey get() = "reader"
-    override val costUsd get() = READ_COST_USD
+    override val costUsd get() = readCostUsd
     override val countsAsPageRead get() = true
 
     override fun progressLabel(args: JsonObject): String = "Opening a listing to check it"
@@ -305,7 +439,8 @@ class ReadPageTool(
         }
         val reason = rejectionReason(text)
         val unreadable = isUnreadablePage(text)
-        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable))
+        val pagePrice = pageDataPrice(text)
+        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable, pagePrice = pagePrice))
         val label = shortLabel(record.title, max = TITLE_LABEL_CHARS)
         if (unreadable) {
             // A blocked or sign-in page says nothing about the listing. Keep the search snippet
@@ -315,7 +450,8 @@ class ReadPageTool(
         // Keep the search snippet and add the page text, so a price shown in either can be
         // confirmed (see confirmedPrice).
         context.evidence.update(id) {
-            it.copy(snippet = it.snippet + "\n" + text, pageVerified = reason == null)
+            // A price from the page's own listing data is as good as a search engine's price field.
+            it.copy(snippet = it.snippet + "\n" + text, pageVerified = reason == null, price = it.price ?: pagePrice.takeIf { reason == null })
         }
         return ToolOutcome.Ok(pageResult(record, text.take(EXCERPT_CHARS), text, reason), "Opened the $marketplace listing \"$label\"")
     }
@@ -390,7 +526,7 @@ internal val AGENT_MARKETPLACES: Map<String, String> =
 private const val RESULTS_PER_SEARCH = 8
 private const val QUERY_LABEL_CHARS = 60
 private const val TITLE_LABEL_CHARS = 48
-private const val READ_COST_USD = 0.001
+internal const val READ_COST_USD = 0.001
 private const val PAGE_CHARS = 6_000
 private const val EXCERPT_CHARS = 1_200
 private const val MAX_AMOUNTS = 6

@@ -4,9 +4,21 @@
 
 ### Features
 
+**Page reader** — new In-app browser option (beta) for sites that block cloud readers:
+* opens listings in a hidden browser on your phone, no key needed
+* reads the price from the page's own listing data when it's clear
+* reads 3 pages at most at once, slowly per site; eBay pages still use Jina
+* Debug info shows when a page's own data gave the price
+
 ### Improvements
 
 ### Fixes
+
+**Deep research** — fixes from the Dec 24 Sony remote run:
+* late Google links get one more lookup, so Craigslist results count
+* a found model number is searched on every marketplace in one step
+* a match whose text shows one clear price is priced
+* Debug info counts priced matches and matches without a price
 
 ## 1.34.8 (2026-12-23)
 

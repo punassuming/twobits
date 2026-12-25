@@ -81,8 +81,22 @@ class SerperSearchService
                 results.mapIndexed { index, result -> resolved[index]?.let { result.copy(url = it) } ?: result }
             }
 
+        override suspend fun resolveLater(
+            links: List<String>,
+            apiKey: String,
+        ): Map<String, String> =
+            withContext(Dispatchers.IO) {
+                if (links.isEmpty() || apiKey.isBlank()) return@withContext emptyMap()
+                val indexed = links.distinct().withIndex().associate { it.index to it.value }
+                val found = resolveRedirectLinks(indexed, maxWaitMs = LATE_RESOLVE_WAIT_MS) { batch -> serperResolveOnce(client, apiKey, batch) }
+                found.mapKeys { (index, _) -> indexed.getValue(index) }
+            }
+
         private companion object {
             const val TAG = "SerperSearchService"
+
+            /** The seed's searches take about 20 s, so a 12 s wait reaches Google's ~30 s release. */
+            const val LATE_RESOLVE_WAIT_MS = 12_000L
         }
     }
 

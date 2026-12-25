@@ -63,6 +63,19 @@ class DeepResearchResultTest {
         assertEquals(10.0, amount("Sony TV remote - \$10", "Pick up only")!!, 0.001)
         assertNull(amount("Sony remote", "Works great. Shipping \$5.99"))
         assertNull(amount("Sony remote, free shipping \$5", "Works great"))
+        // Charges in the snippet, named before or after the amount, aren't the price.
+        assertNull(amount("Sony remote", "\$5 shipping. Works great."))
+        assertNull(amount("Sony remote", "Shipping price: \$5"))
+        assertEquals(15.0, amount("Sony remote", "\$15 · Works great, \$4 shipping")!!, 0.001)
+        assertEquals(15.0, amount("Sony remote", "Price: \$15 + shipping")!!, 0.001)
+        // A range, or another price later in the text, isn't one listing price.
+        assertNull(amount("Sony remote", "Price: \$10–\$50 depending on condition"))
+        assertNull(amount("Sony remote", "\$20 · \$35 with the stand"))
+        assertEquals(20.0, amount("Sony remote", "\$20 · was \$35 new")!!, 0.001)
+        // A reference price isn't the asking price.
+        assertNull(amount("Sony RMF-TX520U remote (MSRP \$80)", "Contact seller for price"))
+        assertNull(amount("Sony remote", "Retail \$49.99. Message me."))
+        assertEquals(20.0, amount("Sony remote \$20", "Originally \$45")!!, 0.001)
         // Two different prices: no way to tell which, so none.
         assertNull(amount("Sony remote \$12", "\$15 · or best offer"))
     }

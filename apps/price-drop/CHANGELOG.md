@@ -8,6 +8,8 @@
 
 ### Fixes
 
+* Shared: agent evidence can point a record at a link resolved after it was recorded (not used by PriceDrop yet)
+
 ## 0.25.7 (2026-12-23)
 
 ### Features

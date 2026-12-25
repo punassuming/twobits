@@ -8,6 +8,7 @@ import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
+import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -17,8 +18,10 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
+import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.parseSerperResults
 import com.shelfsnap.app.data.remote.search.resolveRedirectLinks
+import com.shelfsnap.app.data.remote.search.toReaderText
 import com.twobits.agent.ModelAdapter
 import com.twobits.agent.ModelConversation
 import com.twobits.agent.ModelReply
@@ -71,7 +74,8 @@ class DeepResearchReplayTest {
         assertTrue(debug.queries.flatMap { it.unrecognizedUrls.orEmpty() }.none { it.contains("google.com/goto") })
         // Craigslist: both /view/d/ posts and the classic post pages count; the search page doesn't.
         val craigslist = debug.queries.single { it.query.contains("site:craigslist.org") }
-        assertEquals(4, craigslist.legitResultCount)
+        // The Dec 24 run left one goto link under Craigslist; the later second try resolves it.
+        assertEquals(5, craigslist.legitResultCount)
         assertEquals(listOf("https://www.craigslist.org/search/sss?query=sony%20remote"), craigslist.unrecognizedUrls)
 
         // Pages: the blocked eBay page reads as unreadable and another eBay listing takes its slot;
@@ -125,14 +129,53 @@ class DeepResearchReplayTest {
         assertNull(research.deepResearch!!.variantRange)
     }
 
+    @Test
+    fun dec24FoundModelNumberIsSearchedEverywhereAndTextPricesCount() {
+        // Dec 24 on 1.34.8: the model found RMF-TX520U and matched three listings, but stated no
+        // price for them, so nothing was priced. Now it searches every marketplace with the model
+        // number, and a match's own listing price in its text is enough.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U")
+        val result = replay(model)
+        val deep = result.research.deepResearch!!
+
+        assertTrue(deep.steps.any { it.startsWith("Searched every marketplace for \"Sony RMF-TX520U\"") })
+        assertTrue("comps: ${result.research.comps}", result.research.comps.isNotEmpty())
+        assertNotNull(result.suggestedValue)
+        assertTrue(deep.unusableMatches.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun theInAppBrowserReadsPricesThatSnippetsLack() {
+        // Snippets with no prices, Mercari and OfferUp blocking cloud reads: with the in-app
+        // browser, the pages' own listing data prices the matches.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U")
+        val withJina = replay(model)
+        val withBrowser = replay(RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U"), inAppBrowser = true)
+
+        val outcomes = withBrowser.research.debug!!.pageOutcomes
+        assertTrue(outcomes.filter { marketplaceHostKey(it.url) == "mercari" }.all { it.verified && it.pagePrice != null })
+        assertTrue(withBrowser.research.comps.any { it.platformKey == "mercari" && it.price == 21.0 })
+        assertNotNull(withBrowser.suggestedValue)
+        // The cloud reader's run, on the same snippets, can't price Mercari at all.
+        assertTrue(
+            withJina.research.debug!!
+                .pageOutcomes
+                .filter { marketplaceHostKey(it.url) == "mercari" }
+                .none { it.verified },
+        )
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
         model: RuleModel,
         googleHoldsLinks: Boolean = false,
+        inAppBrowser: Boolean = false,
     ): PriceResearchResult {
-        val serper = ReplaySerper(fixture, googleHoldsLinks)
-        val reader = ReplayReader(fixture)
+        // With the in-app browser, search snippets carry no prices (as on the Dec 24 run) and the
+        // pages that cloud readers can't open give their price from their listing data.
+        val serper = ReplaySerper(fixture, googleHoldsLinks, snippetPrices = !inAppBrowser)
+        val reader = ReplayReader(fixture, inAppBrowser)
         val searchResolver = mockk<WebSearchResolver>()
         every { searchResolver.resolve(SearchProvider.SERPER) } returns serper
         every { searchResolver.resolve(neq(SearchProvider.SERPER)) } returns null
@@ -147,7 +190,7 @@ class DeepResearchReplayTest {
                 model = "gpt-6-luna",
                 openAiAuthHeader = "Bearer replay",
                 searchProviders = listOf(SearchProvider.SERPER to "replay"),
-                readerProvider = ReaderProvider.JINA,
+                readerProvider = if (inAppBrowser) ReaderProvider.IN_APP else ReaderProvider.JINA,
                 readerKey = "replay",
             )
         return runBlocking { agent.research(request) }
@@ -188,6 +231,7 @@ class DeepResearchReplayTest {
     private class ReplaySerper(
         private val fixture: Fixture,
         private val googleHoldsLinks: Boolean,
+        private val snippetPrices: Boolean = true,
     ) : WebSearchService {
         override val provider = SearchProvider.SERPER
 
@@ -208,7 +252,8 @@ class DeepResearchReplayTest {
                                     JsonObject().apply {
                                         addProperty("title", src.get("title").asString)
                                         addProperty("link", servedLink(src.get("link").asString, src.get("via").asString))
-                                        addProperty("snippet", src.get("snippet").asString)
+                                        val snippet = src.get("snippet").asString
+                                        addProperty("snippet", if (snippetPrices) snippet else snippet.replace(Regex("^\\$[0-9.]+ · "), ""))
                                     },
                                 )
                             }
@@ -232,6 +277,16 @@ class DeepResearchReplayTest {
         }
 
         private val tokens = mutableMapOf<String, String>()
+        private val late = mutableMapOf<String, String>()
+        var lateCalls = 0
+
+        override suspend fun resolveLater(
+            links: List<String>,
+            apiKey: String,
+        ): Map<String, String> {
+            lateCalls++
+            return if (googleHoldsLinks) emptyMap() else links.mapNotNull { link -> late[link]?.let { link to it } }.toMap()
+        }
 
         /** The link as Serper returned it: plain, a readable goto redirect, or an unreadable one. */
         private fun servedLink(
@@ -242,6 +297,7 @@ class DeepResearchReplayTest {
                 // Google's encrypted token: nothing readable inside, only Serper can resolve it.
                 "goto" -> goto(link).also { tokens[it] = link }
                 "opaque" -> goto(link)
+                "late" -> goto(link).also { late[it] = link }
                 else -> link
             }
 
@@ -254,6 +310,7 @@ class DeepResearchReplayTest {
     /** Page text: the fixture's where given, otherwise a readable listing built from the result. */
     private class ReplayReader(
         private val fixture: Fixture,
+        private val inAppBrowser: Boolean = false,
     ) : PageReaderService {
         private val byUrl =
             fixture.search
@@ -265,8 +322,21 @@ class DeepResearchReplayTest {
             apiKey: String,
             maxChars: Int,
         ): String? {
+            val src = byUrl[pageUrl]
+            if (inAppBrowser && src != null && marketplaceHostKey(pageUrl) in setOf("mercari", "offerup", "fbmarket")) {
+                // What the in-app browser builds from a page's listing data (ListingPageData).
+                val price =
+                    Regex("^\\$([0-9.]+)")
+                        .find(src.get("snippet").asString)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.toDoubleOrNull()
+                return ListingPageData(title = src.get("title").asString, price = price, currency = "USD", condition = "Used", text = "Seller notes: works.").toReaderText(maxChars)
+            }
             fixture.pages[pageUrl]?.let { return it }
-            val src = byUrl[pageUrl] ?: return null
+            if (src == null) return null
+            if (marketplaceHostKey(pageUrl) in setOf("mercari", "offerup")) return "Pardon our interruption. Please verify you are a human."
+
             val text =
                 "${src.get("title").asString}\n\n${src.get("snippet").asString}\n\n" +
                     "Condition: used, works as it should. Ships within two days, or local pickup. " +
@@ -283,11 +353,17 @@ class DeepResearchReplayTest {
      */
     private class RuleModel(
         private val matchWhen: (String) -> Boolean,
+        private val statePrices: Boolean = true,
+        /** When set, one search_all_marketplaces call with these words replaces the per-site searches. */
+        private val followUp: String? = null,
     ) : ModelAdapter,
         ModelConversation {
         private val pending = ArrayDeque<Triple<String, String, Double?>>()
         private val matches = mutableListOf<String>()
-        private val searches = ArrayDeque(listOf("mercari", "offerup", "fbmarket", "craigslist"))
+
+        /** Matches with no price yet: opened with read_page, as the prompt asks. */
+        private val toRead = ArrayDeque<String>()
+        private val searches = ArrayDeque(if (followUp != null) listOf("all") else listOf("mercari", "offerup", "fbmarket", "craigslist"))
         private var finished = false
         private var turn = 0
 
@@ -306,6 +382,11 @@ class DeepResearchReplayTest {
             val call =
                 when {
                     pending.isNotEmpty() && !forced -> judgeAll()
+                    toRead.isNotEmpty() && !forced -> ToolCall("r$turn", "read_page", """{"id":"${toRead.removeFirst()}"}""")
+                    searches.isNotEmpty() && !finished && !forced && followUp != null -> {
+                        searches.removeFirst()
+                        ToolCall("s$turn", "search_all_marketplaces", """{"query":"$followUp"}""")
+                    }
                     searches.isNotEmpty() && !finished && !forced ->
                         ToolCall("s$turn", "marketplace_search", """{"platform":"${searches.removeFirst()}","query":"Sony RMF-TX800U voice remote"}""")
                     else -> {
@@ -324,7 +405,9 @@ class DeepResearchReplayTest {
 
         override fun addToolResults(results: List<Pair<ToolCall, String>>) {
             results.forEach { (_, output) ->
-                runCatching { JsonParser.parseString(output).asJsonObject.getAsJsonArray("results") }.getOrNull()?.let(::queue)
+                val obj = runCatching { JsonParser.parseString(output).asJsonObject }.getOrNull() ?: return@forEach
+                obj.getAsJsonArray("results")?.let(::queue)
+                obj.getAsJsonArray("searches")?.forEach { search -> queue(search.asJsonObject.getAsJsonArray("results")) }
             }
         }
 
@@ -344,14 +427,18 @@ class DeepResearchReplayTest {
                 pending.joinToString(",") { (id, title, price) ->
                     val verdict =
                         when {
-                            matchWhen(title) && !Regex("(?i)lot|pack|parts|tv \\(|tv with").containsMatchIn(title) -> "match".also { matches.add(id) }
+                            matchWhen(title) && !Regex("(?i)lot|pack|parts|tv \\(|tv with").containsMatchIn(title) ->
+                                "match".also {
+                                    matches.add(id)
+                                    if (price == null) toRead.add(id)
+                                }
                             title.contains("Sony", ignoreCase = true) &&
                                 title.contains("remote", ignoreCase = true) &&
                                 !Regex("(?i)blu-?ray|lot|pack|parts|tv with").containsMatchIn(title) -> "near_match"
                             else -> "reject"
                         }
                     // Prices only for matches: near matches lean on the one amount their text shows.
-                    val stated = price?.takeIf { verdict == "match" }?.let { ",\"price\":$it" }.orEmpty()
+                    val stated = price?.takeIf { verdict == "match" && statePrices }?.let { ",\"price\":$it" }.orEmpty()
                     """{"id":"$id","verdict":"$verdict","note":"replay: $verdict"$stated}"""
                 }
             pending.clear()

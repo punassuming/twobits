@@ -29,6 +29,7 @@ import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.util.ApiKeyValidator
@@ -126,8 +127,11 @@ private const val MIN_READABLE_PAGE_CHARS = 300
 /** Unrecognized result links kept per query for the Debug info. */
 private const val MAX_UNRECOGNIZED_URLS = 3
 
-/** True when a page reader's text is too short to be the listing itself (blocked or signed out). */
-internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS
+/**
+ * True when a page reader's text is too short to be the listing itself (blocked or signed out).
+ * A page whose own listing data gave a price was read, however little text it shows.
+ */
+internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null
 
 /**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
@@ -341,7 +345,7 @@ class PriceResearchService
                 )
                 val usage =
                     UsageTally().apply {
-                        addEvidence(evidence, readerProvider?.let { "${it.displayName} Reader" })
+                        addEvidence(evidence, readerProvider?.readerLabel)
                         add("OpenAI", failed = if (result.error != null) 1 else 0, inputTokens = tokens.first, outputTokens = tokens.second)
                     }
                 if (logRunSummary) recordRunSummary("market-research-summary", usage.list(), now - totalStart)
@@ -505,7 +509,7 @@ class PriceResearchService
                 val now = System.currentTimeMillis()
                 val localUsage =
                     UsageTally().apply {
-                        addEvidence(evidence, readerProvider?.let { "${it.displayName} Reader" })
+                        addEvidence(evidence, readerProvider?.readerLabel)
                         add("On-device model", failed = if (result.error != null) 1 else 0)
                     }
                 recordRunSummary("market-research-summary", localUsage.list(), now - totalStart)
@@ -537,6 +541,40 @@ class PriceResearchService
                     result
                 }
             }
+
+        /**
+         * One more try at Google redirect links still unresolved after all the searches ran: by
+         * then Google has usually released them. A phone run on Dec 24 still showed one
+         * `google.com/goto` link under Craigslist, whose search isn't scoped to listing pages, so
+         * nothing else could place it.
+         */
+        private suspend fun resolveLeftoverRedirects(
+            attempts: List<SearchAttempt>,
+            services: List<Pair<WebSearchService, String>>,
+        ): List<SearchAttempt> {
+            val resolved = mutableMapOf<String, String>()
+            services.forEach { (service, key) ->
+                val leftover =
+                    attempts
+                        .filter { it.provider == service.provider }
+                        .flatMap { it.results }
+                        .map { it.url }
+                        .filter(::isSearchRedirect)
+                        .distinct()
+                if (leftover.isNotEmpty()) {
+                    resolved.putAll(runCatching { service.resolveLater(leftover, key) }.getOrDefault(emptyMap()))
+                }
+            }
+            if (resolved.isEmpty()) return attempts
+            return attempts.map { attempt ->
+                attempt.copy(
+                    results =
+                        attempt.results.map { result ->
+                            resolved[result.url]?.let { result.copy(url = it, platformKey = null).withBackfilledPlatform(attempt.query) } ?: result
+                        },
+                )
+            }
+        }
 
         private suspend fun gatherEvidence(
             item: Item,
@@ -673,7 +711,7 @@ class PriceResearchService
                     emptyList()
                 }
             val perProviderAttempts: List<List<SearchAttempt>> = immediateAttempts + braveAttempts
-            val allAttempts = perProviderAttempts.flatten()
+            val allAttempts = resolveLeftoverRedirects(perProviderAttempts.flatten(), services)
             for (attempt in allAttempts) {
                 queryLog.add(
                     MarketQuery(
@@ -816,6 +854,7 @@ class PriceResearchService
                                                                 verified = isMatch,
                                                                 reason = rejectionReason,
                                                                 unreadable = isUnreadablePage(text),
+                                                                pagePrice = pageDataPrice(text),
                                                             )
                                                     }
                                                 }.map { it.await() }
@@ -827,7 +866,12 @@ class PriceResearchService
                 val confirmedReads = perMarketplaceResults.flatMap { it.first }
                 pageOutcomes = perMarketplaceResults.flatMap { it.second }
                 for ((i, text) in confirmedReads) {
-                    merged[i] = merged[i].copy(snippet = (merged[i].snippet + "\n" + text).take(MAX_SNIPPET_CHARS))
+                    merged[i] =
+                        merged[i].copy(
+                            snippet = (merged[i].snippet + "\n" + text).take(MAX_SNIPPET_CHARS),
+                            // The in-app browser's price from the page's own listing data.
+                            price = merged[i].price ?: pageDataPrice(text),
+                        )
                     pagesRead++
                 }
                 readAttempts = pagesAttempted.get()

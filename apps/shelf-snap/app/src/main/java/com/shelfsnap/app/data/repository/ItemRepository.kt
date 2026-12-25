@@ -29,6 +29,7 @@ import com.shelfsnap.app.data.remote.ResearchProgress
 import com.shelfsnap.app.data.remote.VisionAnalysisService
 import com.shelfsnap.app.data.remote.agent.DeepResearchRequest
 import com.shelfsnap.app.data.remote.agent.ShelfSnapPriceAgent
+import com.shelfsnap.app.data.remote.search.IN_APP_READER_KEY
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.util.ApiKeyValidator
@@ -523,6 +524,8 @@ class ItemRepository
             when (getReaderProvider()) {
                 ReaderProvider.JINA -> getJinaApiKey()
                 ReaderProvider.FIRECRAWL -> getFirecrawlApiKey()
+                // Needs no key; a saved Jina key still reads eBay pages, which the in-app browser skips.
+                ReaderProvider.IN_APP -> getJinaApiKey().ifBlank { IN_APP_READER_KEY }
             }
 
         suspend fun saveBraveApiKey(key: String) {

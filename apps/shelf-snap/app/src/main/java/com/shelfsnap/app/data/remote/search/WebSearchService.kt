@@ -271,4 +271,14 @@ interface WebSearchService {
         apiKey: String,
         limit: Int = 8,
     ): List<WebSearchResult>
+
+    /**
+     * A second, later try at Google redirect links that [search] couldn't resolve yet (Google
+     * releases them about 30 seconds after the search). Returns addresses by link; empty when the
+     * provider has no way to resolve them.
+     */
+    suspend fun resolveLater(
+        links: List<String>,
+        apiKey: String,
+    ): Map<String, String> = emptyMap()
 }

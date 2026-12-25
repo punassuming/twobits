@@ -160,6 +160,8 @@ data class PageReadOutcome(
     val reason: String? = null,
     /** True when the page couldn't be read at all (blocked, sign-in wall, empty), as opposed to read and found not to be a live listing. */
     val unreadable: Boolean = false,
+    /** The price the page's own listing data gave (in-app browser only), or null. */
+    val pagePrice: Double? = null,
 )
 
 /**
