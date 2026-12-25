@@ -184,17 +184,31 @@ class DeepResearchReplayTest {
         assertNotNull(result.suggestedValue)
     }
 
+    @Test
+    fun aMatchWhosePageSaysRemovedIsNotPriced() {
+        // A code read with no model turn after it: a removed listing's page must not set a price.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U", readsMatches = false)
+        val result = replay(model, inAppBrowser = true, removedPages = true)
+        assertTrue(result.research.comps.none { it.platformKey == "mercari" })
+        assertTrue(
+            result.research.deepResearch!!
+                .rejected
+                .any { it.reason.startsWith("Page check:") },
+        )
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
         model: RuleModel,
         googleHoldsLinks: Boolean = false,
         inAppBrowser: Boolean = false,
+        removedPages: Boolean = false,
     ): PriceResearchResult {
         // With the in-app browser, search snippets carry no prices (as on the Dec 24 run) and the
         // pages that cloud readers can't open give their price from their listing data.
         val serper = ReplaySerper(fixture, googleHoldsLinks, snippetPrices = !inAppBrowser)
-        val reader = ReplayReader(fixture, inAppBrowser)
+        val reader = ReplayReader(fixture, inAppBrowser, removedPages)
         val searchResolver = mockk<WebSearchResolver>()
         every { searchResolver.resolve(SearchProvider.SERPER) } returns serper
         every { searchResolver.resolve(neq(SearchProvider.SERPER)) } returns null
@@ -330,6 +344,7 @@ class DeepResearchReplayTest {
     private class ReplayReader(
         private val fixture: Fixture,
         private val inAppBrowser: Boolean = false,
+        private val removedPages: Boolean = false,
     ) : PageReaderService {
         override fun lastDiagnosis(pageUrl: String): String? = "replay page".takeIf { inAppBrowser }
 
@@ -352,7 +367,8 @@ class DeepResearchReplayTest {
                         ?.groupValues
                         ?.get(1)
                         ?.toDoubleOrNull()
-                return ListingPageData(title = src.get("title").asString, price = price, currency = "USD", condition = "Used", text = "Seller notes: works.").toReaderText(maxChars)
+                val notes = if (removedPages) "This listing has been removed by the seller. " + "Browse similar items. ".repeat(20) else "Seller notes: works."
+                return ListingPageData(title = src.get("title").asString, price = price, currency = "USD", condition = "Used", text = notes).toReaderText(maxChars)
             }
             fixture.pages[pageUrl]?.let { return it }
             if (src == null) return null

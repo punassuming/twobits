@@ -250,6 +250,11 @@ class ShelfSnapPriceAgent
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
                             val failed = outcome !is ToolOutcome.Ok
                             usage.add(readerProvider.readerLabel, failed = if (failed) 1 else 0)
+                            // No model turn follows these reads, so a page that was read and shown
+                            // not to be a live listing (removed, dead) is set aside here, not priced.
+                            read
+                                ?.takeIf { !it.verified && !it.unreadable }
+                                ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "Page check: ${it.reason ?: "not a live listing"}") }
                             val detail = read?.detail
                             debugLogStore.record(
                                 DebugLogEntry(
