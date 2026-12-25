@@ -258,6 +258,11 @@ class ItemDetailViewModel
             data: ListingPageData?,
         ) {
             val item = _uiState.value.item ?: return
+            // The run saves its own result when it ends, which would drop a page added meanwhile.
+            if (_uiState.value.isResearching) {
+                _uiState.update { it.copy(trayMessage = "Pages can be added once the research finishes.") }
+                return
+            }
             val reason = cantUsePageReason(url, data)
             if (reason != null || data == null) {
                 _uiState.update { it.copy(trayMessage = reason) }
@@ -271,6 +276,7 @@ class ItemDetailViewModel
         /** Drops a listing from the price, from the research tray. */
         fun dropListing(url: String) {
             val item = _uiState.value.item ?: return
+            if (_uiState.value.isResearching) return
             saveResearch(item.id, item.marketResearch.droppingPage(url)) { research ->
                 if (research.comps.isEmpty()) "Dropped. No listings are left to price from." else "Dropped. The price is now $%.2f.".format(research.averageSoldPrice)
             }

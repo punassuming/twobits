@@ -168,6 +168,8 @@ private fun tabStateColor(state: ResearchTabState) =
 @Composable
 internal fun ResearchBrowserDialog(
     tab: ResearchTab,
+    /** False while a run is under way: its result, saved when it ends, would drop an added page. */
+    canUse: Boolean,
     onDismiss: () -> Unit,
     onUsePage: (url: String, data: ListingPageData?) -> Unit,
 ) {
@@ -212,7 +214,7 @@ internal fun ResearchBrowserDialog(
                 HorizontalDivider()
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.research_browser_hint),
+                        text = stringResource(if (canUse) R.string.research_browser_hint else R.string.research_browser_wait),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -226,7 +228,7 @@ internal fun ResearchBrowserDialog(
                                 onUsePage(view.url ?: tab.url, data)
                             }
                         },
-                        enabled = !reading,
+                        enabled = canUse && !reading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraSmall,
                     ) {

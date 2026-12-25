@@ -97,18 +97,21 @@ internal fun MarketResearch.addingPage(
     now: Long = System.currentTimeMillis(),
 ): MarketResearch {
     val price = requireNotNull(data.price) { "a page with a price" }
-    val sold = data.availability?.contains("sold", ignoreCase = true) == true
     val existing = comps.firstOrNull { it.sourceUrl == url }
+    // A page's own data never proves a sale (it says available or no longer available), so a
+    // listing keeps the sold status the research proved, and a new one counts as an asking price.
+    val sold = existing?.sold == true
     val comp =
         MarketComp(
             platformKey = marketplaceHostKey(url).orEmpty(),
             title = data.title?.takeIf { it.isNotBlank() } ?: existing?.title ?: marketplaceName(url),
             price = price,
             sold = sold,
-            date = if (sold) "Sold" else "Active",
+            date = existing?.date ?: if (sold) "Sold" else "Active",
             sourceUrl = url,
             condition = data.condition ?: existing?.condition,
             currency = data.currency ?: "USD",
+            soldAtEpoch = existing?.soldAtEpoch,
             observedAtEpoch = now,
             addedByYou = true,
         )

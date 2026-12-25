@@ -155,6 +155,7 @@ fun MarketTab(
         openTab?.let { tab ->
             ResearchBrowserDialog(
                 tab = tab,
+                canUse = !uiState.isResearching,
                 onDismiss = { openTab = null },
                 onUsePage = { url, data ->
                     viewModel.useListingPage(url, data)

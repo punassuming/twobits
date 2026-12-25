@@ -70,6 +70,17 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aSoldListingAddedAgainStaysSold() {
+        // Codex on #256: a page's own data never says "sold", so re-adding a proven sale kept it as an asking price.
+        val sold = research.copy(comps = research.comps.map { it.copy(sold = true, date = "Sold Dec 20") })
+        val again = sold.addingPage(used, ListingPageData(price = 25.15, availability = "no longer available"), now = 1L)
+        assertTrue(again.comps.single().sold)
+        assertEquals("Sold Dec 20", again.comps.single().date)
+        // A new listing from a page counts as an asking price.
+        assertTrue(research.addingPage(unused, ListingPageData(price = 17.87), now = 1L).comps.none { it.sourceUrl == unused && it.sold })
+    }
+
+    @Test
     fun aListingYouDropLeavesThePrice() {
         val dropped = research.droppingPage(used)
         assertTrue(dropped.comps.isEmpty())

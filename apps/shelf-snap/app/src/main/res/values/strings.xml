@@ -309,5 +309,6 @@
     <string name="research_browser_use">Use this page</string>
     <string name="research_browser_close">Close</string>
     <string name="research_browser_reading">Reading the page…</string>
+    <string name="research_browser_wait">Pages can be added once the research finishes.</string>
     <string name="research_browser_hint">Sign in here if the site asks. Nothing is added until you tap Use this page.</string>
 </resources>
