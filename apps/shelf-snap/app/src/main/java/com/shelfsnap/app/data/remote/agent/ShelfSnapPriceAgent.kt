@@ -124,6 +124,7 @@ class ShelfSnapPriceAgent
                     workerSearchUrl = request.workerSearchUrl,
                     workerAuthHeader = request.workerAuthHeader,
                     onProgress = onProgress,
+                    maxSearchUsd = request.budget.maxCostUsd * SEED_SEARCH_SHARE,
                 )
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
@@ -392,7 +393,12 @@ class ShelfSnapPriceAgent
             agentReads: MutableList<PageReadOutcome>,
         ): List<AgentTool> {
             val backend = searchBackend(request) ?: return emptyList()
-            val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), SearchAllMarketplacesTool(backend), WebSearchTool(backend))
+            val tools =
+                mutableListOf<AgentTool>(
+                    MarketplaceSearchTool(backend),
+                    SearchAllMarketplacesTool(backend, brand = request.item.brand, maxCallUsd = request.budget.maxCostUsd * SEARCH_ALL_SHARE),
+                    WebSearchTool(backend),
+                )
             val readerProvider = request.readerProvider
             val readerKey = request.readerKey
             if (request.workerSearchUrl == null && readerProvider != null && !readerKey.isNullOrBlank()) {
@@ -529,6 +535,12 @@ class ShelfSnapPriceAgent
             const val DEBUG_PROMPT_CHARS = 800
             const val LOG_SUMMARY_CHARS = 300
             const val MAX_CODE_READS = 6
+
+            /** The share of the run's cost cap the first round of searches may take. */
+            const val SEED_SEARCH_SHARE = 0.5
+
+            /** The share of the run's cost cap one search_all_marketplaces call may take. */
+            const val SEARCH_ALL_SHARE = 0.5
             const val DEEP_RESEARCH_SERVICE = "OpenAI (Deep research)"
         }
     }

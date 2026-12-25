@@ -80,11 +80,12 @@ class SearchQueryBuilderTest {
                 "offerup.com/item",
                 "craigslist.org",
                 "facebook.com/marketplace/item",
-                "poshmark.com/listing",
-                "etsy.com/listing",
-                "swappa.com/listing/view",
             ),
             plan.core.map { it.substringAfter("site:") },
+        )
+        assertEquals(
+            listOf("poshmark.com/listing", "etsy.com/listing", "swappa.com/listing/view"),
+            plan.extraSites.map { it.substringAfter("site:") },
         )
         assertEquals(listOf("\"Lego 75192\" site:ebay.com/itm for sale"), plan.structuredExtra)
     }
@@ -107,6 +108,20 @@ class SearchQueryBuilderTest {
             plan.generic,
         )
         assertTrue(plan.all.containsAll(plan.generic))
+    }
+
+    @Test
+    fun theExtrasAreDroppedWhenTheFirstRoundWouldCostTooMuch() {
+        // Codex on #256: with SearchAPI at $0.004 a search, every extra search left Deep research
+        // no room under its $0.06 cap.
+        val plan = buildSearchQueryPlan(Item(brand = "Sony", title = "Sony WH-1000XM4 Wireless Noise Cancelling Headphones"))
+        assertEquals(16, plan.mandatory.size)
+        assertEquals(plan, plan.withinSearchBudget(usdPerSearch = 0.001, maxUsd = 0.03))
+        val trimmed = plan.withinSearchBudget(usdPerSearch = 0.004, maxUsd = 0.03)
+        assertTrue(trimmed.generic.isEmpty() && trimmed.extraSites.isEmpty())
+        assertEquals(plan.core, trimmed.core)
+        // The standard research has no cap and runs everything.
+        assertEquals(plan, plan.withinSearchBudget(usdPerSearch = 0.004, maxUsd = null))
     }
 
     @Test

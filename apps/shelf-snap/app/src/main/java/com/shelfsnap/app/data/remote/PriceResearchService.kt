@@ -19,6 +19,7 @@ import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
+import com.shelfsnap.app.data.remote.agent.searchCostUsd
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -255,12 +256,15 @@ class PriceResearchService
             workerSearchUrl: String? = null,
             workerAuthHeader: String? = null,
             onProgress: (ResearchProgress) -> Unit = {},
+            // Deep research counts these searches against its run's cost cap: the extras are
+            // dropped when the first round would cost more than this.
+            maxSearchUsd: Double? = null,
         ): SearchEvidence =
             withContext(Dispatchers.IO) {
                 if (workerSearchUrl != null && workerAuthHeader != null) {
-                    gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress)
+                    gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress, maxSearchUsd)
                 } else {
-                    gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress)
+                    gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress, maxSearchUsd)
                 }
             }
 
@@ -586,6 +590,7 @@ class PriceResearchService
             readerProvider: ReaderProvider?,
             readerKey: String?,
             onProgress: (ResearchProgress) -> Unit,
+            maxSearchUsd: Double? = null,
         ): SearchEvidence {
             val services =
                 providers.mapNotNull { (provider, key) ->
@@ -593,7 +598,7 @@ class PriceResearchService
                 }
             if (services.isEmpty()) return SearchEvidence()
 
-            val queryPlan = buildSearchQueryPlan(item)
+            val basePlan = buildSearchQueryPlan(item)
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
             val queryLog = mutableListOf<MarketQuery>()
@@ -640,6 +645,12 @@ class PriceResearchService
             val (braveServices, otherServices) = services.partition { it.first.provider == SearchProvider.BRAVE }
             val immediateServices = if (hasSiteFilterProvider) otherServices else services
             val deferredBraveServices = if (hasSiteFilterProvider) braveServices else emptyList()
+            // Every service that runs the first round pays for each of its searches.
+            val usdPerSearch =
+                immediateServices
+                    .filter { (service, _) -> service.provider.honorsSiteFilter || !hasSiteFilterProvider }
+                    .sumOf { (service, _) -> searchCostUsd(service.provider) }
+            val queryPlan = basePlan.withinSearchBudget(usdPerSearch, maxSearchUsd)
             // Queries run concurrently (within a provider's core queries, and across providers),
             // so these need to be safe for concurrent increment — plain vars would race.
             val queriesRun = AtomicInteger(0)
@@ -669,8 +680,8 @@ class PriceResearchService
                             val core =
                                 when {
                                     !runsCore -> emptyList()
-                                    service.provider.suppliesStructuredListings -> queryPlan.core + queryPlan.structuredExtra + queryPlan.generic
-                                    else -> queryPlan.core + queryPlan.generic
+                                    service.provider.suppliesStructuredListings -> queryPlan.mandatory
+                                    else -> queryPlan.core + queryPlan.extraSites + queryPlan.generic
                                 }
                             async {
                                 runProviderQueries(
@@ -1059,6 +1070,7 @@ class PriceResearchService
             workerUrl: String,
             authHeader: String,
             onProgress: (ResearchProgress) -> Unit,
+            maxSearchUsd: Double? = null,
         ): SearchEvidence {
             // The Worker routes every query through SearchAPI (see the "searchapi" provider in
             // the request body below), which does honor completed-sales targeting. MIN_RESULTS_EARLY_STOP
@@ -1067,9 +1079,11 @@ class PriceResearchService
             // single marketplace hitting the threshold first (very likely for eBay's sold query,
             // which is first in the list) silently skips every other marketplace's query for
             // Pro users, undermining the whole point of the multi-marketplace coverage.
-            val queryPlan = buildSearchQueryPlan(item)
+            val queryPlan = buildSearchQueryPlan(item).withinSearchBudget(searchCostUsd(SearchProvider.SEARCHAPI), maxSearchUsd)
             val queries = queryPlan.all
-            val coreQueryCount = queryPlan.core.size + queryPlan.structuredExtra.size
+            // The extras (search-only marketplaces, generic searches) are part of the first round,
+            // not optional broadening, so the early stop waits for them too (Codex on #256).
+            val coreQueryCount = queryPlan.mandatory.size
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
             val queryLog = mutableListOf<MarketQuery>()

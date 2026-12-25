@@ -56,7 +56,7 @@ class ShelfSnapPriceAgentTest {
     private val readers = mockk<PageReaderResolver>(relaxed = true)
 
     private fun agent(model: ModelAdapter): ShelfSnapPriceAgent {
-        coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any()) } returns
+        coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             SearchEvidence(results = seedResults, providerKey = "searchapi", soldCapable = true)
         every { resolver.resolve(SearchProvider.SEARCHAPI) } returns mercariService
         return ShelfSnapPriceAgent(priceService, resolver, readers, mockk(relaxed = true)).also { it.adapterFactory = { model } }

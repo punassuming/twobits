@@ -79,6 +79,61 @@ class SearchAllGenericTest {
 
         val outcome = runBlocking { tool.call(JsonObject().apply { addProperty("id", record.id) }, ToolContext(evidence)) }
 
-        assertTrue(outcome is ToolOutcome.Failed)
+        assertTrue(outcome is ToolOutcome.Skipped)
+    }
+
+    @Test
+    fun aGenericQueryKeepsItsItemWordsEvenWhenTheSpecificOneHasThem() {
+        // Codex on #256: "Sony voice remote" was dropped beside "Sony RMF-TX520U voice remote".
+        val backend = FakeBackend("serper")
+        val args =
+            JsonObject().apply {
+                addProperty("query", "Sony RMF-TX520U voice remote")
+                addProperty("generic_query", "Sony voice remote")
+            }
+        runBlocking { SearchAllMarketplacesTool(backend, brand = "Sony").call(args, ToolContext(EvidenceStore())) }
+        assertTrue(backend.queries.any { it.startsWith("Sony voice remote site:") })
+    }
+
+    @Test
+    fun aBrandAndBroadCategoryIsNotAGenericSearch() {
+        // Rich, Dec 25: "Sony electric is way too generic".
+        val backend = FakeBackend("serper")
+        val args =
+            JsonObject().apply {
+                addProperty("query", "Sony RMF-TX520U")
+                addProperty("generic_query", "Sony electronics")
+            }
+        runBlocking { SearchAllMarketplacesTool(backend, brand = "Sony").call(args, ToolContext(EvidenceStore())) }
+        assertEquals(AGENT_MARKETPLACES.size, backend.queries.size)
+        assertTrue(backend.queries.none { it.contains("electronics") })
+    }
+
+    @Test
+    fun aPricierSearchServiceRunsOnlyWhatTheCallMaySpend() {
+        // SearchAPI at $0.004 a search with $0.03 a call: the 7 specific searches, no generic ones.
+        val backend =
+            object : AgentSearchBackend {
+                val queries: MutableList<String> = Collections.synchronizedList(mutableListOf())
+                override val providerKey = "searchapi"
+                override val label = "SearchAPI"
+                override val costUsd = 0.004
+                override val honorsSiteFilter = true
+
+                override suspend fun search(query: String): List<WebSearchResult> {
+                    queries.add(query)
+                    return emptyList()
+                }
+            }
+        val tool = SearchAllMarketplacesTool(backend, brand = "Sony", maxCallUsd = 0.03)
+        val args =
+            JsonObject().apply {
+                addProperty("query", "Sony RMF-TX520U")
+                addProperty("generic_query", "Sony voice remote")
+            }
+        runBlocking { tool.call(args, ToolContext(EvidenceStore())) }
+        assertEquals(7, backend.queries.size)
+        assertTrue(backend.queries.all { it.startsWith("Sony RMF-TX520U site:") })
+        assertEquals(0.028, tool.costUsd, 1e-9)
     }
 }

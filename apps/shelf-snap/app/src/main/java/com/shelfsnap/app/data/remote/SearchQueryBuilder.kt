@@ -20,8 +20,27 @@ internal data class SearchQueryPlan(
      * Empty when there's no model number, since [core] is already the generic search then.
      */
     val generic: List<String> = emptyList(),
+    /** The search-only marketplaces (Poshmark, Etsy, Swappa), with the same words as [core]. */
+    val extraSites: List<String> = emptyList(),
 ) {
-    val all: List<String> get() = core + structuredExtra + generic + broadening
+    val all: List<String> get() = core + structuredExtra + extraSites + generic + broadening
+
+    /** The searches that run before any broadening: the core ones and the extras. */
+    val mandatory: List<String> get() = core + structuredExtra + extraSites + generic
+
+    /**
+     * This plan without [extraSites] and [generic] when running everything would cost more than
+     * [maxUsd] at [usdPerSearch] (per search, across every service that runs them). Deep research
+     * counts the first searches against its run's cost cap, and SearchAPI's price would otherwise
+     * leave the research itself no room (Codex on #256).
+     */
+    fun withinSearchBudget(
+        usdPerSearch: Double,
+        maxUsd: Double?,
+    ): SearchQueryPlan {
+        if (maxUsd == null || usdPerSearch <= 0.0) return this
+        return if (mandatory.size * usdPerSearch <= maxUsd) this else copy(extraSites = emptyList(), generic = emptyList())
+    }
 }
 
 /**
@@ -197,13 +216,19 @@ internal val BROAD_CATEGORY_WORDS =
         "other",
     )
 
-/** True when [words], less [known] words (the brand, the model), still say what the item is. */
+/**
+ * True when [words], less the [brand], model numbers, broad category words and noise, still say
+ * what the item is: "Sony voice remote" does, "Sony electronics" doesn't.
+ */
 internal fun saysWhatItIs(
     words: String,
-    known: String = "",
+    brand: String = "",
 ): Boolean {
-    val skip = tokens(known).map { it.lowercase() }.toSet()
-    return tokens(words).map { it.lowercase() }.any { it !in skip && it !in BROAD_CATEGORY_WORDS && it !in NOISE_WORDS && !isTooShort(it) }
+    val skip = tokens(brand).map { it.lowercase() }.toSet()
+    return tokens(words).any { token ->
+        val lower = token.lowercase()
+        lower !in skip && lower !in BROAD_CATEGORY_WORDS && lower !in NOISE_WORDS && !isTooShort(lower) && !looksLikeModelNumber(token)
+    }
 }
 
 private fun tokens(text: String): List<String> =
@@ -283,10 +308,8 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
             "$descriptor site:offerup.com/item",
             "$descriptor site:craigslist.org",
             "$descriptor site:facebook.com/marketplace/item",
-            "$descriptor site:poshmark.com/listing",
-            "$descriptor site:etsy.com/listing",
-            "$descriptor site:swappa.com/listing/view",
         ).map { it.trim() }
+    val extraSites = SEARCH_ONLY_SITES.map { "$descriptor site:$it".trim() }
     val structuredExtra = listOf("$descriptor site:ebay.com/itm for sale".trim())
 
     val broadening = mutableListOf<String>()
@@ -304,8 +327,11 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
         } else {
             GENERIC_SITES.map { "$genericWords site:$it" }
         }
-    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic)
+    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic, extraSites = extraSites)
 }
+
+/** `site:` scopes for the search-only marketplaces' listing pages. */
+private val SEARCH_ONLY_SITES = listOf("poshmark.com/listing", "etsy.com/listing", "swappa.com/listing/view")
 
 /** The marketplaces the generic search covers: every core one but eBay, whose use stays as it is. */
 private val GENERIC_SITES =
