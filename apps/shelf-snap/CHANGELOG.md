@@ -12,7 +12,7 @@
 * matched listings with no price are now opened before pricing; removed ones are set aside
 * the model-number search runs on all marketplaces at once, not one by one
 * Craigslist's Google links get a long enough wait to resolve
-* Debug info shows what the page reader saw on each page, and it reads a listing's own microdata price
+* Debug info shows what the page reader saw on each page; it also reads a listing's own microdata price when its offers agree
 
 ## 1.34.9 (2026-12-25)
 

@@ -115,7 +115,8 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
             .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) } ?: twitterPrice
     return ListingPageData(
         title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull(),
-        price = product?.price ?: metaPrice,
+        // A page whose own offers disagree on price gets no price from its meta tags either.
+        price = product?.price ?: metaPrice.takeUnless { product?.ambiguousPrice == true },
         currency = product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null },
         condition = product?.condition,
         availability = product?.availability,
@@ -158,6 +159,8 @@ private data class ProductOffer(
     val currency: String?,
     val condition: String?,
     val availability: String?,
+    /** The listing's own offers gave prices that disagree (several offers, a range): no price. */
+    val ambiguousPrice: Boolean = false,
 )
 
 /** Every Product (or bare Offer) in one JSON-LD script, including inside `@graph` and arrays. */
@@ -192,8 +195,16 @@ private fun products(script: String): List<ProductOffer> {
 }
 
 private fun productOf(obj: JsonObject): ProductOffer {
-    val offer = firstOffer(obj.get("offers"))
+    val offers = obj.get("offers")?.takeUnless { it.isJsonNull }
+    val offer = firstOffer(offers)
+    val specs = offer?.get("priceSpecification")
+    val ambiguous =
+        offer?.has(AMBIGUOUS_PRICE) == true ||
+            // An AggregateOffer whose low and high differ.
+            (offer == null && offers != null && offers.isJsonObject) ||
+            (offer != null && priceOf(offer) == null && specs != null && specs.isJsonArray && specs.asJsonArray.size() > 1)
     return ProductOffer(
+        ambiguousPrice = ambiguous,
         title = obj.get("name").stringOrNull()?.takeIf { it.isNotBlank() },
         price = offer?.let { priceOf(it) }?.first,
         currency = offer?.let { priceOf(it) }?.second,
@@ -220,7 +231,11 @@ private fun firstOffer(element: JsonElement?): JsonObject? =
             val offers = element.asJsonArray.mapNotNull { firstOffer(it) }
             val prices = offers.mapNotNull { priceOf(it)?.first }.distinct()
             when {
-                prices.size > 1 -> offers.firstOrNull()?.deepCopy()?.apply { NO_PRICE_KEYS.forEach { remove(it) } }
+                prices.size > 1 ->
+                    offers.firstOrNull()?.deepCopy()?.apply {
+                        NO_PRICE_KEYS.forEach { remove(it) }
+                        addProperty(AMBIGUOUS_PRICE, true)
+                    }
                 else -> offers.firstOrNull { priceOf(it) != null } ?: offers.firstOrNull()
             }
         }
@@ -246,6 +261,9 @@ private fun priceOf(offer: JsonObject): Pair<Double, String?>? {
 }
 
 private val NO_PRICE_KEYS = listOf("price", "lowPrice", "highPrice", "priceSpecification")
+
+/** Marks an offer whose prices disagreed, so no other source on the page stands in for them. */
+private const val AMBIGUOUS_PRICE = "__ambiguousPrice"
 
 /** `priceSpecification` can be one object, a list of them, or null. */
 private fun specPrice(element: JsonElement?): Pair<Double, String?>? =
@@ -327,7 +345,11 @@ const val LISTING_EXTRACT_SCRIPT = """
     var prod = document.querySelector('[itemscope][itemtype*="schema.org/Product"]');
     if (prod && !('product:price:amount' in meta)) {
       var own = function (el) { return el.closest('[itemscope][itemtype*="schema.org/Product"]') === prod; };
-      var mp = Array.prototype.filter.call(prod.querySelectorAll('[itemprop="price"]'), own)[0];
+      var prices = Array.prototype.filter.call(prod.querySelectorAll('[itemprop="price"]'), own);
+      var values = prices.map(function (el) { return (el.getAttribute('content') || el.textContent || '').replace(/[^0-9.]/g, ''); });
+      var agree = values.every(function (x) { return x !== '' && parseFloat(x) === parseFloat(values[0]); });
+      // Offers at different prices give no one listing price.
+      var mp = agree ? prices[0] : null;
       if (mp) {
         var v = mp.getAttribute('content') || mp.textContent || '';
         if (v) meta['itemprop:price'] = v.trim().slice(0, 40);
