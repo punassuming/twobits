@@ -14,8 +14,33 @@ internal data class SearchQueryPlan(
     val core: List<String>,
     val structuredExtra: List<String>,
     val broadening: List<String>,
+    /**
+     * When the item has a model number: the same marketplaces searched without it (brand and what
+     * the item is), so close variants and listings that don't name the model come through too.
+     * Empty when there's no model number, since [core] is already the generic search then.
+     */
+    val generic: List<String> = emptyList(),
+    /** The search-only marketplaces (Poshmark, Etsy, Swappa), with the same words as [core]. */
+    val extraSites: List<String> = emptyList(),
 ) {
-    val all: List<String> get() = core + structuredExtra + broadening
+    val all: List<String> get() = core + structuredExtra + extraSites + generic + broadening
+
+    /** The searches that run before any broadening: the core ones and the extras. */
+    val mandatory: List<String> get() = core + structuredExtra + extraSites + generic
+
+    /**
+     * This plan without [extraSites] and [generic] when running everything would cost more than
+     * [maxUsd] at [usdPerSearch] (per search, across every service that runs them). Deep research
+     * counts the first searches against its run's cost cap, and SearchAPI's price would otherwise
+     * leave the research itself no room (Codex on #256).
+     */
+    fun withinSearchBudget(
+        usdPerSearch: Double,
+        maxUsd: Double?,
+    ): SearchQueryPlan {
+        if (maxUsd == null || usdPerSearch <= 0.0) return this
+        return if (mandatory.size * usdPerSearch <= maxUsd) this else copy(extraSites = emptyList(), generic = emptyList())
+    }
 }
 
 /**
@@ -163,6 +188,49 @@ private val NOISE_WORDS =
         "product",
     )
 
+/**
+ * Category words too broad to say what an item is. Rich, Dec 25: "Sony electric is way too
+ * generic". They never make up a search's what-it-is words.
+ */
+internal val BROAD_CATEGORY_WORDS =
+    setOf(
+        "electronics",
+        "electronic",
+        "electric",
+        "electrical",
+        "item",
+        "items",
+        "misc",
+        "miscellaneous",
+        "stuff",
+        "goods",
+        "household",
+        "home",
+        "accessory",
+        "accessories",
+        "tech",
+        "gadget",
+        "gadgets",
+        "device",
+        "devices",
+        "other",
+    )
+
+/**
+ * True when [words], less the [brand], model numbers, broad category words and noise, still say
+ * what the item is: "Sony voice remote" does, "Sony electronics" doesn't.
+ */
+internal fun saysWhatItIs(
+    words: String,
+    brand: String = "",
+): Boolean {
+    val skip = tokens(brand).map { it.lowercase() }.toSet()
+    return tokens(words).any { token ->
+        val lower = token.lowercase()
+        lower !in skip && lower !in BROAD_CATEGORY_WORDS && lower !in NOISE_WORDS && !isTooShort(lower) && !looksLikeModelNumber(token)
+    }
+}
+
 private fun tokens(text: String): List<String> =
     TOKEN
         .findAll(text)
@@ -207,7 +275,7 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
+            if (lower in used || lower in NOISE_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
             used += lower
             keywords += token
         }
@@ -241,6 +309,7 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
             "$descriptor site:craigslist.org",
             "$descriptor site:facebook.com/marketplace/item",
         ).map { it.trim() }
+    val extraSites = SEARCH_ONLY_SITES.map { "$descriptor site:$it".trim() }
     val structuredExtra = listOf("$descriptor site:ebay.com/itm for sale".trim())
 
     val broadening = mutableListOf<String>()
@@ -249,5 +318,48 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
         broadening.add("$descriptor $tagHint price".trim())
     }
     broadening.add(listOf(descriptor, item.category, "resale price used").filter { it.isNotBlank() }.distinct().joinToString(" "))
-    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct())
+    // Specific plus generic: with a model number, each marketplace other than eBay also gets the
+    // brand and what-it-is words alone, for more listings to compare (Rich, Dec 25).
+    val genericWords = genericDescriptor(item, terms)
+    val generic =
+        if (genericWords == null) {
+            emptyList()
+        } else {
+            GENERIC_SITES.map { "$genericWords site:$it" }
+        }
+    return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic, extraSites = extraSites)
+}
+
+/** `site:` scopes for the search-only marketplaces' listing pages. */
+private val SEARCH_ONLY_SITES = listOf("poshmark.com/listing", "etsy.com/listing", "swappa.com/listing/view")
+
+/** The marketplaces the generic search covers: every core one but eBay, whose use stays as it is. */
+private val GENERIC_SITES =
+    listOf(
+        "mercari.com/us/item",
+        "offerup.com/item",
+        "craigslist.org",
+        "facebook.com/marketplace/item",
+        "poshmark.com/listing",
+        "etsy.com/listing",
+        "swappa.com/listing/view",
+    )
+
+/**
+ * Brand and what-it-is words without the model number, e.g. `"Sony" voice remote`, or null when
+ * the item has no model number (the core search is generic already) or nothing else to search by.
+ */
+internal fun genericDescriptor(
+    item: Item,
+    terms: SearchTerms = buildSearchTerms(item),
+): String? {
+    val brand = item.brand.trim()
+    val identityTokens = tokens(terms.identity).map { it.lowercase() }.toSet()
+    val brandTokens = tokens(brand).map { it.lowercase() }.toSet()
+    val modelTokens = identityTokens - brandTokens
+    if (modelTokens.isEmpty()) return null
+    val categoryTokens = tokens(item.category).map { it.lowercase() }.toSet()
+    val words = terms.keywords.filter { it.lowercase() !in modelTokens && it.lowercase() !in categoryTokens }
+    if (words.isEmpty() || !saysWhatItIs(words.joinToString(" "), brand)) return null
+    return listOfNotNull(brand.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, words.joinToString(" ")).joinToString(" ")
 }

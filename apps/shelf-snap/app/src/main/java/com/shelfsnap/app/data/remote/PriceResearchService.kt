@@ -16,8 +16,11 @@ import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
+import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
+import com.shelfsnap.app.data.remote.agent.searchCostUsd
+import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -26,6 +29,7 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
+import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
@@ -41,6 +45,7 @@ import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.LocalInferenceMemoryGuard
 import com.twobits.localai.withLocalLlmEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -131,7 +136,7 @@ private const val MAX_UNRECOGNIZED_URLS = 3
  * True when a page reader's text is too short to be the listing itself (blocked or signed out).
  * A page whose own listing data gave a price was read, however little text it shows.
  */
-internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null
+internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null && !text.trimStart().startsWith(GONE_LISTING_MARK)
 
 /**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
@@ -251,12 +256,15 @@ class PriceResearchService
             workerSearchUrl: String? = null,
             workerAuthHeader: String? = null,
             onProgress: (ResearchProgress) -> Unit = {},
+            // Deep research counts these searches against its run's cost cap: the extras are
+            // dropped when the first round would cost more than this.
+            maxSearchUsd: Double? = null,
         ): SearchEvidence =
             withContext(Dispatchers.IO) {
                 if (workerSearchUrl != null && workerAuthHeader != null) {
-                    gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress)
+                    gatherWorkerEvidence(item, workerSearchUrl, workerAuthHeader, onProgress, maxSearchUsd)
                 } else {
-                    gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress)
+                    gatherEvidence(item, searchProviders, readerProvider, readerKey, onProgress, maxSearchUsd)
                 }
             }
 
@@ -582,6 +590,7 @@ class PriceResearchService
             readerProvider: ReaderProvider?,
             readerKey: String?,
             onProgress: (ResearchProgress) -> Unit,
+            maxSearchUsd: Double? = null,
         ): SearchEvidence {
             val services =
                 providers.mapNotNull { (provider, key) ->
@@ -589,7 +598,7 @@ class PriceResearchService
                 }
             if (services.isEmpty()) return SearchEvidence()
 
-            val queryPlan = buildSearchQueryPlan(item)
+            val basePlan = buildSearchQueryPlan(item)
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
             val queryLog = mutableListOf<MarketQuery>()
@@ -636,6 +645,12 @@ class PriceResearchService
             val (braveServices, otherServices) = services.partition { it.first.provider == SearchProvider.BRAVE }
             val immediateServices = if (hasSiteFilterProvider) otherServices else services
             val deferredBraveServices = if (hasSiteFilterProvider) braveServices else emptyList()
+            // Every service that runs the first round pays for each of its searches.
+            val usdPerSearch =
+                immediateServices
+                    .filter { (service, _) -> service.provider.honorsSiteFilter || !hasSiteFilterProvider }
+                    .sumOf { (service, _) -> searchCostUsd(service.provider) }
+            val queryPlan = basePlan.withinSearchBudget(usdPerSearch, maxSearchUsd)
             // Queries run concurrently (within a provider's core queries, and across providers),
             // so these need to be safe for concurrent increment — plain vars would race.
             val queriesRun = AtomicInteger(0)
@@ -665,8 +680,8 @@ class PriceResearchService
                             val core =
                                 when {
                                     !runsCore -> emptyList()
-                                    service.provider.suppliesStructuredListings -> queryPlan.core + queryPlan.structuredExtra
-                                    else -> queryPlan.core
+                                    service.provider.suppliesStructuredListings -> queryPlan.mandatory
+                                    else -> queryPlan.core + queryPlan.extraSites + queryPlan.generic
                                 }
                             async {
                                 runProviderQueries(
@@ -779,6 +794,8 @@ class PriceResearchService
                 merged.indices
                     // A Google redirect that couldn't be resolved can't be opened as a listing.
                     .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
+                    // Search-only marketplaces' terms bar automated reading: priced from snippets.
+                    .filter { merged[it].platformKey !in SEARCH_ONLY_MARKETPLACES && !isSearchOnlyMarketplace(merged[it].url) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.
@@ -937,6 +954,8 @@ class PriceResearchService
                                 )
                             },
                             onFailure = { e ->
+                                // A stopped run isn't a failed search: let the stop go through.
+                                if (e is CancellationException) throw e
                                 Log.w(TAG, "Web search failed for query '$query': ${e.javaClass.simpleName}: ${e.message}")
                                 debugLogStore.record(
                                     DebugLogEntry(
@@ -999,6 +1018,7 @@ class PriceResearchService
          * specific dead-page phrase, or a genuine mix, rather than just "0 confirmed".
          */
         internal fun confirmedListingRejectionReason(text: String): String? {
+            if (text.trimStart().startsWith(GONE_LISTING_MARK)) return "the site says the listing is gone (sold or removed)"
             if (isUnreadablePage(text)) {
                 return "couldn't read the page: blocked or behind a sign-in (${text.trim().length} chars)"
             }
@@ -1050,6 +1070,7 @@ class PriceResearchService
             workerUrl: String,
             authHeader: String,
             onProgress: (ResearchProgress) -> Unit,
+            maxSearchUsd: Double? = null,
         ): SearchEvidence {
             // The Worker routes every query through SearchAPI (see the "searchapi" provider in
             // the request body below), which does honor completed-sales targeting. MIN_RESULTS_EARLY_STOP
@@ -1058,9 +1079,11 @@ class PriceResearchService
             // single marketplace hitting the threshold first (very likely for eBay's sold query,
             // which is first in the list) silently skips every other marketplace's query for
             // Pro users, undermining the whole point of the multi-marketplace coverage.
-            val queryPlan = buildSearchQueryPlan(item)
+            val queryPlan = buildSearchQueryPlan(item).withinSearchBudget(searchCostUsd(SearchProvider.SEARCHAPI), maxSearchUsd)
             val queries = queryPlan.all
-            val coreQueryCount = queryPlan.core.size + queryPlan.structuredExtra.size
+            // The extras (search-only marketplaces, generic searches) are part of the first round,
+            // not optional broadening, so the early stop waits for them too (Codex on #256).
+            val coreQueryCount = queryPlan.mandatory.size
             val seen = mutableSetOf<String>()
             val merged = mutableListOf<WebSearchResult>()
             val queryLog = mutableListOf<MarketQuery>()
@@ -1452,7 +1475,7 @@ class PriceResearchService
             private const val MODEL = "gpt-6-luna"
 
             private const val MAX_CITATIONS = 8
-            private const val MAX_SEARCH_RESULTS = 12
+            private const val MAX_SEARCH_RESULTS = 16
             private const val MIN_RESULTS_EARLY_STOP = 5
 
             /**

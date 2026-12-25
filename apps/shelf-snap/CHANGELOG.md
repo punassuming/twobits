@@ -4,9 +4,35 @@
 
 ### Features
 
+**Research tray** — see the in-app browser at work on the Market tab:
+* while Deep research runs, each page it opens shows live: reading, read with its price, needs you, or gone
+* afterwards the tray stays with the result and says how each page counted: used in the price, set aside and why, or waiting for you
+* tap a page to open it in the app's browser, sign in if the site asks, and tap Use this page to add its price
+* drop a listing from the price with its close button; the price is worked out again either way
+* pages can be added or dropped once the research finishes, and a listing added again keeps a proven sale
+* quick drops one after another all count
+* a page you added and then dropped stays in the tray, so you can add it again
+* only a single listing can be added, not a search or shop page
+* the research reader keeps a browser profile of its own where the phone supports it, so your sign-ins stay out of its reads
+
 ### Improvements
 
 ### Fixes
+
+**Deep research** — fixes from the Dec 25 evening run:
+* matches priced after the model finished now count in the price, not just the one it cited
+* listings the site says are gone (HTTP 410 or 404) are set aside, not shown as Verified
+* eBay rows under the in-app reader say whether Jina read them or why not
+* a stopped run's searches no longer show as failed searches in Debug info
+
+**Deep research** — more listings to compare:
+* once the model number is known, every marketplace gets a specific search and a generic one (brand and what the item is)
+* a search with no generic words counts only the searches it ran against the run's spending cap
+* also searches Etsy, Poshmark and Swappa, from Google's results only: their pages aren't opened
+* keeps up to 16 search results instead of 12
+* with a pricier search service such as SearchAPI, the extra searches are left out when they'd use up the run's cost cap
+* the generic search must say what the item is, never just the brand and a broad category like "Sony electronics"
+* the photo identifier now names what the item is in its title, with the model number, e.g. "Sony voice TV remote RMF-TX520U", instead of just "Electronics"
 
 ## 1.34.10 (2026-12-25)
 

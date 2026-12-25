@@ -1,11 +1,13 @@
 package com.shelfsnap.app.data.remote.agent
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
+import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -17,6 +19,7 @@ import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
+import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.twobits.agent.AgentBudget
@@ -121,6 +124,7 @@ class ShelfSnapPriceAgent
                     workerSearchUrl = request.workerSearchUrl,
                     workerAuthHeader = request.workerAuthHeader,
                     onProgress = onProgress,
+                    maxSearchUsd = request.budget.maxCostUsd * SEED_SEARCH_SHARE,
                 )
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
@@ -221,6 +225,8 @@ class ShelfSnapPriceAgent
                             record.url !in alreadyRead &&
                             !record.pageVerified &&
                             (AGENT_EBAY_FOLLOW_UPS_ALLOWED || record.platform != "ebay") &&
+                            record.platform !in SEARCH_ONLY_MARKETPLACES &&
+                            !isSearchOnlyMarketplace(record.url) &&
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
                             singleAmountInText(record) == null
                     }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
@@ -272,12 +278,37 @@ class ShelfSnapPriceAgent
                     }.awaitAll()
             }
             val reads = candidates.size
+            // The model finished before these reads, so it couldn't cite a match that only now has
+            // a price (Dec 25: four Mercari matches read at $17-$42 showed as "judged a match but
+            // not used"). A match whose own page now gives its price joins the cited matches.
+            val nowPriced =
+                candidates
+                    .map { it.id }
+                    .filter { id ->
+                        val record = evidence.get(id) ?: return@filter false
+                        val verdict = evidence.verdict(id)
+                        verdict?.verdict == Verdict.MATCH && confirmedPrice(record, verdict.statedPrice) != null
+                    }
             return run.copy(
+                finish = run.finish?.let { withCitedMatches(it, nowPriced) },
                 toolCalls = run.toolCalls + reads,
                 pageReads = run.pageReads + reads,
                 costUsd = run.costUsd + reads * readCost,
                 toolCallsByName = run.toolCallsByName + ("read_page" to (run.toolCallsByName["read_page"] ?: 0) + reads),
             )
+        }
+
+        /** [finish] with [ids] added to its cited matches, once each. */
+        private fun withCitedMatches(
+            finish: JsonObject,
+            ids: List<String>,
+        ): JsonObject {
+            if (ids.isEmpty()) return finish
+            val copy = finish.deepCopy()
+            val matches = copy.getAsJsonArray("matches") ?: JsonArray().also { copy.add("matches", it) }
+            val cited = matches.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }.toMutableSet()
+            ids.forEach { id -> if (cited.add(id)) matches.add(id) }
+            return copy
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.readerLabel
@@ -362,7 +393,12 @@ class ShelfSnapPriceAgent
             agentReads: MutableList<PageReadOutcome>,
         ): List<AgentTool> {
             val backend = searchBackend(request) ?: return emptyList()
-            val tools = mutableListOf<AgentTool>(MarketplaceSearchTool(backend), SearchAllMarketplacesTool(backend), WebSearchTool(backend))
+            val tools =
+                mutableListOf<AgentTool>(
+                    MarketplaceSearchTool(backend),
+                    SearchAllMarketplacesTool(backend, brand = request.item.brand, maxCallUsd = request.budget.maxCostUsd * SEARCH_ALL_SHARE),
+                    WebSearchTool(backend),
+                )
             val readerProvider = request.readerProvider
             val readerKey = request.readerKey
             if (request.workerSearchUrl == null && readerProvider != null && !readerKey.isNullOrBlank()) {
@@ -499,6 +535,12 @@ class ShelfSnapPriceAgent
             const val DEBUG_PROMPT_CHARS = 800
             const val LOG_SUMMARY_CHARS = 300
             const val MAX_CODE_READS = 6
+
+            /** The share of the run's cost cap the first round of searches may take. */
+            const val SEED_SEARCH_SHARE = 0.5
+
+            /** The share of the run's cost cap one search_all_marketplaces call may take. */
+            const val SEARCH_ALL_SHARE = 0.5
             const val DEEP_RESEARCH_SERVICE = "OpenAI (Deep research)"
         }
     }

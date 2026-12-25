@@ -5,12 +5,15 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.remote.isUnreadablePage
+import com.shelfsnap.app.data.remote.saysWhatItIs
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
+import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
@@ -304,21 +307,51 @@ class MarketplaceSearchTool(
  */
 class SearchAllMarketplacesTool(
     private val backend: AgentSearchBackend,
+    /** The item's brand: a generic query has to say more than this (and a model number). */
+    private val brand: String = "",
+    /**
+     * The most one call may spend. Searches past it are left out, generic ones and the
+     * search-only marketplaces first, so a pricier search service still leaves the run room.
+     */
+    private val maxCallUsd: Double = Double.MAX_VALUE,
 ) : AgentTool {
     override val spec =
         ToolSpec(
             name = "search_all_marketplaces",
             description =
                 "Run the marketplace searches again on every marketplace with new words, usually a model " +
-                    "number you just found. One call searches all of them. Results carry evidence ids.",
+                    "number you just found. Give generic_query too: the brand and what the item is without the " +
+                    "model number, so close variants and listings that don't name the model come through. One " +
+                    "call searches all of them with both. Results carry evidence ids.",
             parameters =
                 Schema.obj(
-                    mapOf("query" to Schema.string("Item words without site: operators, e.g. 'Sony RMF-TX520U'")),
+                    mapOf(
+                        "query" to Schema.string("Specific item words without site: operators, e.g. 'Sony RMF-TX520U'"),
+                        "generic_query" to
+                            Schema.string(
+                                "Brand and what the item is, without the model number, e.g. 'Sony voice remote'. Never just the " +
+                                    "brand and a broad category such as 'Sony electronics'.",
+                            ),
+                    ),
                     listOf("query"),
                 ),
         )
     override val providerKey get() = backend.providerKey
-    override val costUsd get() = backend.costUsd * AGENT_MARKETPLACES.size
+
+    /** The most a call runs: both searches on every marketplace, as far as [maxCallUsd] allows. */
+    internal val maxCostUsd get() = backend.costUsd * maxSearches(AGENT_MARKETPLACES.size * 2)
+
+    // The harness reads a tool's cost right after its call returns, so this is what the last call
+    // ran: seven searches when no generic query was given, not fourteen (Codex on #256). Calls that
+    // overlap can't tell their charges apart, so each of them is charged the most a call runs.
+    private val chargeLock = Any()
+    private var running = 0
+    private var overlapped = false
+    private var lastChargeUsd = 0.0
+
+    override val costUsd get() = synchronized(chargeLock) { lastChargeUsd }
+
+    private fun maxSearches(wanted: Int): Int = if (backend.costUsd <= 0.0) wanted else minOf(wanted, (maxCallUsd / backend.costUsd + SEARCH_COST_ROUNDING).toInt()).coerceAtLeast(1)
 
     override fun progressLabel(args: JsonObject): String = "Searching every marketplace for \"${shortLabel(args.stringArg("query").orEmpty())}\""
 
@@ -326,17 +359,55 @@ class SearchAllMarketplacesTool(
         args: JsonObject,
         context: ToolContext,
     ): ToolOutcome {
+        synchronized(chargeLock) {
+            running++
+            if (running > 1) overlapped = true
+        }
+        var searches = 0
+        try {
+            return searchAll(args, context) { searches = it }
+        } finally {
+            synchronized(chargeLock) {
+                lastChargeUsd = if (overlapped) maxCostUsd else backend.costUsd * searches
+                running--
+                if (running == 0) overlapped = false
+            }
+        }
+    }
+
+    private suspend fun searchAll(
+        args: JsonObject,
+        context: ToolContext,
+        onPlanned: (Int) -> Unit,
+    ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        val generic =
+            args
+                .stringArg("generic_query")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals(query.trim(), ignoreCase = true) }
+                ?.takeIf { AGENT_EBAY_FOLLOW_UPS_ALLOWED || !mentionsEbay(it) }
+                // "Sony electronics" says nothing the specific search doesn't: the generic search
+                // has to name what the item is (Rich, Dec 25).
+                ?.takeIf { saysWhatItIs(it, brand) }
+        // Specific searches first, the main marketplaces before the search-only ones, then the
+        // generic searches in the same order, as many as this call may spend.
+        val order = AGENT_MARKETPLACES.entries.sortedBy { (key, _) -> if (key in SEARCH_ONLY_MARKETPLACES) 1 else 0 }
+        val planned =
+            listOfNotNull(query, generic)
+                .flatMap { words -> order.map { (key, site) -> Triple(key, site, words) } }
+                .let { it.take(maxSearches(it.size)) }
+        onPlanned(planned.size)
         // The marketplaces are searched at once: one at a time took 65 s on the Dec 25 phone run,
         // since each search can wait on Google to release its result links.
         val outcomes =
             coroutineScope {
-                AGENT_MARKETPLACES.entries
-                    .map { (key, site) ->
+                planned
+                    .map { (key, site, words) ->
                         async {
                             val place = Platform.fromKey(key)?.displayName ?: key
-                            key to runCatching { searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query) }.getOrNull()
+                            key to runCatching { searchAndRecord(backend, spec.name, "$words site:$site", context, place = place, shownQuery = words) }.getOrNull()
                         }
                     }.awaitAll()
             }
@@ -350,13 +421,16 @@ class SearchAllMarketplacesTool(
                     ?.getAsJsonArray("results")
                     ?.mapNotNull { it.asJsonObject.get("id")?.asString }
                     .orEmpty()
-            byMarketplace[key] = ids.mapNotNull { context.evidence.get(it) }
+            val records = ids.mapNotNull { context.evidence.get(it) }
+            byMarketplace[key] = (byMarketplace[key].orEmpty() + records).distinctBy { it.id }
         }
-        if (failures == AGENT_MARKETPLACES.size) return ToolOutcome.Failed("Every marketplace search failed", retryable = true)
+        if (failures == outcomes.size) return ToolOutcome.Failed("Every marketplace search failed", retryable = true)
         val found = byMarketplace.values.sumOf { it.size }
-        val result = searchAllResult(query, byMarketplace)
+        val searched = planned.map { it.third }.distinct()
+        val shown = searched.joinToString(" and ") { "\"${shortLabel(it)}\"" }
+        val result = searchAllResult(shown, byMarketplace)
         val count = "$found result${if (found == 1) "" else "s"}"
-        return ToolOutcome.Ok(result, "Searched every marketplace for \"${shortLabel(query)}\": $count")
+        return ToolOutcome.Ok(result, "Searched every marketplace for $shown: $count")
     }
 }
 
@@ -439,6 +513,10 @@ class ReadPageTool(
             return ToolOutcome.Skipped("That result's link couldn't be resolved to the listing page; judge it from its snippet")
         }
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
+        if (record.platform in SEARCH_ONLY_MARKETPLACES || isSearchOnlyMarketplace(record.url)) {
+            // A rule, not a failure: it costs nothing and doesn't count against the reader.
+            return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")
+        }
         val marketplace = platformName(record)
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
         val detail = reader.lastDiagnosis(record.url)
@@ -530,9 +608,15 @@ internal val AGENT_MARKETPLACES: Map<String, String> =
         "offerup" to "offerup.com/item",
         "fbmarket" to "facebook.com/marketplace/item",
         "craigslist" to "craigslist.org",
+        "poshmark" to "poshmark.com/listing",
+        "etsy" to "etsy.com/listing",
+        "swappa" to "swappa.com/listing/view",
     )
 
 private const val RESULTS_PER_SEARCH = 8
+
+/** Keeps a cap that is an exact multiple of a search's price from losing one search to rounding. */
+private const val SEARCH_COST_ROUNDING = 1e-9
 private const val QUERY_LABEL_CHARS = 60
 private const val TITLE_LABEL_CHARS = 48
 internal const val READ_COST_USD = 0.001

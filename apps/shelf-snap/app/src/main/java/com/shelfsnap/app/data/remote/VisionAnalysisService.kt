@@ -323,7 +323,8 @@ class VisionAnalysisService
                   "category": "<choose exactly one: Clothing & Accessories, Shoes, Electronics, Books & Media, Furniture, Home & Kitchen, Toys & Games, Sports & Outdoors, Tools & Garden, Collectibles, Baby & Kids, Other>",
                   "brand": "<brand or manufacturer name, or empty string if unknown>",
                   "model": "<the specific product/style name or model number when identifiable from packaging, labels, or design (e.g. 'Air Force 1 07', 'Instant Pot Duo 6Qt'), not just a generic category restated — read any visible text on tags, boxes, or engraved/printed labels closely for exact model or serial numbers; empty string if truly unidentifiable>",
-                  "title": "<a specific, marketable resale listing title, in the style an experienced reseller would write. Lead with brand and the specific product/model name, then add the single most distinguishing visible attribute (color, material, or size) if it fits naturally. Do not just restate the category alone. Keep it under 80 characters. Empty string only if brand and model are both unidentifiable.>",
+                  "itemType": "<2–4 words naming what the item is, specific enough to search for, e.g. 'voice TV remote', 'stand mixer', 'denim trucker jacket'. Never a broad category such as 'electronics' or 'home goods'.>",
+                  "title": "<a specific, marketable resale listing title, in the style an experienced reseller would write. Lead with brand, then what the item is (itemType), then the model name or number when known, then the single most distinguishing visible attribute (color, material, or size) if it fits naturally, e.g. 'Sony Voice TV Remote RMF-TX520U Black'. Never just the category or the brand. Keep it under 80 characters. Always fill it, even when the brand and model are unknown.>",
                   "description": "<3–5 sentence marketplace listing description. Cover: overall condition and appearance, notable features or design elements, any visible defects or wear, material/fabric/finish if discernible, and how the item is best used. Write as if posting on eBay — specific, factual, no fluff.>",
                   "tags": ["<6–10 searchable marketplace keywords — include brand name (if present), style/era, material, dominant color, use case, and condition descriptor. All lowercase.>"],
                   "condition": "<one of: EXCELLENT, GOOD, FAIR, POOR>",
@@ -420,7 +421,7 @@ internal fun parseDraftItemJson(content: String): DraftItemResult {
         category = VisionAnalysisService.normalizeCategory(obj.get("category")?.asString),
         brand = obj.get("brand")?.asString ?: "",
         model = obj.get("model")?.asString ?: "",
-        title = obj.get("title")?.asString ?: "",
+        title = draftTitle(obj),
         description = obj.get("description")?.asString ?: "",
         tags = obj.getAsJsonArray("tags")?.map { it.asString } ?: emptyList(),
         condition =
@@ -430,4 +431,33 @@ internal fun parseDraftItemJson(content: String): DraftItemResult {
         estimatedValue = obj.get("estimatedValue")?.asDouble ?: 0.0,
         confidencePercent = obj.get("confidencePercent")?.asInt ?: 0,
     )
+}
+
+/**
+ * The item's title, always saying what the item is. A photo run titled a Sony remote just
+ * "Electronics", and every search after it was too generic (Rich, Dec 25: "Make sure the
+ * identifier puts not just the item number but also rough description"). When the model's title
+ * is empty or only restates the category or brand, it's built from brand, item type and model.
+ */
+internal fun draftTitle(obj: JsonObject): String {
+    fun field(name: String) =
+        obj
+            .get(name)
+            ?.takeIf { it.isJsonPrimitive }
+            ?.asString
+            ?.trim()
+            .orEmpty()
+    val title = field("title")
+    val brand = field("brand")
+    val model = field("model")
+    val itemType = field("itemType")
+    val category = field("category")
+    val bare = title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    val restated =
+        bare.isEmpty() ||
+            bare in setOf(brand.lowercase(), category.lowercase(), "$brand $category".lowercase().trim(), "$category $brand".lowercase().trim()) ||
+            category.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() == bare
+    if (!restated) return title
+    val built = listOf(brand, itemType, model).filter { it.isNotBlank() }.distinctBy { it.lowercase() }.joinToString(" ")
+    return built.takeIf { itemType.isNotBlank() || model.isNotBlank() } ?: title
 }

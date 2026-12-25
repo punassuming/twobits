@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +69,9 @@ import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformFees
 import com.shelfsnap.app.data.model.PriceBasis
+import com.shelfsnap.app.data.model.ResearchTab
 import com.shelfsnap.app.data.remote.search.SearchProvider
+import com.shelfsnap.app.data.remote.trayTabsFor
 import com.shelfsnap.app.data.remote.usageLine
 import com.shelfsnap.app.ui.components.PlatformBadge
 import com.shelfsnap.app.ui.components.brandColor
@@ -133,6 +136,32 @@ fun MarketTab(
 
         if (!uiState.isResearching) {
             uiState.error?.let { ErrorCard(message = it) }
+        }
+
+        // The research tray: live while this item's run reads pages, then kept with the result.
+        val session by viewModel.liveTray.collectAsState()
+        val liveTabs = session?.takeIf { it.itemId == uiState.item?.id && uiState.isResearching }?.tabs.orEmpty()
+        val savedTabs = remember(research) { trayTabsFor(research) }
+        var openTab by remember { mutableStateOf<ResearchTab?>(null) }
+        ResearchTraySection(
+            tabs = if (uiState.isResearching) liveTabs else savedTabs,
+            live = uiState.isResearching,
+            onOpen = { openTab = it },
+            onDrop = { viewModel.dropListing(it.url) },
+        )
+        uiState.trayMessage?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        openTab?.let { tab ->
+            ResearchBrowserDialog(
+                tab = tab,
+                canUse = !uiState.isResearching,
+                onDismiss = { openTab = null },
+                onUsePage = { url, data ->
+                    viewModel.useListingPage(url, data)
+                    openTab = null
+                },
+            )
         }
 
         if (hasData) {

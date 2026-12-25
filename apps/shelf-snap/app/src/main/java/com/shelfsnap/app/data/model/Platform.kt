@@ -17,6 +17,11 @@ enum class Platform(
     val sellUrl: String,
     val listingTips: String,
     val titleCharLimit: Int,
+    /**
+     * False for a marketplace Deep research searches for prices but the List tab doesn't offer to
+     * list on, and whose pages Shelf Snap never opens (see [SEARCH_ONLY_MARKETPLACES]).
+     */
+    val crossList: Boolean = true,
 ) {
     EBAY(
         "ebay",
@@ -59,6 +64,11 @@ enum class Platform(
         "Include dimensions for furniture · Cash or Venmo only · Repost every 48 hours to stay at the top of search results",
         200,
     ),
+
+    // Price research only, from search results: added Dec 25 after a look at other resale sites.
+    POSHMARK("poshmark", "Poshmark", "poshmark", "https://poshmark.com/create-listing", "", 80, crossList = false),
+    ETSY("etsy", "Etsy", "etsy", "https://www.etsy.com/sell", "", 140, crossList = false),
+    SWAPPA("swappa", "Swappa", "swappa", "https://swappa.com/sell", "", 80, crossList = false),
     ;
 
     companion object {
@@ -152,6 +162,15 @@ fun Platform.formatListingText(item: Item): String {
                 append("Email for info / to arrange pickup.")
             }
         }
+
+        // Search-only marketplaces aren't offered in the List tab; a plain block if ever asked.
+        Platform.POSHMARK, Platform.ETSY, Platform.SWAPPA -> {
+            buildString {
+                appendLine(fullTitle.take(titleCharLimit))
+                if (item.description.isNotBlank()) appendLine(item.description)
+                append("\$${" %.2f".format(price).trim()}")
+            }
+        }
     }
 }
 
@@ -167,3 +186,13 @@ private fun Condition.toFacebookCondition(): String =
         Condition.FAIR -> "Used – Fair"
         Condition.POOR -> "Used – Fair"
     }
+
+/**
+ * Marketplaces whose listings Shelf Snap prices only from search results. Their terms bar automated
+ * reading, so no page reader, in-app or cloud, opens their pages.
+ */
+val SEARCH_ONLY_MARKETPLACES: Set<String> =
+    Platform.entries
+        .filter { !it.crossList }
+        .map { it.key }
+        .toSet()

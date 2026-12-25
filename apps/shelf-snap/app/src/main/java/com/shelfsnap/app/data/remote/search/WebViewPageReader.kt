@@ -12,6 +12,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,6 +53,7 @@ class WebViewPageReader
     constructor(
         @ApplicationContext private val context: Context,
         private val jina: JinaReaderService,
+        private val tray: ResearchTabTracker,
     ) : PageReaderService {
         private val live = Semaphore(MAX_LIVE_PAGES)
         private val hostLock = Mutex()
@@ -64,18 +68,34 @@ class WebViewPageReader
             maxChars: Int,
         ): String? {
             val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
+            if (isSearchOnlyMarketplace(pageUrl)) return null.also { diagnoses[pageUrl] = "not opened: this marketplace is priced from search results only" }
             if (marketplaceHostKey(pageUrl) == "ebay") {
                 val jinaKey = apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }
-                diagnoses[pageUrl] = if (jinaKey == null) "eBay pages aren't opened in the in-app browser, and no Jina key is saved" else "eBay page read with Jina"
-                return jinaKey?.let { jina.read(pageUrl, it, maxChars) }
+                if (jinaKey == null) {
+                    diagnoses[pageUrl] = "eBay pages aren't opened in the in-app browser, and no Jina key is saved"
+                    return null
+                }
+                val text = jina.read(pageUrl, jinaKey, maxChars)
+                diagnoses[pageUrl] =
+                    "eBay pages aren't opened in the in-app browser; sent to Jina, which " +
+                    (text?.let { "returned ${it.trim().length} chars" } ?: "returned nothing")
+                return text
             }
             return live.withPermit {
                 waitForHost(host)
+                tray.opening(pageUrl)
                 val started = System.currentTimeMillis()
                 val load = PageLoad()
                 val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { withContext(Dispatchers.Main) { load(pageUrl, load) } }
                 diagnoses[pageUrl] = load.describe(json, System.currentTimeMillis() - started)
-                json?.let { parseListingPage(it).toReaderText(maxChars) }?.takeIf { it.isNotBlank() }
+                val data = json?.let { parseListingPage(it) }
+                val botCheck = data?.text?.lowercase()?.let { page -> BOT_CHECK_PHRASES.firstOrNull { it in page } }
+                val (state, note) = trayStateForRead(load.httpStatus, data, botCheck)
+                tray.finished(pageUrl, data?.title.orEmpty(), state, data?.price, note)
+                val text = data?.toReaderText(maxChars)?.takeIf { it.isNotBlank() }
+                // A listing the site says is gone (Mercari answers HTTP 410 "Not Available") isn't
+                // a live listing, though the page has text: say so in words the listing check knows.
+                if (load.httpStatus in GONE_STATUSES) goneListingText(load.httpStatus ?: 0) else text
             }
         }
 
@@ -129,6 +149,7 @@ class WebViewPageReader
             suspendCancellableCoroutine { cont ->
                 val main = Handler(Looper.getMainLooper())
                 val view = WebView(context)
+                useReaderProfile(view)
                 var done = false
 
                 fun finish(result: String?) {
@@ -220,6 +241,18 @@ class WebViewPageReader
                 }
             }
 
+        /**
+         * Puts the hidden reader in a browser profile of its own, where the device supports it, so
+         * a site you sign in to in the research tray's browser doesn't sign the reader in too.
+         */
+        private fun useReaderProfile(view: WebView) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+            runCatching {
+                ProfileStore.getInstance().getOrCreateProfile(READER_PROFILE)
+                WebViewCompat.setProfile(view, READER_PROFILE)
+            }.onFailure { Log.w(TAG, "Reader profile not set: ${it.javaClass.simpleName}") }
+        }
+
         /** At the time limit, takes whatever the page has rather than nothing. */
         private fun extractOrGiveUp(
             view: WebView,
@@ -230,6 +263,7 @@ class WebViewPageReader
 
         private companion object {
             const val TAG = "WebViewPageReader"
+            const val READER_PROFILE = "shelfsnap-research-reader"
             const val MAX_LIVE_PAGES = 3
             const val SAME_HOST_GAP_MS = 1_500L
             const val PAGE_TIMEOUT_MS = 15_000L
@@ -240,6 +274,7 @@ class WebViewPageReader
             const val WIDTH_PX = 1080
             const val HEIGHT_PX = 2400
             const val MAX_ERROR_CHARS = 60
+            val GONE_STATUSES = setOf(404, 410)
             const val MILLIS_PER_SECOND = 1_000.0
             val BOT_CHECK_PHRASES =
                 listOf(
@@ -254,6 +289,15 @@ class WebViewPageReader
                 )
         }
     }
+
+/**
+ * The reader text for a listing the site says is gone. It starts with [GONE_LISTING_MARK], which the
+ * listing check sets aside as a dead listing rather than as a blocked page.
+ */
+internal fun goneListingText(status: Int): String = "$GONE_LISTING_MARK the site answered HTTP $status (page not found), so it was sold or removed."
+
+/** Starts the reader text of a listing the site says is gone. */
+const val GONE_LISTING_MARK = "This listing is gone:"
 
 /** Stands in for a reader key when the in-app browser is the reader: it needs none. */
 const val IN_APP_READER_KEY = "in-app-browser"

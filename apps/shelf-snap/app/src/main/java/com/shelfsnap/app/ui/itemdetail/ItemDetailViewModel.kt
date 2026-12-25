@@ -7,6 +7,7 @@ import com.shelfsnap.app.data.listing.ListingCopyGenerator
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.ListingStatus
+import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformListing
 import com.shelfsnap.app.data.model.VisionModel
@@ -14,6 +15,12 @@ import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.model.displayTitleFallback
 import com.shelfsnap.app.data.remote.MarketResearchOutcome
 import com.shelfsnap.app.data.remote.MarketResearchProgressTracker
+import com.shelfsnap.app.data.remote.addingPage
+import com.shelfsnap.app.data.remote.cantUsePageReason
+import com.shelfsnap.app.data.remote.droppingPage
+import com.shelfsnap.app.data.remote.search.ListingPageData
+import com.shelfsnap.app.data.remote.search.ResearchTabSession
+import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -22,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /** Tabs in the v2 item-detail screen. */
@@ -38,6 +47,8 @@ data class ItemDetailUiState(
     val isDeleted: Boolean = false,
     val error: String? = null,
     val message: String? = null,
+    /** What the last add or drop in the research tray did, shown under the tray. */
+    val trayMessage: String? = null,
     val navigateToListingSummary: Boolean = false,
     val refiningPlatforms: Set<String> = emptySet(),
     val isRefiningAll: Boolean = false,
@@ -74,9 +85,16 @@ class ItemDetailViewModel
     constructor(
         private val repository: ItemRepository,
         private val marketResearchProgressTracker: MarketResearchProgressTracker,
+        private val researchTabTracker: ResearchTabTracker,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(ItemDetailUiState())
+
+        /** Tray edits save one at a time; see [saveResearch]. */
+        private val trayEdits = Mutex()
         val uiState: StateFlow<ItemDetailUiState> = _uiState.asStateFlow()
+
+        /** The research tray of the run in flight: the pages the in-app browser has open or has read. */
+        val liveTray: StateFlow<ResearchTabSession?> = researchTabTracker.session
 
         init {
             // A research run outlives this screen (see researchPrice), so the screen follows the
@@ -215,6 +233,8 @@ class ItemDetailViewModel
             val current = currentEditedItem() ?: return
             if (marketResearchProgressTracker.state.value?.itemId == current.id) return
             _uiState.update { it.copy(isResearching = true, error = null) }
+            researchTabTracker.start(current.id)
+            _uiState.update { it.copy(trayMessage = null) }
             marketResearchProgressTracker.launchResearch(current.id) { onProgress ->
                 val outcome =
                     try {
@@ -231,6 +251,57 @@ class ItemDetailViewModel
                         MarketResearchOutcome(current.id, error = "Research failed: ${e.message ?: e.javaClass.simpleName}")
                     }
                 marketResearchProgressTracker.publish(outcome)
+            }
+        }
+
+        /**
+         * Adds the listing page you opened from the research tray to the price, when it shows a
+         * price Shelf Snap can use, and says what happened.
+         */
+        fun useListingPage(
+            url: String,
+            data: ListingPageData?,
+        ) {
+            val item = _uiState.value.item ?: return
+            // The run saves its own result when it ends, which would drop a page added meanwhile.
+            if (_uiState.value.isResearching) {
+                _uiState.update { it.copy(trayMessage = "Pages can be added once the research finishes.") }
+                return
+            }
+            val reason = cantUsePageReason(url, data)
+            if (reason != null || data == null) {
+                _uiState.update { it.copy(trayMessage = reason) }
+                return
+            }
+            saveResearch(item.id, { it.addingPage(url, data) }) { research ->
+                "Added at $%.2f. The price is now $%.2f.".format(data.price, research.averageSoldPrice)
+            }
+        }
+
+        /** Drops a listing from the price, from the research tray. */
+        fun dropListing(url: String) {
+            val item = _uiState.value.item ?: return
+            if (_uiState.value.isResearching) return
+            saveResearch(item.id, { it.droppingPage(url) }) { research ->
+                if (research.comps.isEmpty()) "Dropped. No listings are left to price from." else "Dropped. The price is now $%.2f.".format(research.averageSoldPrice)
+            }
+        }
+
+        /**
+         * Saves one tray edit. Edits run one at a time, each on the research the last one saved, so
+         * two quick drops don't each start from the same research and undo each other (Codex on #256).
+         */
+        private fun saveResearch(
+            itemId: Long,
+            edit: (MarketResearch) -> MarketResearch,
+            message: (MarketResearch) -> String,
+        ) {
+            viewModelScope.launch {
+                trayEdits.withLock {
+                    val current = _uiState.value.item?.takeIf { it.id == itemId } ?: return@withLock
+                    val saved = repository.saveMarketResearch(itemId, edit(current.marketResearch)) ?: return@withLock
+                    _uiState.update { it.copy(item = it.item?.copy(marketResearch = saved.marketResearch), trayMessage = message(saved.marketResearch)) }
+                }
             }
         }
 
