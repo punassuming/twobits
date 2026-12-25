@@ -16,8 +16,8 @@ android {
         applicationId = "com.shelfsnap.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1034008
-        versionName = "1.34.8"
+        versionCode = 1034009
+        versionName = "1.34.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
