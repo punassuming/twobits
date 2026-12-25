@@ -28,6 +28,9 @@ import com.twobits.agent.compactEvidenceJson
 import com.twobits.agent.dollarAmounts
 import com.twobits.agent.stringArg
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -325,16 +328,21 @@ class SearchAllMarketplacesTool(
     ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
+        // The marketplaces are searched at once: one at a time took 65 s on the Dec 25 phone run,
+        // since each search can wait on Google to release its result links.
+        val outcomes =
+            coroutineScope {
+                AGENT_MARKETPLACES.entries
+                    .map { (key, site) ->
+                        async {
+                            val place = Platform.fromKey(key)?.displayName ?: key
+                            key to runCatching { searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query) }.getOrNull()
+                        }
+                    }.awaitAll()
+            }
+        val failures = outcomes.count { it.second == null }
         val byMarketplace = linkedMapOf<String, List<Evidence>>()
-        var failures = 0
-        AGENT_MARKETPLACES.forEach { (key, site) ->
-            val place = Platform.fromKey(key)?.displayName ?: key
-            val outcome =
-                runCatching { searchAndRecord(backend, spec.name, "$query site:$site", context, place = place, shownQuery = query) }
-                    .getOrElse {
-                        failures++
-                        null
-                    }
+        outcomes.forEach { (key, outcome) ->
             val ids =
                 (outcome as? ToolOutcome.Ok)
                     ?.result
@@ -433,14 +441,15 @@ class ReadPageTool(
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
         val marketplace = platformName(record)
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
+        val detail = reader.lastDiagnosis(record.url)
         if (text == null) {
-            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = "the reader returned nothing", unreadable = true))
+            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = "the reader returned nothing", unreadable = true, detail = detail))
             return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
         }
         val reason = rejectionReason(text)
         val unreadable = isUnreadablePage(text)
         val pagePrice = pageDataPrice(text)
-        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable, pagePrice = pagePrice))
+        onOutcome(PageReadOutcome(marketplace, record.url, verified = reason == null, reason = reason, unreadable = unreadable, pagePrice = pagePrice, detail = detail))
         val label = shortLabel(record.title, max = TITLE_LABEL_CHARS)
         if (unreadable) {
             // A blocked or sign-in page says nothing about the listing. Keep the search snippet

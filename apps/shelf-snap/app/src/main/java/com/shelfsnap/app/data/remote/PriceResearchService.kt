@@ -814,6 +814,7 @@ class PriceResearchService
                                                             Platform.fromKey(merged[i].platformKey ?: "")?.displayName ?: "listing"
                                                         val readStartedAtMs = System.currentTimeMillis()
                                                         val text = reader.read(merged[i].url, readerKey) ?: ""
+                                                        val detail = reader.lastDiagnosis(merged[i].url)
                                                         debugLogStore.record(
                                                             DebugLogEntry(
                                                                 timestampMs = System.currentTimeMillis(),
@@ -822,7 +823,7 @@ class PriceResearchService
                                                                 endpoint = "${activeReaderProvider.key}-reader",
                                                                 requestSummary = merged[i].url,
                                                                 success = text.isNotEmpty(),
-                                                                responseSnippet = "${text.length} chars",
+                                                                responseSnippet = detail ?: "${text.length} chars",
                                                                 durationMs = System.currentTimeMillis() - readStartedAtMs,
                                                             ),
                                                         )
@@ -855,6 +856,7 @@ class PriceResearchService
                                                                 reason = rejectionReason,
                                                                 unreadable = isUnreadablePage(text),
                                                                 pagePrice = pageDataPrice(text),
+                                                                detail = detail,
                                                             )
                                                     }
                                                 }.map { it.await() }

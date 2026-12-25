@@ -165,6 +165,23 @@ class DeepResearchReplayTest {
         )
     }
 
+    @Test
+    fun dec25MatchesTheModelNeverOpenedAreReadInCode() {
+        // Dec 25: every match came from the model-number search and the model opened none, so
+        // the in-app browser never saw them. Code now opens unpriced matches before pricing.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U", readsMatches = false)
+        val result = replay(model, inAppBrowser = true)
+
+        val opened =
+            result.research.debug!!
+                .pageOutcomes
+                .filter { marketplaceHostKey(it.url) == "mercari" && it.pagePrice != null }
+        assertTrue(opened.isNotEmpty())
+        assertTrue(opened.all { it.detail == "replay page" })
+        assertTrue(result.research.comps.any { it.platformKey == "mercari" && it.price == 21.0 })
+        assertNotNull(result.suggestedValue)
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
@@ -312,6 +329,8 @@ class DeepResearchReplayTest {
         private val fixture: Fixture,
         private val inAppBrowser: Boolean = false,
     ) : PageReaderService {
+        override fun lastDiagnosis(pageUrl: String): String? = "replay page".takeIf { inAppBrowser }
+
         private val byUrl =
             fixture.search
                 .flatMap { (_, organic) -> organic.map { it.asJsonObject } }
@@ -356,6 +375,8 @@ class DeepResearchReplayTest {
         private val statePrices: Boolean = true,
         /** When set, one search_all_marketplaces call with these words replaces the per-site searches. */
         private val followUp: String? = null,
+        /** False for a model that never opens a match, as on the Dec 25 phone run. */
+        private val readsMatches: Boolean = true,
     ) : ModelAdapter,
         ModelConversation {
         private val pending = ArrayDeque<Triple<String, String, Double?>>()
@@ -430,7 +451,7 @@ class DeepResearchReplayTest {
                             matchWhen(title) && !Regex("(?i)lot|pack|parts|tv \\(|tv with").containsMatchIn(title) ->
                                 "match".also {
                                     matches.add(id)
-                                    if (price == null) toRead.add(id)
+                                    if (price == null && readsMatches) toRead.add(id)
                                 }
                             title.contains("Sony", ignoreCase = true) &&
                                 title.contains("remote", ignoreCase = true) &&

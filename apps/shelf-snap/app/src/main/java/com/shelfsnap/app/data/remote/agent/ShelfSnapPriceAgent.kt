@@ -31,12 +31,17 @@ import com.twobits.agent.ModelPrice
 import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.agent.OpenAiResponsesConfig
 import com.twobits.agent.StepKind
+import com.twobits.agent.ToolContext
+import com.twobits.agent.ToolOutcome
 import com.twobits.agent.TraceStep
 import com.twobits.agent.Verdict
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -128,7 +133,10 @@ class ShelfSnapPriceAgent
                     onProgress = { label -> onProgress(progressFor(label, seed)) },
                     onEvent = { event -> logEvent(event, request, usage) },
                 )
-            if (run.finished) relinkJudgedRedirects(request, run.evidence)
+            if (run.finished) {
+                relinkJudgedRedirects(request, run.evidence)
+                readUnpricedMatches(request, run, usage, agentReads, onProgress)
+            }
             val result =
                 if (run.finished) {
                     buildDeepResearchResult(run, seed)
@@ -159,6 +167,82 @@ class ShelfSnapPriceAgent
             val resolved = runCatching { backend.resolveLater(pending.map { it.url }) }.getOrDefault(emptyMap())
             pending.forEach { record ->
                 resolved[record.url]?.let { address -> evidence.relink(record.id, address, marketplaceKeyFromUrl(address)) }
+            }
+        }
+
+        /**
+         * Opens, in code, the cited matches that still have no price, so the page reader can
+         * price them. On the Dec 25 Sony remote run all 6 matches came from a later
+         * model-number search and the model never opened one, so the in-app browser, which had
+         * only read the first searches' results, was never pointed at the listings that mattered.
+         * Matches come before near matches; at most [MAX_CODE_READS] pages.
+         */
+        private suspend fun readUnpricedMatches(
+            request: DeepResearchRequest,
+            run: AgentRunResult,
+            usage: UsageTally,
+            agentReads: MutableList<PageReadOutcome>,
+            onProgress: (ResearchProgress) -> Unit,
+        ) {
+            val readerProvider = request.readerProvider ?: return
+            val readerKey = request.readerKey?.takeIf { it.isNotBlank() } ?: return
+            if (request.workerSearchUrl != null) return
+            val evidence = run.evidence
+            val cited =
+                run.finish
+                    ?.getAsJsonArray("matches")
+                    ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }
+                    .orEmpty()
+            val alreadyRead = agentReads.map { it.url }.toSet()
+            val verdicts = evidence.verdicts()
+            val candidates =
+                evidence
+                    .all()
+                    .filter { record ->
+                        val verdict = verdicts[record.id]?.verdict
+                        (record.id in cited || verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH) &&
+                            !isSearchRedirect(record.url) &&
+                            record.url !in alreadyRead &&
+                            !record.pageVerified &&
+                            (AGENT_EBAY_FOLLOW_UPS_ALLOWED || record.platform != "ebay") &&
+                            confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
+                            singleAmountInText(record) == null
+                    }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
+                    .take(MAX_CODE_READS)
+            if (candidates.isEmpty()) return
+            onProgress(ResearchProgress(ResearchProgress.Phase.VERIFYING, "Opening ${candidates.size} matched listings to read their prices"))
+            val tool =
+                ReadPageTool(
+                    reader = pageReaderResolver.resolve(readerProvider),
+                    readerKey = readerKey,
+                    readerLabel = readerProvider.readerLabel,
+                    rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                    onOutcome = { agentReads.add(it) },
+                )
+            val context = ToolContext(evidence)
+            coroutineScope {
+                candidates
+                    .map { record ->
+                        async {
+                            val started = System.currentTimeMillis()
+                            val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
+                            val failed = outcome !is ToolOutcome.Ok
+                            usage.add(readerProvider.readerLabel, failed = if (failed) 1 else 0)
+                            val detail = agentReads.lastOrNull { it.url == record.url }?.detail
+                            debugLogStore.record(
+                                DebugLogEntry(
+                                    timestampMs = System.currentTimeMillis(),
+                                    type = DebugLogEntryType.SERVICE_CALL,
+                                    op = "price-agent-read-match",
+                                    endpoint = readerProvider.readerLabel,
+                                    requestSummary = record.url,
+                                    success = !failed,
+                                    responseSnippet = detail?.take(LOG_SUMMARY_CHARS),
+                                    durationMs = System.currentTimeMillis() - started,
+                                ),
+                            )
+                        }
+                    }.awaitAll()
             }
         }
 
@@ -380,6 +464,7 @@ class ShelfSnapPriceAgent
             const val SEED_SOURCE = "seed"
             const val DEBUG_PROMPT_CHARS = 800
             const val LOG_SUMMARY_CHARS = 300
+            const val MAX_CODE_READS = 6
             const val DEEP_RESEARCH_SERVICE = "OpenAI (Deep research)"
         }
     }

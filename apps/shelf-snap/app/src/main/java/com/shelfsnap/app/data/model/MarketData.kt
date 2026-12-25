@@ -162,6 +162,8 @@ data class PageReadOutcome(
     val unreadable: Boolean = false,
     /** The price the page's own listing data gave (in-app browser only), or null. */
     val pagePrice: Double? = null,
+    /** What the reader saw, e.g. "loaded in 3.1 s · HTTP 403 · 812 chars", when it can say. */
+    val detail: String? = null,
 )
 
 /**

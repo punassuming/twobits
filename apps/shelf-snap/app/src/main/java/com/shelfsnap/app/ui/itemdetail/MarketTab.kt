@@ -610,6 +610,14 @@ private fun PageOutcomeRow(outcome: PageReadOutcome) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // What the reader saw on this page: load time, HTTP status, timeout, listing data.
+            outcome.detail?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

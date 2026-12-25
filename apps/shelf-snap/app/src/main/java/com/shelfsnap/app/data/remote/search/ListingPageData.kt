@@ -28,6 +28,49 @@ data class ListingPageData(
 )
 
 /**
+ * A few words on what a page held, for Debug info: its title, how much listing data it carried
+ * and the price it gave, e.g. `"Sony RMF-TX520U" · 2 JSON-LD, 1 product · price $18.00 · 1,830 chars`.
+ */
+fun describeListingPage(json: String): String {
+    val root =
+        runCatching {
+            val parsed = JsonParser.parseString(json)
+            if (parsed.isJsonPrimitive) JsonParser.parseString(parsed.asString).asJsonObject else parsed.asJsonObject
+        }.getOrNull() ?: return "the page gave nothing back"
+    root.get("error").stringOrNull()?.let { return "the page's script failed" }
+    val scripts = runCatching { root.getAsJsonArray("jsonld").size() }.getOrDefault(0)
+    val products = runCatching { root.getAsJsonArray("jsonld").mapNotNull { it.stringOrNull() }.sumOf { products(it).size } }.getOrDefault(0)
+    val data = parseListingPage(json)
+    val title =
+        root
+            .get("title")
+            .stringOrNull()
+            .orEmpty()
+            .trim()
+            .take(DIAG_TITLE_CHARS)
+    val textChars =
+        root
+            .get("text")
+            .stringOrNull()
+            .orEmpty()
+            .trim()
+            .length
+    val price =
+        data.price?.let {
+            val shown = String.format(Locale.US, "%.2f", it)
+            if (data.currency == null || data.currency.equals("USD", ignoreCase = true)) "price \$$shown" else "price $shown ${data.currency}"
+        } ?: "no listing price"
+    return listOfNotNull(
+        title.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
+        "$scripts JSON-LD, $products product${if (products == 1) "" else "s"}",
+        price,
+        "$textChars chars",
+    ).joinToString(" · ")
+}
+
+private const val DIAG_TITLE_CHARS = 60
+
+/**
  * Reads the JSON that [LISTING_EXTRACT_SCRIPT] returns from a page: `title`, `jsonld` (each JSON-LD
  * script's text), `meta` (meta tags by property or name) and `text` (the page's visible text).
  * Never throws; a page with none of it gives an empty [ListingPageData].
@@ -68,12 +111,12 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
             ?.takeIf { meta["twitter:label1"].orEmpty().contains("price", ignoreCase = true) && it.trim().startsWith("$") }
             ?.let(::priceNumber)
     val metaPrice =
-        listOf("product:price:amount", "og:price:amount")
+        listOf("product:price:amount", "og:price:amount", "itemprop:price")
             .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) } ?: twitterPrice
     return ListingPageData(
         title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull(),
         price = product?.price ?: metaPrice,
-        currency = product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"],
+        currency = product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null },
         condition = product?.condition,
         availability = product?.availability,
         text = obj.get("text").stringOrNull().orEmpty(),
@@ -279,6 +322,14 @@ const val LISTING_EXTRACT_SCRIPT = """
       var k = m.getAttribute('property') || m.getAttribute('name');
       if (k && !(k in meta)) meta[k] = m.getAttribute('content') || '';
     });
+    // schema.org microdata (itemprop="price"), which some listing pages use instead of JSON-LD.
+    var mp = document.querySelector('[itemprop="price"]');
+    if (mp && !('product:price:amount' in meta)) {
+      var v = mp.getAttribute('content') || mp.textContent || '';
+      if (v) meta['itemprop:price'] = v.trim().slice(0, 40);
+    }
+    var mc = document.querySelector('[itemprop="priceCurrency"]');
+    if (mc && !('product:price:currency' in meta)) meta['itemprop:pricecurrency'] = (mc.getAttribute('content') || mc.textContent || '').trim().slice(0, 8);
     var text = (document.body && document.body.innerText) || '';
     return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000) });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
