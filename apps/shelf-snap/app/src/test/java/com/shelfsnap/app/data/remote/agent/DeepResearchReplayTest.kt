@@ -178,6 +178,8 @@ class DeepResearchReplayTest {
                 .filter { marketplaceHostKey(it.url) == "mercari" && it.pagePrice != null }
         assertTrue(opened.isNotEmpty())
         assertTrue(opened.all { it.detail == "replay page" })
+        // The reads count in the run's totals.
+        assertTrue(result.research.deepResearch!!.pageReads >= opened.size)
         assertTrue(result.research.comps.any { it.platformKey == "mercari" && it.price == 21.0 })
         assertNotNull(result.suggestedValue)
     }

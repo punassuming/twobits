@@ -133,19 +133,22 @@ class ShelfSnapPriceAgent
                     onProgress = { label -> onProgress(progressFor(label, seed)) },
                     onEvent = { event -> logEvent(event, request, usage) },
                 )
-            if (run.finished) {
-                relinkJudgedRedirects(request, run.evidence)
-                readUnpricedMatches(request, run, usage, agentReads, onProgress)
-            }
-            val result =
+            val finalRun =
                 if (run.finished) {
-                    buildDeepResearchResult(run, seed)
+                    relinkJudgedRedirects(request, run.evidence)
+                    readUnpricedMatches(request, run, usage, agentReads, onProgress)
+                } else {
+                    run
+                }
+            val result =
+                if (finalRun.finished) {
+                    buildDeepResearchResult(finalRun, seed)
                 } else {
                     fallback(request, seed, run, usage)
                 }
             val totals = usage.list()
             debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
-            return result.withDebug(seed, run, request, startedAt, totals, agentReads.toList())
+            return result.withDebug(seed, finalRun, request, startedAt, totals, synchronized(agentReads) { agentReads.toList() })
         }
 
         /**
@@ -175,7 +178,9 @@ class ShelfSnapPriceAgent
          * price them. On the Dec 25 Sony remote run all 6 matches came from a later
          * model-number search and the model never opened one, so the in-app browser, which had
          * only read the first searches' results, was never pointed at the listings that mattered.
-         * Matches come before near matches; at most [MAX_CODE_READS] pages.
+         * Matches come before near matches; at most [MAX_CODE_READS] pages. The in-app browser
+         * reads on the phone for nothing; a paid reader gets only what's left of the run's page
+         * reads and cost cap. Returns the run with these reads counted in its totals.
          */
         private suspend fun readUnpricedMatches(
             request: DeepResearchRequest,
@@ -183,17 +188,28 @@ class ShelfSnapPriceAgent
             usage: UsageTally,
             agentReads: MutableList<PageReadOutcome>,
             onProgress: (ResearchProgress) -> Unit,
-        ) {
-            val readerProvider = request.readerProvider ?: return
-            val readerKey = request.readerKey?.takeIf { it.isNotBlank() } ?: return
-            if (request.workerSearchUrl != null) return
+        ): AgentRunResult {
+            val readerProvider = request.readerProvider ?: return run
+            val readerKey = request.readerKey?.takeIf { it.isNotBlank() } ?: return run
+            if (request.workerSearchUrl != null) return run
+            val free = readerProvider == ReaderProvider.IN_APP
+            val readCost = if (free) 0.0 else READ_COST_USD
+            val allowed =
+                if (free) {
+                    MAX_CODE_READS
+                } else {
+                    val byReads = request.budget.maxPageReads - run.pageReads
+                    val byCost = ((request.budget.maxCostUsd - run.costUsd) / readCost).toInt()
+                    minOf(MAX_CODE_READS, byReads, byCost)
+                }
+            if (allowed <= 0) return run
             val evidence = run.evidence
             val cited =
                 run.finish
                     ?.getAsJsonArray("matches")
                     ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }
                     .orEmpty()
-            val alreadyRead = agentReads.map { it.url }.toSet()
+            val alreadyRead = synchronized(agentReads) { agentReads.map { it.url }.toSet() }
             val verdicts = evidence.verdicts()
             val candidates =
                 evidence
@@ -208,27 +224,33 @@ class ShelfSnapPriceAgent
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
                             singleAmountInText(record) == null
                     }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
-                    .take(MAX_CODE_READS)
-            if (candidates.isEmpty()) return
+                    .take(allowed)
+            if (candidates.isEmpty()) return run
             onProgress(ResearchProgress(ResearchProgress.Phase.VERIFYING, "Opening ${candidates.size} matched listings to read their prices"))
-            val tool =
-                ReadPageTool(
-                    reader = pageReaderResolver.resolve(readerProvider),
-                    readerKey = readerKey,
-                    readerLabel = readerProvider.readerLabel,
-                    rejectionReason = priceResearchService::confirmedListingRejectionReason,
-                    onOutcome = { agentReads.add(it) },
-                )
+            val reader = pageReaderResolver.resolve(readerProvider)
             val context = ToolContext(evidence)
             coroutineScope {
                 candidates
                     .map { record ->
                         async {
                             val started = System.currentTimeMillis()
+                            var read: PageReadOutcome? = null
+                            val tool =
+                                ReadPageTool(
+                                    reader = reader,
+                                    readerKey = readerKey,
+                                    readerLabel = readerProvider.readerLabel,
+                                    rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                                    onOutcome = {
+                                        read = it
+                                        agentReads.add(it)
+                                    },
+                                    readCostUsd = readCost,
+                                )
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
                             val failed = outcome !is ToolOutcome.Ok
                             usage.add(readerProvider.readerLabel, failed = if (failed) 1 else 0)
-                            val detail = agentReads.lastOrNull { it.url == record.url }?.detail
+                            val detail = read?.detail
                             debugLogStore.record(
                                 DebugLogEntry(
                                     timestampMs = System.currentTimeMillis(),
@@ -244,6 +266,13 @@ class ShelfSnapPriceAgent
                         }
                     }.awaitAll()
             }
+            val reads = candidates.size
+            return run.copy(
+                toolCalls = run.toolCalls + reads,
+                pageReads = run.pageReads + reads,
+                costUsd = run.costUsd + reads * readCost,
+                toolCallsByName = run.toolCallsByName + ("read_page" to (run.toolCallsByName["read_page"] ?: 0) + reads),
+            )
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.readerLabel

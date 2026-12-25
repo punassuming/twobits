@@ -9,7 +9,7 @@
 ### Fixes
 
 **Deep research** — fixes from the Dec 25 in-app reader run:
-* matched listings with no price are now opened and read before pricing
+* matched listings with no price are now opened and read before pricing, within the run's limits
 * the model-number search runs on all marketplaces at once, not one by one
 * Craigslist's Google links get a long enough wait to resolve
 * Debug info shows what the page reader saw on each page
