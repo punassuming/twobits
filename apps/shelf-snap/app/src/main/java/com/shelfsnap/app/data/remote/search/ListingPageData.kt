@@ -322,14 +322,20 @@ const val LISTING_EXTRACT_SCRIPT = """
       var k = m.getAttribute('property') || m.getAttribute('name');
       if (k && !(k in meta)) meta[k] = m.getAttribute('content') || '';
     });
-    // schema.org microdata (itemprop="price"), which some listing pages use instead of JSON-LD.
-    var mp = document.querySelector('[itemprop="price"]');
-    if (mp && !('product:price:amount' in meta)) {
-      var v = mp.getAttribute('content') || mp.textContent || '';
-      if (v) meta['itemprop:price'] = v.trim().slice(0, 40);
+    // schema.org microdata, which some listing pages use instead of JSON-LD: only the first
+    // Product's own price, never one inside a related product nested in it.
+    var prod = document.querySelector('[itemscope][itemtype*="schema.org/Product"]');
+    if (prod && !('product:price:amount' in meta)) {
+      var own = function (el) { return el.closest('[itemscope][itemtype*="schema.org/Product"]') === prod; };
+      var mp = Array.prototype.filter.call(prod.querySelectorAll('[itemprop="price"]'), own)[0];
+      if (mp) {
+        var v = mp.getAttribute('content') || mp.textContent || '';
+        if (v) meta['itemprop:price'] = v.trim().slice(0, 40);
+        var scope = mp.closest('[itemscope]') || prod;
+        var mc = Array.prototype.filter.call(scope.querySelectorAll('[itemprop="priceCurrency"]'), own)[0];
+        if (mc) meta['itemprop:pricecurrency'] = (mc.getAttribute('content') || mc.textContent || '').trim().slice(0, 8);
+      }
     }
-    var mc = document.querySelector('[itemprop="priceCurrency"]');
-    if (mc && !('product:price:currency' in meta)) meta['itemprop:pricecurrency'] = (mc.getAttribute('content') || mc.textContent || '').trim().slice(0, 8);
     var text = (document.body && document.body.innerText) || '';
     return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000) });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
