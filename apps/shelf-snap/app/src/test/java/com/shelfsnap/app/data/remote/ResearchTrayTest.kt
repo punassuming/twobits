@@ -115,6 +115,8 @@ class ResearchTrayTest {
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "CAD")))
         assertNotNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0)))
         assertNotNull(cantUsePageReason("https://example.com/remote", ListingPageData(price = 20.0)))
+        // A marketplace search page isn't a listing, even when it shows a price.
+        assertNotNull(cantUsePageReason("https://www.mercari.com/search/?keyword=sony+remote", ListingPageData(price = 20.0)))
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.remote.agent.perPlatformPrices
 import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
+import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.marketplaceName
 
 /**
@@ -89,6 +90,8 @@ internal fun cantUsePageReason(
         key == null || Platform.fromKey(key) == null -> "This page isn't on a marketplace Shelf Snap prices from."
         // eBay data stays as it is until eBay answers about its terms.
         key == "ebay" -> "eBay pages can't be added for now."
+        // A search, category or shop page can show another item's price (Codex on #256).
+        marketplaceKeyFromUrl(url) == null -> "This isn't a single listing. Open the listing itself, then add it."
         data?.price == null -> "This page shows no listing price to add."
         data.currency != null && !data.currency.equals("USD", ignoreCase = true) -> "This listing isn't priced in US dollars."
         else -> null

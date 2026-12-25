@@ -12,6 +12,7 @@
 * pages can be added or dropped once the research finishes, and a listing added again keeps a proven sale
 * quick drops one after another all count
 * a page you added and then dropped stays in the tray, so you can add it again
+* only a single listing can be added, not a search or shop page
 * the research reader keeps a browser profile of its own where the phone supports it, so your sign-ins stay out of its reads
 
 ### Improvements
