@@ -23,6 +23,8 @@ data class MarketComp(
     val soldAtEpoch: Long? = null,
     /** When this research saw the listing, epoch millis; null for research saved before this existed. */
     val observedAtEpoch: Long? = null,
+    /** True for a page you added from the research tray with "Use this page"; null otherwise. */
+    val addedByYou: Boolean? = null,
 )
 
 /**

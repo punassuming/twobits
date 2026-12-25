@@ -1,0 +1,160 @@
+package com.shelfsnap.app.data.remote
+
+import com.shelfsnap.app.data.model.Citation
+import com.shelfsnap.app.data.model.MarketComp
+import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.Platform
+import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.model.ResearchTab
+import com.shelfsnap.app.data.model.ResearchTabState
+import com.shelfsnap.app.data.model.RobustPriceStats
+import com.shelfsnap.app.data.remote.agent.perPlatformPrices
+import com.shelfsnap.app.data.remote.search.ListingPageData
+import com.shelfsnap.app.data.remote.search.marketplaceHostKey
+import com.shelfsnap.app.data.remote.search.marketplaceName
+
+/**
+ * The research tray after a run: every page Deep research opened, with how it counted. Built from
+ * the saved result, so it stays with the research: a listing the price uses, one you added, one
+ * set aside and why, one gone, one that waits for you (blocked or behind a sign-in), or one read
+ * with or without a price.
+ */
+internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
+    val comps = research.comps.filter { it.sourceUrl.isNotBlank() }.associateBy { it.sourceUrl }
+    val info = research.deepResearch
+    val setAside = (info?.rejected.orEmpty() + info?.unusableMatches.orEmpty()).associateBy { it.url }
+    val outcomes =
+        research.debug
+            ?.pageOutcomes
+            .orEmpty()
+            .associateBy { it.url }
+    val tabs =
+        outcomes.values.map { outcome ->
+            val comp = comps[outcome.url]
+            val aside = setAside[outcome.url]
+            val title = comp?.title ?: aside?.title ?: titleFromDetail(outcome.detail).orEmpty()
+            when {
+                comp != null -> usedTab(comp, outcome.marketplace)
+                aside != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = aside.reason)
+                outcome.reason?.contains("gone", ignoreCase = true) == true ->
+                    ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
+                outcome.unreadable -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NEEDS_YOU, note = outcome.reason)
+                outcome.pagePrice != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.PRICED, outcome.pagePrice)
+                outcome.verified -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NO_PRICE)
+                else -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = outcome.reason)
+            }
+        }
+    val added =
+        research.comps
+            .filter { it.addedByYou == true && it.sourceUrl !in outcomes }
+            .map { usedTab(it, marketplaceName(it.sourceUrl)) }
+    return tabs + added
+}
+
+private fun usedTab(
+    comp: MarketComp,
+    marketplace: String,
+): ResearchTab =
+    ResearchTab(
+        url = comp.sourceUrl,
+        marketplace = marketplace,
+        title = comp.title,
+        state = if (comp.addedByYou == true) ResearchTabState.ADDED else ResearchTabState.USED,
+        price = comp.price,
+    )
+
+/** The page title the reader's detail line quotes, e.g. `2.3 s · "Sony Voice Remote" · …`. */
+internal fun titleFromDetail(detail: String?): String? =
+    detail
+        ?.let { Regex("\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+        ?.substringBefore(" | ")
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+
+/** Why a page can't be added with "Use this page", or null when it can. */
+internal fun cantUsePageReason(
+    url: String,
+    data: ListingPageData?,
+): String? {
+    val key = marketplaceHostKey(url)
+    return when {
+        key == null || Platform.fromKey(key) == null -> "This page isn't on a marketplace Shelf Snap prices from."
+        // eBay data stays as it is until eBay answers about its terms.
+        key == "ebay" -> "eBay pages can't be added for now."
+        data?.price == null -> "This page shows no listing price to add."
+        data.currency != null && !data.currency.equals("USD", ignoreCase = true) -> "This listing isn't priced in US dollars."
+        else -> null
+    }
+}
+
+/**
+ * [research] with the page you added from the tray: it joins the listings the price is built
+ * from (in place of the same listing, if it was there), and leaves the set-aside lists.
+ */
+internal fun MarketResearch.addingPage(
+    url: String,
+    data: ListingPageData,
+    now: Long = System.currentTimeMillis(),
+): MarketResearch {
+    val price = requireNotNull(data.price) { "a page with a price" }
+    val sold = data.availability?.contains("sold", ignoreCase = true) == true
+    val existing = comps.firstOrNull { it.sourceUrl == url }
+    val comp =
+        MarketComp(
+            platformKey = marketplaceHostKey(url).orEmpty(),
+            title = data.title?.takeIf { it.isNotBlank() } ?: existing?.title ?: marketplaceName(url),
+            price = price,
+            sold = sold,
+            date = if (sold) "Sold" else "Active",
+            sourceUrl = url,
+            condition = data.condition ?: existing?.condition,
+            currency = data.currency ?: "USD",
+            observedAtEpoch = now,
+            addedByYou = true,
+        )
+    val kept = comps.filterNot { it.sourceUrl == url }
+    val info =
+        deepResearch?.copy(
+            rejected = deepResearch.rejected.filterNot { it.url == url },
+            unusableMatches = deepResearch.unusableMatches?.filterNot { it.url == url },
+        )
+    return copy(deepResearch = info).withComps(kept + comp)
+}
+
+/** [research] without the listing at [url]: it moves to the set-aside list, as dropped by you. */
+internal fun MarketResearch.droppingPage(url: String): MarketResearch {
+    val dropped = comps.firstOrNull { it.sourceUrl == url } ?: return this
+    val info =
+        deepResearch?.copy(
+            rejected =
+                deepResearch.rejected.filterNot { it.url == url } +
+                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU),
+        )
+    return copy(deepResearch = info).withComps(comps.filterNot { it.sourceUrl == url })
+}
+
+/** The reason a listing you dropped from the tray shows. */
+internal const val DROPPED_BY_YOU = "You dropped it from the price"
+
+/**
+ * [research] priced again from [comps] the way Deep research prices: the median of the sold comps
+ * (all comps when none sold), their middle half as the range, each platform's own median, and
+ * confidence from the comp count alone, since you checked these listings yourself.
+ */
+internal fun MarketResearch.withComps(comps: List<MarketComp>): MarketResearch {
+    val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
+    return copy(
+        comps = comps,
+        suggestedPrices = perPlatformPrices(comps),
+        averageSoldPrice = pricing?.median ?: 0.0,
+        lowPrice = pricing?.low ?: 0.0,
+        highPrice = pricing?.high ?: 0.0,
+        confidencePercent = confidenceFromComps(comps, modelConfidence = FULL_CONFIDENCE),
+        citations = comps.filter { it.sourceUrl.isNotBlank() }.map { Citation(label = it.title, url = it.sourceUrl) }.take(MAX_TRAY_CITATIONS),
+        soldDataUnavailable = comps.isNotEmpty() && comps.none { it.sold } && soldDataUnavailable,
+        deepResearch = deepResearch?.copy(variantRange = if (comps.isEmpty()) deepResearch.variantRange else null),
+    )
+}
+
+private const val FULL_CONFIDENCE = 100
+private const val MAX_TRAY_CITATIONS = 8

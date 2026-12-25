@@ -5,6 +5,7 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.remote.MarketResearchOutcome
 import com.shelfsnap.app.data.remote.MarketResearchProgressTracker
 import com.shelfsnap.app.data.remote.PriceResearchResult
+import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -60,12 +61,12 @@ class ItemDetailResearchTest {
             gate.await()
             PriceResearchResult(research = research, suggestedValue = 45.0)
         }
-        val vm = ItemDetailViewModel(repository, tracker)
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
         vm.load(7)
 
         vm.researchPrice()
         // Leaving the screen: the view model is gone, but the run carries on and saves itself.
-        val leftBehind = ItemDetailViewModel(repository, tracker)
+        val leftBehind = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
         gate.complete(Unit)
         awaitIdle()
         waitUntil {
@@ -91,7 +92,7 @@ class ItemDetailResearchTest {
         }
         awaitIdle()
 
-        val vm = ItemDetailViewModel(repository, tracker)
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
         vm.load(7)
 
         assertEquals("Search failed", vm.uiState.value.error)

@@ -12,6 +12,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,6 +53,7 @@ class WebViewPageReader
     constructor(
         @ApplicationContext private val context: Context,
         private val jina: JinaReaderService,
+        private val tray: ResearchTabTracker,
     ) : PageReaderService {
         private val live = Semaphore(MAX_LIVE_PAGES)
         private val hostLock = Mutex()
@@ -79,11 +83,16 @@ class WebViewPageReader
             }
             return live.withPermit {
                 waitForHost(host)
+                tray.opening(pageUrl)
                 val started = System.currentTimeMillis()
                 val load = PageLoad()
                 val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { withContext(Dispatchers.Main) { load(pageUrl, load) } }
                 diagnoses[pageUrl] = load.describe(json, System.currentTimeMillis() - started)
-                val text = json?.let { parseListingPage(it).toReaderText(maxChars) }?.takeIf { it.isNotBlank() }
+                val data = json?.let { parseListingPage(it) }
+                val botCheck = data?.text?.lowercase()?.let { page -> BOT_CHECK_PHRASES.firstOrNull { it in page } }
+                val (state, note) = trayStateForRead(load.httpStatus, data, botCheck)
+                tray.finished(pageUrl, data?.title.orEmpty(), state, data?.price, note)
+                val text = data?.toReaderText(maxChars)?.takeIf { it.isNotBlank() }
                 // A listing the site says is gone (Mercari answers HTTP 410 "Not Available") isn't
                 // a live listing, though the page has text: say so in words the listing check knows.
                 if (load.httpStatus in GONE_STATUSES) goneListingText(load.httpStatus ?: 0) else text
@@ -140,6 +149,7 @@ class WebViewPageReader
             suspendCancellableCoroutine { cont ->
                 val main = Handler(Looper.getMainLooper())
                 val view = WebView(context)
+                useReaderProfile(view)
                 var done = false
 
                 fun finish(result: String?) {
@@ -231,6 +241,18 @@ class WebViewPageReader
                 }
             }
 
+        /**
+         * Puts the hidden reader in a browser profile of its own, where the device supports it, so
+         * a site you sign in to in the research tray's browser doesn't sign the reader in too.
+         */
+        private fun useReaderProfile(view: WebView) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+            runCatching {
+                ProfileStore.getInstance().getOrCreateProfile(READER_PROFILE)
+                WebViewCompat.setProfile(view, READER_PROFILE)
+            }.onFailure { Log.w(TAG, "Reader profile not set: ${it.javaClass.simpleName}") }
+        }
+
         /** At the time limit, takes whatever the page has rather than nothing. */
         private fun extractOrGiveUp(
             view: WebView,
@@ -241,6 +263,7 @@ class WebViewPageReader
 
         private companion object {
             const val TAG = "WebViewPageReader"
+            const val READER_PROFILE = "shelfsnap-research-reader"
             const val MAX_LIVE_PAGES = 3
             const val SAME_HOST_GAP_MS = 1_500L
             const val PAGE_TIMEOUT_MS = 15_000L

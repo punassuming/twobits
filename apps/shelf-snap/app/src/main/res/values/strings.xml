@@ -287,4 +287,27 @@
     <string name="jina_setup_step_1">Go to jina.ai and create a free account</string>
     <string name="jina_setup_step_2">Open your dashboard and click API Keys</string>
     <string name="jina_setup_step_3">Copy your key, paste it in the field below, then tap Save</string>
+    <!-- Research tray: the pages Deep research opened in the in-app browser -->
+    <string name="research_tray_live_title">Research browser</string>
+    <string name="research_tray_live_hint">The in-app browser is reading these pages now. Tap one to see it.</string>
+    <plurals name="research_tray_title">
+        <item quantity="one">%1$d page opened</item>
+        <item quantity="other">%1$d pages opened</item>
+    </plurals>
+    <string name="research_tray_hint">Tap a page to see it. A page that needs you can be opened, signed in to and added with Use this page.</string>
+    <string name="research_tab_reading">Reading…</string>
+    <string name="research_tab_priced">Read · $%1$.2f from the page</string>
+    <string name="research_tab_no_price">Read, no price on the page</string>
+    <string name="research_tab_needs_you">Needs you: %1$s</string>
+    <string name="research_tab_needs_you_plain">Needs you: open it to see why</string>
+    <string name="research_tab_gone">Gone: sold or removed</string>
+    <string name="research_tab_used">Used in the price · $%1$.2f</string>
+    <string name="research_tab_set_aside">Set aside: %1$s</string>
+    <string name="research_tab_set_aside_plain">Set aside</string>
+    <string name="research_tab_added">Added by you · $%1$.2f</string>
+    <string name="research_tab_drop">Drop from the price</string>
+    <string name="research_browser_use">Use this page</string>
+    <string name="research_browser_close">Close</string>
+    <string name="research_browser_reading">Reading the page…</string>
+    <string name="research_browser_hint">Sign in here if the site asks. Nothing is added until you tap Use this page.</string>
 </resources>

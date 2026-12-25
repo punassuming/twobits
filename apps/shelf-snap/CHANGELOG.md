@@ -4,6 +4,13 @@
 
 ### Features
 
+**Research tray** — see the in-app browser at work on the Market tab:
+* while Deep research runs, each page it opens shows live: reading, read with its price, needs you, or gone
+* afterwards the tray stays with the result and says how each page counted: used in the price, set aside and why, or waiting for you
+* tap a page to open it in the app's browser, sign in if the site asks, and tap Use this page to add its price
+* drop a listing from the price with its close button; the price is worked out again either way
+* the research reader keeps a browser profile of its own where the phone supports it, so your sign-ins stay out of its reads
+
 ### Improvements
 
 ### Fixes

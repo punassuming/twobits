@@ -231,7 +231,7 @@ internal fun confirmedPrice(
     return stated.takeIf { textMentionsPrice(record.title + "\n" + record.snippet, it) }
 }
 
-private fun perPlatformPrices(comps: List<MarketComp>): Map<String, Double> =
+internal fun perPlatformPrices(comps: List<MarketComp>): Map<String, Double> =
     comps
         .groupBy { it.platformKey }
         .mapNotNull { (platform, list) ->

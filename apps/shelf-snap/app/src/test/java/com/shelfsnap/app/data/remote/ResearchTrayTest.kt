@@ -1,0 +1,128 @@
+package com.shelfsnap.app.data.remote
+
+import com.shelfsnap.app.data.model.DeepResearchInfo
+import com.shelfsnap.app.data.model.MarketComp
+import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.MarketResearchDebug
+import com.shelfsnap.app.data.model.PageReadOutcome
+import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.model.ResearchTabState
+import com.shelfsnap.app.data.remote.search.ListingPageData
+import com.shelfsnap.app.data.remote.search.ResearchTabTracker
+import com.shelfsnap.app.data.remote.search.trayStateForRead
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ResearchTrayTest {
+    private val used = "https://www.mercari.com/us/item/m54938867292/"
+    private val unused = "https://www.mercari.com/us/item/m14961278899/"
+    private val gone = "https://www.mercari.com/us/item/m92374238257/"
+    private val facebook = "https://www.facebook.com/marketplace/item/1880000000000002/"
+
+    /** The Dec 25 run, reduced: one listing priced, one match left out, one gone, one Facebook page. */
+    private val research =
+        MarketResearch(
+            comps = listOf(MarketComp("mercari", "Sony Voice Remote Control RMF-TX520U Black", 25.15, sold = false, date = "Active", sourceUrl = used)),
+            averageSoldPrice = 25.15,
+            deepResearch =
+                DeepResearchInfo(
+                    unusableMatches = listOf(RejectedListing("Sony RMF-TX520U Voice Remote Control OEM", unused, "mercari", "Judged a match but not used in the final answer")),
+                ),
+            debug =
+                MarketResearchDebug(
+                    pageOutcomes =
+                        listOf(
+                            PageReadOutcome("Mercari", used, verified = true, pagePrice = 25.15),
+                            PageReadOutcome("Mercari", unused, verified = true, pagePrice = 17.87),
+                            PageReadOutcome("Mercari", gone, verified = false, reason = "the site says the listing is gone (sold or removed)"),
+                            PageReadOutcome(
+                                "FB Marketplace",
+                                facebook,
+                                verified = false,
+                                reason = "couldn't read the page: blocked or behind a sign-in (40 chars)",
+                                unreadable = true,
+                                detail = "9.2 s · \"Sony Rm-YD103 smart TV remote control\" · 0 JSON-LD",
+                            ),
+                        ),
+                ),
+        )
+
+    @Test
+    fun theTrayAfterARunSaysHowEachPageCounted() {
+        val tabs = trayTabsFor(research).associateBy { it.url }
+        assertEquals(ResearchTabState.USED, tabs.getValue(used).state)
+        assertEquals(ResearchTabState.SET_ASIDE, tabs.getValue(unused).state)
+        assertEquals(ResearchTabState.GONE, tabs.getValue(gone).state)
+        assertEquals(ResearchTabState.NEEDS_YOU, tabs.getValue(facebook).state)
+        assertEquals("Sony Rm-YD103 smart TV remote control", tabs.getValue(facebook).title)
+    }
+
+    @Test
+    fun aPageYouAddJoinsThePriceAndLeavesTheSetAsideList() {
+        val added = research.addingPage(unused, ListingPageData(title = "Sony RMF-TX520U Voice Remote Control OEM", price = 17.87, currency = "USD"), now = 1L)
+        assertEquals(2, added.comps.size)
+        assertEquals((25.15 + 17.87) / 2, added.averageSoldPrice, 0.01)
+        assertTrue(added.deepResearch!!.unusableMatches!!.none { it.url == unused })
+        assertEquals(ResearchTabState.ADDED, trayTabsFor(added).first { it.url == unused }.state)
+    }
+
+    @Test
+    fun aListingYouDropLeavesThePrice() {
+        val dropped = research.droppingPage(used)
+        assertTrue(dropped.comps.isEmpty())
+        assertEquals(0.0, dropped.averageSoldPrice, 0.0)
+        assertEquals(
+            DROPPED_BY_YOU,
+            dropped.deepResearch!!
+                .rejected
+                .single()
+                .reason,
+        )
+        assertEquals(ResearchTabState.SET_ASIDE, trayTabsFor(dropped).first { it.url == used }.state)
+    }
+
+    @Test
+    fun onlyAMarketplaceListingWithADollarPriceCanBeAdded() {
+        assertNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "USD")))
+        assertNotNull(cantUsePageReason(unused, ListingPageData(price = null)))
+        assertNotNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "CAD")))
+        assertNotNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0)))
+        assertNotNull(cantUsePageReason("https://example.com/remote", ListingPageData(price = 20.0)))
+    }
+
+    @Test
+    fun theLiveTrayFollowsEachPageAndKeepsItsPlace() {
+        val tracker = ResearchTabTracker()
+        tracker.opening(used)
+        assertNull(tracker.session.value)
+        tracker.start(itemId = 7)
+        tracker.opening(used)
+        tracker.opening(gone)
+        assertEquals(
+            ResearchTabState.READING,
+            tracker.session.value!!
+                .tabs
+                .first()
+                .state,
+        )
+        tracker.finished(used, "Sony Voice Remote", ResearchTabState.PRICED, 25.15, null)
+        val tabs = tracker.session.value!!.tabs
+        assertEquals(listOf(used, gone), tabs.map { it.url })
+        assertEquals(ResearchTabState.PRICED, tabs.first().state)
+        assertEquals("Mercari", tabs.first().marketplace)
+    }
+
+    @Test
+    fun aReadPageGetsTheTrayStateItsLoadShowed() {
+        assertEquals(ResearchTabState.GONE, trayStateForRead(410, ListingPageData(text = "410 Not Available"), null).first)
+        // OfferUp answered HTTP 403 and still carried its listing data.
+        assertEquals(ResearchTabState.PRICED, trayStateForRead(403, ListingPageData(price = 12.0), null).first)
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(null, null, null).first)
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(null, ListingPageData(text = "Log in to Facebook to see this item"), null).first)
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(null, ListingPageData(text = "x"), "captcha").first)
+        assertEquals(ResearchTabState.NO_PRICE, trayStateForRead(null, ListingPageData(text = "Sony remote, works great. ".repeat(10)), null).first)
+    }
+}
