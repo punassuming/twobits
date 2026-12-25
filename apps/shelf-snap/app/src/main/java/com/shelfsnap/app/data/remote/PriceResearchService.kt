@@ -18,6 +18,7 @@ import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
+import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -41,6 +42,7 @@ import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.LocalInferenceMemoryGuard
 import com.twobits.localai.withLocalLlmEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -131,7 +133,7 @@ private const val MAX_UNRECOGNIZED_URLS = 3
  * True when a page reader's text is too short to be the listing itself (blocked or signed out).
  * A page whose own listing data gave a price was read, however little text it shows.
  */
-internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null
+internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null && !text.trimStart().startsWith(GONE_LISTING_MARK)
 
 /**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
@@ -937,6 +939,8 @@ class PriceResearchService
                                 )
                             },
                             onFailure = { e ->
+                                // A stopped run isn't a failed search: let the stop go through.
+                                if (e is CancellationException) throw e
                                 Log.w(TAG, "Web search failed for query '$query': ${e.javaClass.simpleName}: ${e.message}")
                                 debugLogStore.record(
                                     DebugLogEntry(
@@ -999,6 +1003,7 @@ class PriceResearchService
          * specific dead-page phrase, or a genuine mix, rather than just "0 confirmed".
          */
         internal fun confirmedListingRejectionReason(text: String): String? {
+            if (text.trimStart().startsWith(GONE_LISTING_MARK)) return "the site says the listing is gone (sold or removed)"
             if (isUnreadablePage(text)) {
                 return "couldn't read the page: blocked or behind a sign-in (${text.trim().length} chars)"
             }

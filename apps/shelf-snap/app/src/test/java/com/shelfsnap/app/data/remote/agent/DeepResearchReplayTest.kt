@@ -8,6 +8,7 @@ import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
+import com.shelfsnap.app.data.remote.isUnreadablePage
 import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -17,6 +18,7 @@ import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.goneListingText
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.parseSerperResults
@@ -33,6 +35,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -197,6 +200,50 @@ class DeepResearchReplayTest {
         )
     }
 
+    @Test
+    fun dec25MatchesPricedAfterTheModelFinishedCountInThePrice() {
+        // Dec 25 on 1.34.10: the model cited one match, then code read four more matches' prices
+        // after it had finished. Those showed as "judged a match but not used" and the price
+        // rested on one listing. A match whose page now gives its price counts.
+        val model =
+            RuleModel(
+                matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) },
+                statePrices = false,
+                followUp = "Sony RMF-TX520U",
+                readsMatches = false,
+                citesOnly = 1,
+            )
+        val result = replay(model, inAppBrowser = true)
+        // The model cited one match; the others were priced from their pages after it finished.
+        val cited = 1
+        assertTrue(result.research.comps.size > cited)
+        assertTrue(result.research.comps.any { it.platformKey == "fbmarket" && it.price == 15.0 })
+    }
+
+    @Test
+    fun aListingTheSiteSaysIsGoneIsSetAsideNotVerified() {
+        // Mercari answers HTTP 410 "Not Available" for a sold or removed item. The page has text,
+        // so it used to show as Verified with no price; it's a dead listing.
+        val service = PriceResearchService(ApplicationProvider.getApplicationContext(), mockk(), mockk(), mockk(relaxed = true))
+        assertEquals("the site says the listing is gone (sold or removed)", service.confirmedListingRejectionReason(goneListingText(410)))
+        assertFalse(isUnreadablePage(goneListingText(410)))
+
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U", readsMatches = false)
+        val result = replay(model, inAppBrowser = true, gonePages = true)
+        val mercari =
+            result.research.debug!!
+                .pageOutcomes
+                .filter { marketplaceHostKey(it.url) == "mercari" }
+        assertTrue(mercari.isNotEmpty())
+        assertTrue(mercari.none { it.verified })
+        assertTrue(result.research.comps.none { it.platformKey == "mercari" })
+        assertTrue(
+            result.research.deepResearch!!
+                .rejected
+                .any { it.reason.contains("listing is gone") },
+        )
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
@@ -204,11 +251,12 @@ class DeepResearchReplayTest {
         googleHoldsLinks: Boolean = false,
         inAppBrowser: Boolean = false,
         removedPages: Boolean = false,
+        gonePages: Boolean = false,
     ): PriceResearchResult {
         // With the in-app browser, search snippets carry no prices (as on the Dec 24 run) and the
         // pages that cloud readers can't open give their price from their listing data.
         val serper = ReplaySerper(fixture, googleHoldsLinks, snippetPrices = !inAppBrowser)
-        val reader = ReplayReader(fixture, inAppBrowser, removedPages)
+        val reader = ReplayReader(fixture, inAppBrowser, removedPages, gonePages)
         val searchResolver = mockk<WebSearchResolver>()
         every { searchResolver.resolve(SearchProvider.SERPER) } returns serper
         every { searchResolver.resolve(neq(SearchProvider.SERPER)) } returns null
@@ -345,6 +393,7 @@ class DeepResearchReplayTest {
         private val fixture: Fixture,
         private val inAppBrowser: Boolean = false,
         private val removedPages: Boolean = false,
+        private val gonePages: Boolean = false,
     ) : PageReaderService {
         override fun lastDiagnosis(pageUrl: String): String? = "replay page".takeIf { inAppBrowser }
 
@@ -359,6 +408,7 @@ class DeepResearchReplayTest {
             maxChars: Int,
         ): String? {
             val src = byUrl[pageUrl]
+            if (inAppBrowser && gonePages && marketplaceHostKey(pageUrl) == "mercari") return goneListingText(410)
             if (inAppBrowser && src != null && marketplaceHostKey(pageUrl) in setOf("mercari", "offerup", "fbmarket")) {
                 // What the in-app browser builds from a page's listing data (ListingPageData).
                 val price =
@@ -395,6 +445,8 @@ class DeepResearchReplayTest {
         private val followUp: String? = null,
         /** False for a model that never opens a match, as on the Dec 25 phone run. */
         private val readsMatches: Boolean = true,
+        /** When set, the finish cites only this many matches, as the Dec 25 model cited one. */
+        private val citesOnly: Int? = null,
     ) : ModelAdapter,
         ModelConversation {
         private val pending = ArrayDeque<Triple<String, String, Double?>>()
@@ -430,7 +482,7 @@ class DeepResearchReplayTest {
                         ToolCall("s$turn", "marketplace_search", """{"platform":"${searches.removeFirst()}","query":"Sony RMF-TX800U voice remote"}""")
                     else -> {
                         finished = true
-                        val ids = matches.joinToString(",") { "\"$it\"" }
+                        val ids = matches.take(citesOnly ?: matches.size).joinToString(",") { "\"$it\"" }
                         ToolCall(
                             "f$turn",
                             "finish",

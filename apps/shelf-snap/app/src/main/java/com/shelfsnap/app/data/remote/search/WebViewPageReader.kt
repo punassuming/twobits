@@ -66,8 +66,15 @@ class WebViewPageReader
             val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
             if (marketplaceHostKey(pageUrl) == "ebay") {
                 val jinaKey = apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }
-                diagnoses[pageUrl] = if (jinaKey == null) "eBay pages aren't opened in the in-app browser, and no Jina key is saved" else "eBay page read with Jina"
-                return jinaKey?.let { jina.read(pageUrl, it, maxChars) }
+                if (jinaKey == null) {
+                    diagnoses[pageUrl] = "eBay pages aren't opened in the in-app browser, and no Jina key is saved"
+                    return null
+                }
+                val text = jina.read(pageUrl, jinaKey, maxChars)
+                diagnoses[pageUrl] =
+                    "eBay pages aren't opened in the in-app browser; sent to Jina, which " +
+                    (text?.let { "returned ${it.trim().length} chars" } ?: "returned nothing")
+                return text
             }
             return live.withPermit {
                 waitForHost(host)
@@ -75,7 +82,10 @@ class WebViewPageReader
                 val load = PageLoad()
                 val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { withContext(Dispatchers.Main) { load(pageUrl, load) } }
                 diagnoses[pageUrl] = load.describe(json, System.currentTimeMillis() - started)
-                json?.let { parseListingPage(it).toReaderText(maxChars) }?.takeIf { it.isNotBlank() }
+                val text = json?.let { parseListingPage(it).toReaderText(maxChars) }?.takeIf { it.isNotBlank() }
+                // A listing the site says is gone (Mercari answers HTTP 410 "Not Available") isn't
+                // a live listing, though the page has text: say so in words the listing check knows.
+                if (load.httpStatus in GONE_STATUSES) goneListingText(load.httpStatus ?: 0) else text
             }
         }
 
@@ -240,6 +250,7 @@ class WebViewPageReader
             const val WIDTH_PX = 1080
             const val HEIGHT_PX = 2400
             const val MAX_ERROR_CHARS = 60
+            val GONE_STATUSES = setOf(404, 410)
             const val MILLIS_PER_SECOND = 1_000.0
             val BOT_CHECK_PHRASES =
                 listOf(
@@ -254,6 +265,15 @@ class WebViewPageReader
                 )
         }
     }
+
+/**
+ * The reader text for a listing the site says is gone. It starts with [GONE_LISTING_MARK], which the
+ * listing check sets aside as a dead listing rather than as a blocked page.
+ */
+internal fun goneListingText(status: Int): String = "$GONE_LISTING_MARK the site answered HTTP $status (page not found), so it was sold or removed."
+
+/** Starts the reader text of a listing the site says is gone. */
+const val GONE_LISTING_MARK = "This listing is gone:"
 
 /** Stands in for a reader key when the in-app browser is the reader: it needs none. */
 const val IN_APP_READER_KEY = "in-app-browser"

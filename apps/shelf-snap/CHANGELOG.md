@@ -8,6 +8,12 @@
 
 ### Fixes
 
+**Deep research** — fixes from the Dec 25 evening run:
+* matches priced after the model finished now count in the price, not just the one it cited
+* listings the site says are gone (HTTP 410 or 404) are set aside, not shown as Verified
+* eBay rows under the in-app reader say whether Jina read them or why not
+* a stopped run's searches no longer show as failed searches in Debug info
+
 ## 1.34.10 (2026-12-25)
 
 ### Features

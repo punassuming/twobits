@@ -1,5 +1,6 @@
 package com.shelfsnap.app.data.remote.agent
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.DeepResearchInfo
@@ -272,12 +273,37 @@ class ShelfSnapPriceAgent
                     }.awaitAll()
             }
             val reads = candidates.size
+            // The model finished before these reads, so it couldn't cite a match that only now has
+            // a price (Dec 25: four Mercari matches read at $17-$42 showed as "judged a match but
+            // not used"). A match whose own page now gives its price joins the cited matches.
+            val nowPriced =
+                candidates
+                    .map { it.id }
+                    .filter { id ->
+                        val record = evidence.get(id) ?: return@filter false
+                        val verdict = evidence.verdict(id)
+                        verdict?.verdict == Verdict.MATCH && confirmedPrice(record, verdict.statedPrice) != null
+                    }
             return run.copy(
+                finish = run.finish?.let { withCitedMatches(it, nowPriced) },
                 toolCalls = run.toolCalls + reads,
                 pageReads = run.pageReads + reads,
                 costUsd = run.costUsd + reads * readCost,
                 toolCallsByName = run.toolCallsByName + ("read_page" to (run.toolCallsByName["read_page"] ?: 0) + reads),
             )
+        }
+
+        /** [finish] with [ids] added to its cited matches, once each. */
+        private fun withCitedMatches(
+            finish: JsonObject,
+            ids: List<String>,
+        ): JsonObject {
+            if (ids.isEmpty()) return finish
+            val copy = finish.deepCopy()
+            val matches = copy.getAsJsonArray("matches") ?: JsonArray().also { copy.add("matches", it) }
+            val cited = matches.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }.toMutableSet()
+            ids.forEach { id -> if (cited.add(id)) matches.add(id) }
+            return copy
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.readerLabel
