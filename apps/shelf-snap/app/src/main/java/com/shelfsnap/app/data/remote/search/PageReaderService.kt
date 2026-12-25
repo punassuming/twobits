@@ -15,4 +15,10 @@ interface PageReaderService {
         apiKey: String,
         maxChars: Int = 2_000,
     ): String?
+
+    /**
+     * What happened on the last read of [pageUrl], in a few words for Debug info (load time,
+     * HTTP status, timeout, what the page held), or null when the reader can't say.
+     */
+    fun lastDiagnosis(pageUrl: String): String? = null
 }

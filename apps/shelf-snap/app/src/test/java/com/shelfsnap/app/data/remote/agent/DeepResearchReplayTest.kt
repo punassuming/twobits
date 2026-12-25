@@ -165,17 +165,50 @@ class DeepResearchReplayTest {
         )
     }
 
+    @Test
+    fun dec25MatchesTheModelNeverOpenedAreReadInCode() {
+        // Dec 25: every match came from the model-number search and the model opened none, so
+        // the in-app browser never saw them. Code now opens unpriced matches before pricing.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U", readsMatches = false)
+        val result = replay(model, inAppBrowser = true)
+
+        val opened =
+            result.research.debug!!
+                .pageOutcomes
+                .filter { marketplaceHostKey(it.url) == "mercari" && it.pagePrice != null }
+        assertTrue(opened.isNotEmpty())
+        assertTrue(opened.all { it.detail == "replay page" })
+        // The reads count in the run's totals.
+        assertTrue(result.research.deepResearch!!.pageReads >= opened.size)
+        assertTrue(result.research.comps.any { it.platformKey == "mercari" && it.price == 21.0 })
+        assertNotNull(result.suggestedValue)
+    }
+
+    @Test
+    fun aMatchWhosePageSaysRemovedIsNotPriced() {
+        // A code read with no model turn after it: a removed listing's page must not set a price.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) }, statePrices = false, followUp = "Sony RMF-TX520U", readsMatches = false)
+        val result = replay(model, inAppBrowser = true, removedPages = true)
+        assertTrue(result.research.comps.none { it.platformKey == "mercari" })
+        assertTrue(
+            result.research.deepResearch!!
+                .rejected
+                .any { it.reason.startsWith("Page check:") },
+        )
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
         model: RuleModel,
         googleHoldsLinks: Boolean = false,
         inAppBrowser: Boolean = false,
+        removedPages: Boolean = false,
     ): PriceResearchResult {
         // With the in-app browser, search snippets carry no prices (as on the Dec 24 run) and the
         // pages that cloud readers can't open give their price from their listing data.
         val serper = ReplaySerper(fixture, googleHoldsLinks, snippetPrices = !inAppBrowser)
-        val reader = ReplayReader(fixture, inAppBrowser)
+        val reader = ReplayReader(fixture, inAppBrowser, removedPages)
         val searchResolver = mockk<WebSearchResolver>()
         every { searchResolver.resolve(SearchProvider.SERPER) } returns serper
         every { searchResolver.resolve(neq(SearchProvider.SERPER)) } returns null
@@ -311,7 +344,10 @@ class DeepResearchReplayTest {
     private class ReplayReader(
         private val fixture: Fixture,
         private val inAppBrowser: Boolean = false,
+        private val removedPages: Boolean = false,
     ) : PageReaderService {
+        override fun lastDiagnosis(pageUrl: String): String? = "replay page".takeIf { inAppBrowser }
+
         private val byUrl =
             fixture.search
                 .flatMap { (_, organic) -> organic.map { it.asJsonObject } }
@@ -331,7 +367,8 @@ class DeepResearchReplayTest {
                         ?.groupValues
                         ?.get(1)
                         ?.toDoubleOrNull()
-                return ListingPageData(title = src.get("title").asString, price = price, currency = "USD", condition = "Used", text = "Seller notes: works.").toReaderText(maxChars)
+                val notes = if (removedPages) "This listing has been removed by the seller. " + "Browse similar items. ".repeat(20) else "Seller notes: works."
+                return ListingPageData(title = src.get("title").asString, price = price, currency = "USD", condition = "Used", text = notes).toReaderText(maxChars)
             }
             fixture.pages[pageUrl]?.let { return it }
             if (src == null) return null
@@ -356,6 +393,8 @@ class DeepResearchReplayTest {
         private val statePrices: Boolean = true,
         /** When set, one search_all_marketplaces call with these words replaces the per-site searches. */
         private val followUp: String? = null,
+        /** False for a model that never opens a match, as on the Dec 25 phone run. */
+        private val readsMatches: Boolean = true,
     ) : ModelAdapter,
         ModelConversation {
         private val pending = ArrayDeque<Triple<String, String, Double?>>()
@@ -430,7 +469,7 @@ class DeepResearchReplayTest {
                             matchWhen(title) && !Regex("(?i)lot|pack|parts|tv \\(|tv with").containsMatchIn(title) ->
                                 "match".also {
                                     matches.add(id)
-                                    if (price == null) toRead.add(id)
+                                    if (price == null && readsMatches) toRead.add(id)
                                 }
                             title.contains("Sony", ignoreCase = true) &&
                                 title.contains("remote", ignoreCase = true) &&

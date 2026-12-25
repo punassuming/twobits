@@ -95,8 +95,12 @@ class SerperSearchService
         private companion object {
             const val TAG = "SerperSearchService"
 
-            /** The seed's searches take about 20 s, so a 12 s wait reaches Google's ~30 s release. */
-            const val LATE_RESOLVE_WAIT_MS = 12_000L
+            /**
+             * Google releases result links about 30 s after a search. The Dec 25 phone run's
+             * searches took 12 s, so a 12 s cap gave up before the release and Craigslist's links
+             * stayed unresolved; 25 s reaches it.
+             */
+            const val LATE_RESOLVE_WAIT_MS = 25_000L
         }
     }
 

@@ -6,7 +6,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,6 +23,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -50,20 +54,58 @@ class WebViewPageReader
         private val live = Semaphore(MAX_LIVE_PAGES)
         private val hostLock = Mutex()
         private val lastVisit = mutableMapOf<String, Long>()
+        private val diagnoses = ConcurrentHashMap<String, String>()
+
+        override fun lastDiagnosis(pageUrl: String): String? = diagnoses[pageUrl]
 
         override suspend fun read(
             pageUrl: String,
             apiKey: String,
             maxChars: Int,
         ): String? {
-            val host = hostOf(pageUrl) ?: return null
+            val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
             if (marketplaceHostKey(pageUrl) == "ebay") {
-                return apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }?.let { jina.read(pageUrl, it, maxChars) }
+                val jinaKey = apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }
+                diagnoses[pageUrl] = if (jinaKey == null) "eBay pages aren't opened in the in-app browser, and no Jina key is saved" else "eBay page read with Jina"
+                return jinaKey?.let { jina.read(pageUrl, it, maxChars) }
             }
             return live.withPermit {
                 waitForHost(host)
-                val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { withContext(Dispatchers.Main) { load(pageUrl) } }
+                val started = System.currentTimeMillis()
+                val load = PageLoad()
+                val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { withContext(Dispatchers.Main) { load(pageUrl, load) } }
+                diagnoses[pageUrl] = load.describe(json, System.currentTimeMillis() - started)
                 json?.let { parseListingPage(it).toReaderText(maxChars) }?.takeIf { it.isNotBlank() }
+            }
+        }
+
+        /** What one page load ran into, written from the WebView's callbacks on the main thread. */
+        private class PageLoad {
+            var httpStatus: Int? = null
+            var loadError: String? = null
+            val stoppedNavigations = mutableListOf<String>()
+            var finishedLoading = false
+            var gaveUp = false
+
+            fun describe(
+                json: String?,
+                elapsedMs: Long,
+            ): String {
+                val parts = mutableListOf<String>()
+                parts += String.format(Locale.US, "%.1f s", elapsedMs / MILLIS_PER_SECOND)
+                httpStatus?.let { parts += "HTTP $it" }
+                loadError?.let { parts += "load error: $it" }
+                if (stoppedNavigations.isNotEmpty()) parts += "stopped a move to ${stoppedNavigations.distinct().take(2).joinToString(", ")}"
+                when {
+                    json == null -> parts += if (finishedLoading) "the page gave nothing back" else "timed out before the page loaded"
+                    else -> {
+                        if (gaveUp) parts += "page still loading at the time limit"
+                        parts += describeListingPage(json)
+                        val text = parseListingPage(json).text.lowercase()
+                        BOT_CHECK_PHRASES.firstOrNull { it in text }?.let { parts += "looks like a bot check (\"$it\")" }
+                    }
+                }
+                return parts.joinToString(" · ")
             }
         }
 
@@ -80,7 +122,10 @@ class WebViewPageReader
         }
 
         @SuppressLint("SetJavaScriptEnabled")
-        private suspend fun load(pageUrl: String): String? =
+        private suspend fun load(
+            pageUrl: String,
+            record: PageLoad,
+        ): String? =
             suspendCancellableCoroutine { cont ->
                 val main = Handler(Looper.getMainLooper())
                 val view = WebView(context)
@@ -134,18 +179,41 @@ class WebViewPageReader
                             // Stay on the listing's own site: no app links, sign-in hand-offs to
                             // other domains or other schemes.
                             val target = request.url
-                            return target.scheme != "https" || siteOf(target.toString()) != site
+                            val stop = target.scheme != "https" || siteOf(target.toString()) != site
+                            if (stop) record.stoppedNavigations += (target.host ?: target.scheme ?: "another app")
+                            return stop
+                        }
+
+                        override fun onReceivedHttpError(
+                            v: WebView,
+                            request: WebResourceRequest,
+                            errorResponse: WebResourceResponse,
+                        ) {
+                            if (request.isForMainFrame) record.httpStatus = errorResponse.statusCode
+                        }
+
+                        override fun onReceivedError(
+                            v: WebView,
+                            request: WebResourceRequest,
+                            error: WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) record.loadError = error.description?.toString()?.take(MAX_ERROR_CHARS)
                         }
 
                         override fun onPageFinished(
                             v: WebView,
                             url: String,
                         ) {
+                            if (record.finishedLoading) return
+                            record.finishedLoading = true
                             main.postDelayed({ extract(SETTLE_ATTEMPTS) }, FIRST_SETTLE_MS)
                         }
                     }
                 cont.invokeOnCancellation { main.post { finish(null) } }
-                main.postDelayed({ extractOrGiveUp(view, ::finish) }, PAGE_TIMEOUT_MS - GIVE_UP_MARGIN_MS)
+                main.postDelayed({
+                    record.gaveUp = true
+                    extractOrGiveUp(view, ::finish)
+                }, PAGE_TIMEOUT_MS - GIVE_UP_MARGIN_MS)
                 runCatching { view.loadUrl(pageUrl) }.onFailure {
                     Log.w(TAG, "WebView load failed: ${it.javaClass.simpleName}")
                     finish(null)
@@ -171,6 +239,19 @@ class WebViewPageReader
             const val SETTLE_ATTEMPTS = 4
             const val WIDTH_PX = 1080
             const val HEIGHT_PX = 2400
+            const val MAX_ERROR_CHARS = 60
+            const val MILLIS_PER_SECOND = 1_000.0
+            val BOT_CHECK_PHRASES =
+                listOf(
+                    "verify you are human",
+                    "verify you're human",
+                    "pardon our interruption",
+                    "are you a robot",
+                    "just a moment",
+                    "access denied",
+                    "enable javascript and cookies",
+                    "captcha",
+                )
         }
     }
 

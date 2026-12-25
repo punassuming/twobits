@@ -114,6 +114,17 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun metaTagsDontStandInForOffersThatDisagree() {
+        val two = """{"@type":"Product","name":"Remote","offers":[{"@type":"Offer","price":10},{"@type":"Offer","price":50}]}"""
+        assertNull(parseListingPage(page(jsonld = listOf(two), meta = mapOf("itemprop:price" to "10", "og:price:amount" to "10"))).price)
+        val range = """{"@type":"Product","name":"Remote","offers":{"@type":"AggregateOffer","lowPrice":"9","highPrice":"40"}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(range), meta = mapOf("product:price:amount" to "9"))).price)
+        // An unpriced main product still takes the page's own price tag.
+        val unpriced = """{"@type":"Product","name":"Remote"}"""
+        assertEquals(14.0, parseListingPage(page(jsonld = listOf(unpriced), meta = mapOf("og:price:amount" to "14"))).price!!, 0.001)
+    }
+
+    @Test
     fun priceSpecificationsAtDifferentPricesGiveNoPrice() {
         val two = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","priceSpecification":[{"price":80,"priceCurrency":"USD"},{"price":20,"priceCurrency":"USD"}]}}"""
         assertNull(parseListingPage(page(jsonld = listOf(two))).price)
