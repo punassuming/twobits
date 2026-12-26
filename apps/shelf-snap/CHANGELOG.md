@@ -10,7 +10,7 @@
 * a listing you dropped can be added back with one tap, just as it was, sold or not
 * a listing added from the tray keeps whether the research found it sold
 
-**Export run data** — Debug info has an Export all run data button that shares the item, every search, page and listing, the tray and the run's log as one file
+**Export run data** — Debug info has an Export all run data button that shares the item, every search, page and listing, the tray and the run's log lines as one JSON file
 
 ### Improvements
 

@@ -1,6 +1,7 @@
 package com.shelfsnap.app.data.remote
 
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.shelfsnap.app.data.model.Item
 import com.twobits.debuglog.DebugLogEntry
@@ -36,9 +37,30 @@ internal fun researchExportJson(
     )
     root.add("research", gson.toJsonTree(research))
     root.add("tray", gson.toJsonTree(trayTabsFor(research)))
-    root.add("log", gson.toJsonTree(runLog(log, research.retrievedAt, research.debug?.totalMs ?: 0L)))
+    root.add("log", JsonArray().apply { runLog(log, research.retrievedAt, research.debug?.totalMs ?: 0L).forEach { add(logLine(it)) } })
     return gson.toJson(root)
 }
+
+/**
+ * One log line with its field names spelled out: release builds rename the log entry's fields
+ * and the log store writes them with its own serializer, so reflection would export renamed
+ * keys (Codex on #258).
+ */
+private fun logLine(entry: DebugLogEntry): JsonObject =
+    JsonObject().apply {
+        addProperty("timestampMs", entry.timestampMs)
+        addProperty("type", entry.type.name)
+        addProperty("op", entry.op)
+        addProperty("startMarker", entry.startMarker)
+        addProperty("endpoint", entry.endpoint)
+        addProperty("model", entry.model)
+        addProperty("requestSummary", entry.requestSummary)
+        addProperty("success", entry.success)
+        addProperty("httpStatus", entry.httpStatus)
+        addProperty("responseSnippet", entry.responseSnippet)
+        addProperty("durationMs", entry.durationMs)
+        addProperty("message", entry.message)
+    }
 
 /** The log lines written during the run: from its start to a minute after it saved. */
 internal fun runLog(
