@@ -38,8 +38,8 @@ android {
         applicationId = "dev.scrybe.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1055006
-        versionName = "1.55.6"
+        versionCode = 1055007
+        versionName = "1.55.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
