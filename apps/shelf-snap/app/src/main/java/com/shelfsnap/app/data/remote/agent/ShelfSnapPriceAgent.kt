@@ -145,7 +145,7 @@ class ShelfSnapPriceAgent
                 }
             val result =
                 if (finalRun.finished) {
-                    buildDeepResearchResult(finalRun, seed)
+                    buildDeepResearchResult(finalRun, seed, itemHasModel = request.item.model.isNotBlank())
                 } else {
                     fallback(request, seed, run, usage)
                 }

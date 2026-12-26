@@ -49,6 +49,45 @@ class DeepResearchResultTest {
     }
 
     @Test
+    fun withNoModelSavedCloseModelsPriceTheItem() {
+        // Rich's Dec 26 run: 25 Sony remotes set aside as close models, no price, though the item
+        // names no model. With no model, close models count; bundles, rejects and listings off
+        // the marketplaces still don't.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony RM-YD059 remote", "https://www.mercari.com/us/item/m1", "mercari", 19.97))
+        store.add(NewEvidence("seed", "Sony RMF-TX500U remote", "https://www.craigslist.org/view/d/x/2.html", "craigslist", 40.0))
+        store.add(NewEvidence("seed", "Sony remote, blog", "https://blog.example/r", null, 99.0))
+        store.add(NewEvidence("seed", "Sony Smart TV 49\"", "https://www.craigslist.org/view/d/y/4.html", "craigslist", 160.0))
+        store.add(NewEvidence("seed", "Sony remotes lot of 3", "https://offerup.com/item/detail/5", "offerup", 30.0))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "close model")
+        store.setVerdict("e3", Verdict.NEAR_MATCH, "not a marketplace")
+        store.setVerdict("e4", Verdict.REJECT, "a TV, not a remote")
+        store.setVerdict("e5", Verdict.NEAR_MATCH, "close models")
+
+        val noModel = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = false)
+        val comps = noModel.research.comps
+        assertEquals(setOf("https://www.mercari.com/us/item/m1", "https://www.craigslist.org/view/d/x/2.html"), comps.map { it.sourceUrl }.toSet())
+        assertTrue(comps.all { it.otherModel == true })
+        assertEquals(29.985, noModel.suggestedValue!!, 0.01)
+        assertNull(noModel.research.deepResearch!!.variantRange)
+        val rejected = noModel.research.deepResearch!!.rejected
+        assertTrue(rejected.none { it.url in comps.map { c -> c.sourceUrl } })
+        // The TV stays set aside, with its price, so it can still be added by hand.
+        assertEquals(160.0, rejected.single { it.title.startsWith("Sony Smart TV") }.price!!, 0.001)
+
+        // A match left out of the answer keeps its confirmed price too, so the tray can add it.
+        store.add(NewEvidence("seed", "Sony remote, exact", "https://www.mercari.com/us/item/m9", "mercari", 21.0))
+        store.setVerdict("e6", Verdict.MATCH, "same")
+        val unused = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = true).research.deepResearch!!.unusableMatches!!
+        assertEquals(21.0, unused.single { it.url.endsWith("m9") }.price!!, 0.001)
+
+        val withModel = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = true)
+        assertNull(withModel.suggestedValue)
+        assertTrue(withModel.research.comps.isEmpty())
+    }
+
+    @Test
     fun onlyAnAmountThatReadsAsTheListingPriceCounts() {
         fun amount(
             title: String,

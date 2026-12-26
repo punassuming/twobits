@@ -291,10 +291,10 @@
     <string name="research_tray_live_title">Research browser</string>
     <string name="research_tray_live_hint">The in-app browser is reading these pages now. Tap one to see it.</string>
     <plurals name="research_tray_title">
-        <item quantity="one">%1$d page opened</item>
-        <item quantity="other">%1$d pages opened</item>
+        <item quantity="one">%1$d listing found</item>
+        <item quantity="other">%1$d listings found</item>
     </plurals>
-    <string name="research_tray_hint">Tap a page to see it. A page that needs you can be opened, signed in to and added with Use this page.</string>
+    <string name="research_tray_hint">Every listing the research found. Tap + to count one in the price, or × to leave one out. Tap a listing to see it; one that needs you can be opened, signed in to and added with Use this page.</string>
     <string name="research_tab_reading">Reading…</string>
     <string name="research_tab_priced">Read · $%1$.2f from the page</string>
     <string name="research_tab_no_price">Read, no price on the page</string>
@@ -309,6 +309,12 @@
     <string name="research_tab_set_aside_plain">Set aside</string>
     <string name="research_tab_added">Added by you · $%1$.2f</string>
     <string name="research_tab_drop">Drop from the price</string>
+    <string name="research_tab_add">Count in the price</string>
+    <string name="research_tab_used_other_model">Used in the price · $%1$.2f · another model, since no model is saved</string>
+    <string name="research_tab_price">$%1$.2f</string>
+    <string name="research_export">Export all run data</string>
+    <string name="research_export_failed">Couldn\'t write the export. Tap to try again.</string>
+    <string name="research_export_share">Share research data</string>
     <string name="research_browser_use">Use this page</string>
     <string name="research_browser_close">Close</string>
     <string name="research_browser_reading">Reading the page…</string>

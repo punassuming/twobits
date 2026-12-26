@@ -89,19 +89,35 @@ class DeepResearchReplayTest {
         assertEquals(debug.pageOutcomes.count { it.verified }, debug.pagesRead)
         assertEquals(0, deep.pageReads)
 
-        // No exact match, so no price, but a rough range from priced close variants.
+        // The item has no model saved, so the close models count (Rich, Dec 26): a price from
+        // them, each marked as another model, and no "no exact match" range.
+        assertNotNull(result.suggestedValue)
+        assertTrue(research.comps.isNotEmpty())
+        assertTrue(research.comps.all { it.otherModel == true })
+        assertNull(deep.variantRange)
+        // Bundles and lots never count: the 3-pack sold at $11.99 isn't used.
+        assertTrue(research.comps.none { it.title.contains("3 Pack") })
+        assertTrue(deep.rejected.filter { it.title.contains("3 Pack") }.none { it.nearMatch })
+        // A listing used in the price isn't also listed as set aside.
+        assertTrue(deep.rejected.none { rejected -> research.comps.any { it.sourceUrl == rejected.url } })
+        assertNotNull(deep.missingDetail)
+    }
+
+    @Test
+    fun dec22RunWithAModelSavedSetsOtherModelsAsideAndGivesARange() {
+        // With a model saved, close models stay set aside: no price, a rough range from them.
+        val result = replay(RuleModel(matchWhen = { false }), item = fixture.item.copy(model = "RMF-TX520U"))
+        val research = result.research
+        val deep = research.deepResearch!!
         assertNull(result.suggestedValue)
         assertTrue(research.comps.isEmpty())
         val range = assertNotNull(deep.variantRange).let { deep.variantRange!! }
         assertTrue(range.count >= 2)
         assertTrue(range.low <= range.median && range.median <= range.high)
-        // Bundles and lots never feed the range: the 3-pack sold at $11.99 isn't in it.
         assertTrue(deep.rejected.filter { it.title.contains("3 Pack") }.none { it.nearMatch })
-
         // "Checked N results" adds up to the listings set aside.
         val checked = deep.steps.filter { it.startsWith("Checked ") }.sumOf { it.removePrefix("Checked ").substringBefore(' ').toInt() }
         assertEquals(deep.rejected.size, checked)
-        assertNotNull(deep.missingDetail)
     }
 
     @Test
@@ -115,7 +131,8 @@ class DeepResearchReplayTest {
         }
         // Redirect links are never sent to the page reader.
         assertTrue(debug.pageOutcomes.none { it.url.contains("google.com") })
-        assertNotNull(result.research.deepResearch!!.variantRange)
+        // No model saved, so close models judged from their snippets price the item.
+        assertTrue(result.research.comps.isNotEmpty())
     }
 
     @Test

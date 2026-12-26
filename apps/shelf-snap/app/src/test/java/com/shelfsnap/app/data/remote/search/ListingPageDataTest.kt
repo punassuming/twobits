@@ -3,6 +3,7 @@ package com.shelfsnap.app.data.remote.search
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import com.shelfsnap.app.data.model.ResearchTabState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -190,12 +191,38 @@ class ListingPageDataTest {
 
     @Test
     fun noPriceIsTakenFromTextThatIsntRightUnderTheTitle() {
-        // A price cut on one line, the title missing, or the price further down: no price.
-        val cut = "Sony Rm-YD103 smart TV remote control\n$15$20\nListed today"
-        assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control | Facebook", text = cut)).price)
+        // The title missing, the price further down, or a "cut" whose old price is lower: no price.
+        val rise = "Sony Rm-YD103 smart TV remote control\n$20$15\nNear you"
+        assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control | Facebook", text = rise)).price)
         val noTitle = "Log in to see more\n$10"
         assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control", text = noTitle)).price)
         val later = "Sony Rm-YD103 smart TV remote control\nListed today\nin Phoenix\nSimilar items\n$30"
         assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control", text = later)).price)
+    }
+
+    @Test
+    fun aFacebookPriceCutGivesTheNewPrice() {
+        // Rich's Dec 26 run: "$8" with "$10" struck through under the title, and a page title that
+        // says more than the heading, so neither the old lone-price rule nor the title matched.
+        val text =
+            "facebook\nLog in\nMarketplace\nHome Audio & Video Systems\nSearch Marketplace\n" +
+                "Sony Rm-YD103 smart TV remote control\n$8$10\nListed last Sunday in Gulfport, MS\nShips for $8.07"
+        val title = "Sony Rm-YD103 smart TV remote control - Home Audio & Video Systems - Gulfport, Mississippi | Facebook Marketplace"
+        assertEquals(8.0, parseListingPage(page(title = title, text = text)).price!!, 0.001)
+        assertEquals(8.0, parseListingPage(page(title = title, text = text.replace("$8$10", "$8 $10"))).price!!, 0.001)
+    }
+
+    @Test
+    fun theLineAboveFacebooksListedLineIsThePriceWhenTheTitleDoesntMatch() {
+        val text = "facebook\nLog in\nSony Led Smart Tv Remote Control Rmt-tx100u Netflix Black\n$13.75\nListed last Sunday in Citrus Heights, CA"
+        assertEquals(13.75, parseListingPage(page(title = "Facebook Marketplace", text = text)).price!!, 0.001)
+    }
+
+    @Test
+    fun aListingThatShowsItsTitleIsntASignInWall() {
+        val text = "facebook\nLog in\nSony Rm-YD103 smart TV remote control\nShips for $8.07\nSend seller a message"
+        val title = "Sony Rm-YD103 smart TV remote control - Home Audio | Facebook Marketplace"
+        assertEquals(ResearchTabState.NO_PRICE, trayStateForRead(200, ListingPageData(title = title, text = text), null).first)
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(200, ListingPageData(title = title, text = "Log in to Facebook"), null).first)
     }
 }
