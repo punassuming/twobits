@@ -227,6 +227,20 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun standardResearchShowsOnlyItsOpenedPagesAndYourOwn() {
+        // Codex on #258: standard research keeps no set-aside list, so a listing it priced from a
+        // snippet gets no drop button that would lose it for good.
+        val snippet = "https://offerup.com/item/detail/abc"
+        val standard =
+            MarketResearch(
+                comps = listOf(MarketComp("offerup", "Sony remote", 12.0, sold = false, date = "Active", sourceUrl = snippet)),
+                debug = MarketResearchDebug(pageOutcomes = listOf(PageReadOutcome("Mercari", unused, verified = true, pagePrice = 17.87))),
+            )
+        assertTrue(trayTabsFor(standard).none { it.url == snippet })
+        assertEquals(listOf(unused), trayTabsFor(standard).map { it.url })
+    }
+
+    @Test
     fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
         val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
         assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)

@@ -56,10 +56,12 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
         }
     // Every other listing the research found, so you can pick from all of them (Rich, Dec 26):
     // listings it priced from without opening, ones you added, and ones it set aside, including
-    // one you dropped, which you can add back.
+    // one you dropped, which you can add back. Standard research keeps no set-aside list, so a
+    // listing dropped there would vanish (Codex on #258): it shows only its opened pages and the
+    // ones you added, as before.
     val unopenedComps =
         research.comps
-            .filter { it.sourceUrl.isNotBlank() && it.sourceUrl !in outcomes }
+            .filter { it.sourceUrl.isNotBlank() && it.sourceUrl !in outcomes && (info != null || it.addedByYou == true) }
             .map { usedTab(it, marketplaceName(it.sourceUrl)) }
     val unopenedAside =
         setAside.values

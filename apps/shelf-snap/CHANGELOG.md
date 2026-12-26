@@ -4,7 +4,7 @@
 
 ### Features
 
-**Pick the listings** — the research tray now lists every listing the research found:
+**Pick the listings** — after Deep research, the research tray lists every listing it found:
 * tap + on a listing set aside, or one read but not used, to count it in the price
 * tap × to leave one out, such as a TV that a search for its remote turned up
 * a listing you dropped can be added back with one tap, just as it was, sold or not
