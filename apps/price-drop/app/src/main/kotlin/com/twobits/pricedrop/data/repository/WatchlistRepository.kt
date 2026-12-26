@@ -420,7 +420,10 @@ class WatchlistRepository
             store: String,
         ) {
             val product = watchedProductDao.getById(productId) ?: return
-            watchedProductDao.update(product.copy(pinnedStore = store))
+            // Picking a store goes back to searching the stores: a page watch would ignore it
+            // (Codex on #260).
+            val source = if (product.source == PAGE_SOURCE) "" else product.source
+            watchedProductDao.update(product.copy(pinnedStore = store, source = source))
         }
 
         /** The store of the newest price PriceDrop recorded itself, or null when it has none. */

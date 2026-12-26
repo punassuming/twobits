@@ -145,6 +145,31 @@ class WatchlistRecordingTest {
         }
 
     @Test
+    fun `a watched page the site says is gone records a missed check, not its old price`() =
+        runTest {
+            // Codex on #260: a 410 page can keep a price in its data.
+            val url = "https://shop.example.com/sony-remote"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = url, source = PAGE_SOURCE, currentPrice = 12.5))
+            pages[url] = LoadedPage(url, ListingPageData(title = "Sony remote", price = 9.0, currency = "USD"), 410, null, "")
+
+            repo.refreshPrice(id, force = true)
+
+            assertTrue(db.priceEventDao().getForProduct(id).isEmpty())
+            assertEquals(12.5, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+        }
+
+    @Test
+    fun `picking a store leaves page-watch mode`() =
+        runTest {
+            // Codex on #260: a page watch would ignore the store picked.
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = "https://a.com/1", source = PAGE_SOURCE))
+            repo.setPinnedStore(id, "target")
+            val product = db.watchedProductDao().getById(id)!!
+            assertEquals("", product.source)
+            assertEquals("target", product.pinnedStore)
+        }
+
+    @Test
     fun `research opens the watched page first, then each offer once`() {
         val order =
             researchPageOrder(

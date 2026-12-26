@@ -65,8 +65,11 @@ data class LoadedPage(
  */
 class HiddenPageLoader(
     private val context: Context,
-    /** The browser profile the loader uses, so a sign-in in the visible browser doesn't carry over. */
-    private val profileName: String,
+    /**
+     * The browser profile the loader uses, so a sign-in in the visible browser doesn't carry over;
+     * null for the default profile, which shares the visible browser's sign-ins.
+     */
+    private val profileName: String?,
     maxLivePages: Int = MAX_LIVE_PAGES,
 ) {
     private val live = Semaphore(maxLivePages)
@@ -252,6 +255,7 @@ class HiddenPageLoader(
 
     /** Puts the hidden browser in a profile of its own where the device supports it. */
     private fun useProfile(view: WebView) {
+        val profileName = profileName ?: return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         runCatching {
             ProfileStore.getInstance().getOrCreateProfile(profileName)

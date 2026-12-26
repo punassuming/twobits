@@ -8,6 +8,8 @@
 * tap Research prices on other pages to open every store page a search finds, on your phone
 * each page shows the price it lists, or why it needs you
 * tap + on a priced page to watch it: each check then reads that page, whatever site it is on
+* a site you sign in to in the research browser stays signed in for the checks of a watched page
+* picking a store to track goes back to searching the stores, and a page the site says is gone records a missed check
 
 **Deep research** — with your own OpenAI key, AI searches the stores, opens pages on your phone and picks out the ones selling this same product:
 * the cheapest match shows first, at the price its own page lists

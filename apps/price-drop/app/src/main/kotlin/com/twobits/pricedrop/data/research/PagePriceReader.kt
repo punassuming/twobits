@@ -19,27 +19,29 @@ interface PagePriceReader {
     ): LoadedPage?
 }
 
-/** [PagePriceReader] on a hidden WebView, in a browser profile of PriceDrop's own. */
+/**
+ * [PagePriceReader] on a hidden WebView in the app's default browser profile, the one the research
+ * browser uses: a site you sign in to there stays signed in for each check of a watched page
+ * (Codex on #260). Shelf Snap keeps its reader apart instead, since it reads many sites at once.
+ */
 @Singleton
 class WebViewPagePriceReader
     @Inject
     constructor(
         @ApplicationContext context: Context,
     ) : PagePriceReader {
-        private val loader = HiddenPageLoader(context, PROFILE)
+        private val loader = HiddenPageLoader(context, profileName = null)
 
         override suspend fun read(
             url: String,
             onOpen: () -> Unit,
         ): LoadedPage? = loader.load(url, onOpen)
-
-        private companion object {
-            const val PROFILE = "pricedrop-research-reader"
-        }
     }
 
 /** A price a page showed in US dollars, or null. */
 fun LoadedPage.usdPrice(): Double? {
+    // A page the site says is gone can keep a price in its data; it isn't a current price (Codex on #260).
+    if (gone) return null
     val data = data ?: return null
     val price = data.price?.takeIf { it > 0.0 } ?: return null
     return price.takeIf { data.currency == null || data.currency.equals("USD", ignoreCase = true) }
