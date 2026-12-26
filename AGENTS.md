@@ -168,6 +168,7 @@ re-checking it against that file):
 
 | Package prefix | Gradle module |
 |---|---|
+| `dev.scrybe.core.ask` | `:core:ask` |
 | `dev.scrybe.core.localai` | `:core:local-ai` |
 | `dev.scrybe.core.common` | `:core:base` (module renamed from `:core:common`; directory and package are unchanged, still `core/common`) |
 | `dev.scrybe.core.model` | `:core:model` |
@@ -178,6 +179,7 @@ re-checking it against that file):
 | `dev.scrybe.core.transforms` | `:core:transforms` |
 | `dev.scrybe.core.export` | `:core:export` |
 | `dev.scrybe.core.backup` | `:core:backup` |
+| `dev.scrybe.feature.ask` | `:feature:ask` |
 | `dev.scrybe.feature.capture` | `:feature:capture` |
 | `dev.scrybe.feature.filemanager` | `:feature:file-manager` |
 | `dev.scrybe.feature.profiles` | `:feature:profiles` |

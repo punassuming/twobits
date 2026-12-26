@@ -16,6 +16,37 @@ data class SearchableRecording(
 )
 
 /**
+ * One piece of a transcript as search by meaning embeds it. [startChar] and [totalChars] place it
+ * in the whole text, which gives a rough position in the recording when there are no timings.
+ */
+data class TranscriptPiece(
+    val text: String,
+    val startChar: Int,
+    val totalChars: Int,
+)
+
+/**
+ * The transcript text that search by meaning reads for one recording: the newest edit, or else the
+ * newest transcript of any kind. Every caller must pick the text this way: the vectors cached for
+ * a recording are keyed by its passages, so two callers sending different text would each throw
+ * away the other's vectors and embed the recording again.
+ */
+fun <T> searchTranscriptOf(
+    transcripts: List<T>,
+    type: (T) -> String,
+    createdAt: (T) -> Long,
+    content: (T) -> String,
+): String? =
+    transcripts
+        .sortedByDescending(createdAt)
+        .firstOrNull { type(it) == "EDITED" }
+        ?.let(content)
+        ?: transcripts.maxByOrNull(createdAt)?.let(content)
+
+/** The transcript in the pieces search by meaning embeds; see [RecordingEmbeddings.transcriptPieces]. */
+fun transcriptPiecesOf(transcript: String): List<TranscriptPiece> = RecordingEmbeddings.transcriptPieces(transcript)
+
+/**
  * How a model wants its text: EmbeddingGemma and Gemini Embedding 2 read search prompts written
  * into the text ("task: search result | query: …"); OpenAI's models take the text as it is.
  */
@@ -59,11 +90,22 @@ internal object RecordingEmbeddings {
             }
         val passages =
             mutableListOf(if (style == EmbeddingPromptStyle.TASK_PROMPTS) passage(head) else head)
+        transcriptPieces(recording.transcript).forEach { passages += passage(it.text) }
+        return passages
+    }
+
+    /**
+     * The transcript in pieces of at most [PASSAGE_CHARS], cut at spaces, with where each starts
+     * in the whitespace-collapsed text. Passage `i + 1` of [passagesOf] is piece `i`, so a
+     * passage's score can be traced back to the words it was made from.
+     */
+    fun transcriptPieces(transcript: String): List<TranscriptPiece> {
         val text =
-            recording.transcript
+            transcript
                 .split(WHITESPACE)
                 .filter { it.isNotEmpty() }
                 .joinToString(" ")
+        val pieces = ArrayList<TranscriptPiece>()
         var start = 0
         while (start < text.length) {
             var end = (start + PASSAGE_CHARS).coerceAtMost(text.length)
@@ -72,10 +114,10 @@ internal object RecordingEmbeddings {
                 if (cut > start) end = cut
             }
             val piece = text.substring(start, end).trim()
-            if (piece.isNotEmpty()) passages += passage(piece)
+            if (piece.isNotEmpty()) pieces += TranscriptPiece(piece, start, text.length)
             start = end
         }
-        return passages
+        return pieces
     }
 
     /** Changes whenever the passages, the model or the vector size change, so a stale cache is never read. */

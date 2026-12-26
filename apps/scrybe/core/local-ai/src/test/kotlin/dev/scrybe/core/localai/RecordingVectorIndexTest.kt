@@ -145,4 +145,32 @@ class RecordingVectorIndexTest {
         assertTrue(failed.isFailure)
         assertFalse(File(temp.root, "fake-model-3").listFiles()!!.any { it.name.endsWith(".emb") })
     }
+
+    @Test
+    fun `passages returns the best transcript pieces, never the title passage`() =
+        runBlocking {
+            val long = "Budget talk. " + "x".repeat(RecordingEmbeddings.PASSAGE_CHARS) + " Garden plans later."
+            val recordings =
+                library + SearchableRecording("4", "Review", emptyList(), long)
+            val embedder = TopicEmbedder()
+
+            val matches = index().passages("garden", recordings, embedder, limit = 2)
+
+            assertEquals(2, matches.size)
+            assertEquals(setOf("2", "4"), matches.map { it.recordingId }.toSet())
+            val piece = matches.first { it.recordingId == "4" }.pieceIndex
+            assertTrue(transcriptPiecesOf(long)[piece].text.contains("Garden"))
+        }
+
+    @Test
+    fun `passages and rank share one cache`() =
+        runBlocking {
+            val embedder = TopicEmbedder()
+            index().rank("budget", library, embedder)
+            val batches = embedder.calls.size
+
+            index().passages("guitar", library, embedder, limit = 3)
+
+            assertEquals(batches, embedder.calls.size)
+        }
 }

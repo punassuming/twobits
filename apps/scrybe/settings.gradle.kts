@@ -79,6 +79,7 @@ includeBuild("../../shared") {
         substitute(module("com.twobits.core:debug-log")).using(project(":debug-log"))
         substitute(module("com.twobits.core:debug-log-ui")).using(project(":debug-log-ui"))
         substitute(module("com.twobits.core:pro")).using(project(":pro"))
+        substitute(module("com.twobits.core:agent")).using(project(":agent"))
     }
 }
 
@@ -87,6 +88,7 @@ rootProject.name = "scrybe-android"
 include(":app")
 
 // Core modules
+include(":core:ask")
 include(":core:local-ai")
 include(":core:base") // Renamed from :core:common to avoid confusion with shared :common
 project(":core:base").projectDir = File(settingsDir, "core/common")
@@ -101,6 +103,7 @@ include(":core:export")
 include(":core:backup")
 
 // Feature modules
+include(":feature:ask")
 include(":feature:capture")
 include(":feature:file-manager")
 include(":feature:profiles")
