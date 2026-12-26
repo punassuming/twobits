@@ -24,6 +24,7 @@ import com.twobits.debuglogui.DebugLogScreen
 import com.twobits.design.TwoBitsMotion
 import com.twobits.design.components.TwoBitsBottomBarItem
 import dev.scrybe.android.ui.ScrybeWhatsNewScreen
+import dev.scrybe.feature.ask.AskScreen
 import dev.scrybe.feature.capture.CaptureScreen
 import dev.scrybe.feature.filemanager.FileManagerScreen
 import dev.scrybe.feature.profiles.ProfilesScreen
@@ -66,6 +67,8 @@ sealed class Screen(
     object People : Screen("people")
 
     object Pro : Screen("pro")
+
+    object Ask : Screen("ask")
 }
 
 /** The four destinations on Scrybe's bottom bar; every other route is pushed on top of these. */
@@ -143,7 +146,16 @@ fun ScrybeNavHost(
                 onNavigateToSessionDetail = { sessionId ->
                     navController.navigate(Screen.SessionDetail.createRoute(sessionId))
                 },
+                onNavigateToAsk = { navController.navigate(Screen.Ask.route) },
                 onRecordingViewShownChange = onRecordingViewShownChange,
+            )
+        }
+        composable(Screen.Ask.route) {
+            AskScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onOpenRecording = { sessionId ->
+                    navController.navigate(Screen.SessionDetail.createRoute(sessionId))
+                },
             )
         }
         composable(Screen.SessionDetail.route) { backStackEntry ->

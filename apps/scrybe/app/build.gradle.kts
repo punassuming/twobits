@@ -159,6 +159,7 @@ dependencies {
     implementation(project(":core:transcription"))
     implementation(project(":core:backup"))
 
+    implementation(project(":feature:ask"))
     implementation(project(":feature:capture"))
     implementation(project(":feature:file-manager"))
     implementation(project(":feature:profiles"))

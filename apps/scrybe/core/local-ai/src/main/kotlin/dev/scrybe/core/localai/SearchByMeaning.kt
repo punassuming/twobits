@@ -86,6 +86,64 @@ class SearchByMeaning
             }
         }
 
+        /**
+         * The transcript passages closest to [query], best first, at most [limit], or null when the
+         * chosen source can't run. Uses the same vectors (and cache) as [rank], so after a first
+         * search only the query is embedded. Ask your recordings reads these.
+         */
+        suspend fun passages(
+            query: String,
+            recordings: List<SearchableRecording>,
+            limit: Int,
+        ): List<PassageMatch>? {
+            if (query.isBlank() || recordings.isEmpty() || limit <= 0) return emptyList()
+            return withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    try {
+                        when (source()) {
+                            Source.LOCAL -> passagesOnPhone(query, recordings, limit)
+                            Source.CLOUD -> passagesInCloud(query, recordings, limit)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Passage search failed", e)
+                        null
+                    } catch (e: UnsatisfiedLinkError) {
+                        Log.w(TAG, "Passage search couldn't load its native library", e)
+                        null
+                    }
+                }
+            }
+        }
+
+        private suspend fun passagesOnPhone(
+            query: String,
+            recordings: List<SearchableRecording>,
+            limit: Int,
+        ): List<PassageMatch>? {
+            val (modelFile, model) = modelManager.activeEmbeddingModel() ?: return null
+            return LocalInferenceGate.withGate {
+                LiteRtEmbedder(modelFile, modelManager.embeddingEngineCacheDir(), model.outputSize).use { embedder ->
+                    localIndex.passages(query, recordings, PhoneEmbedder(embedder, model), limit)
+                }
+            }
+        }
+
+        private suspend fun passagesInCloud(
+            query: String,
+            recordings: List<SearchableRecording>,
+            limit: Int,
+        ): List<PassageMatch>? {
+            val route = cloudEmbeddings.routeOrNull() ?: return null
+            val scope =
+                when (route) {
+                    is CloudEmbeddingRoute.Pro -> "pro"
+                    is CloudEmbeddingRoute.OwnKey -> "own:${route.model.apiName}"
+                }
+            return cloudIndex.passages(query, recordings, CloudEmbedder(route, scope), limit)
+        }
+
         private suspend fun source(): Source = if (preferences.searchByMeaningSource.first() == CLOUD) Source.CLOUD else Source.LOCAL
 
         private suspend fun rankOnPhone(

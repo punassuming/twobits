@@ -4,6 +4,13 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
+/** One transcript piece ([pieceIndex], as in [transcriptPiecesOf]) of a recording and how close it is to a query. */
+data class PassageMatch(
+    val recordingId: String,
+    val pieceIndex: Int,
+    val score: Float,
+)
+
 /** Vectors for a list of texts, in order, and an id for the model and size that made them. */
 internal class EmbeddedTexts(
     val vectors: List<FloatArray>,
@@ -46,6 +53,45 @@ internal class RecordingVectorIndex(
         recordings: List<SearchableRecording>,
         embedder: PassageEmbedder,
     ): List<String> {
+        val scores = HashMap<String, Float>(recordings.size)
+        forEachRecording(query, recordings, embedder) { id, queryVector, vectors ->
+            if (vectors.isNotEmpty()) scores[id] = RecordingEmbeddings.score(queryVector, vectors)
+        }
+        return RecordingEmbeddings.matches(scores, embedder.defaultBaseline, embedder.margin)
+    }
+
+    /**
+     * The transcript passages closest to [query] across the library, best first, at most [limit].
+     * Uses (and fills) the same cache as [rank]. Title passages are left out, since they hold no
+     * words from the recording.
+     */
+    suspend fun passages(
+        query: String,
+        recordings: List<SearchableRecording>,
+        embedder: PassageEmbedder,
+        limit: Int,
+    ): List<PassageMatch> {
+        val best = ArrayList<PassageMatch>()
+        forEachRecording(query, recordings, embedder) { id, queryVector, vectors ->
+            // Vector 0 is the title passage; vector i is transcript piece i - 1.
+            for (index in 1 until vectors.size) {
+                best += PassageMatch(id, index - 1, RecordingEmbeddings.dot(queryVector, vectors[index]))
+            }
+            if (best.size > limit * PRUNE_FACTOR) {
+                best.sortByDescending { it.score }
+                best.subList(limit, best.size).clear()
+            }
+        }
+        return best.sortedByDescending { it.score }.take(limit)
+    }
+
+    /** Embeds [query], then hands each recording's passage vectors to [consumer], from the cache or newly made. */
+    private suspend fun forEachRecording(
+        query: String,
+        recordings: List<SearchableRecording>,
+        embedder: PassageEmbedder,
+        consumer: (id: String, queryVector: FloatArray, vectors: List<FloatArray>) -> Unit,
+    ) {
         val style = embedder.promptStyle
         val queryResult = embedder.embedQuery(RecordingEmbeddings.queryText(query, style))
         val queryVector = queryResult.vectors.single()
@@ -53,7 +99,6 @@ internal class RecordingVectorIndex(
         val cacheDir = cacheDirFor(vectorId).apply { mkdirs() }
         prune(cacheDir, recordings)
 
-        val scores = HashMap<String, Float>(recordings.size)
         val pending = ArrayList<PendingRecording>()
         for (recording in recordings) {
             val passages = RecordingEmbeddings.passagesOf(recording, style)
@@ -61,7 +106,7 @@ internal class RecordingVectorIndex(
             val file = File(cacheDir, RecordingEmbeddings.cacheFileName(recording.id))
             val cached = if (file.isFile) RecordingEmbeddings.decode(file.readBytes(), key) else null
             if (cached != null && cached.all { it.size == queryVector.size }) {
-                if (cached.isNotEmpty()) scores[recording.id] = RecordingEmbeddings.score(queryVector, cached)
+                consumer(recording.id, queryVector, cached)
             } else {
                 pending += PendingRecording(recording.id, passages, key, file)
             }
@@ -76,10 +121,9 @@ internal class RecordingVectorIndex(
                 val vectors = result.vectors.subList(start, start + item.passages.size)
                 start += item.passages.size
                 write(cacheDir, item, vectors)
-                if (vectors.isNotEmpty()) scores[item.id] = RecordingEmbeddings.score(queryVector, vectors)
+                consumer(item.id, queryVector, vectors)
             }
         }
-        return RecordingEmbeddings.matches(scores, embedder.defaultBaseline, embedder.margin)
     }
 
     private class PendingRecording(
@@ -109,6 +153,9 @@ internal class RecordingVectorIndex(
     }
 
     private companion object {
+        /** How far past the limit the running list may grow before it is cut back. */
+        const val PRUNE_FACTOR = 4
+
         /** Whole recordings, in order, until the next would pass [batchSize] passages. */
         fun groups(
             pending: List<PendingRecording>,

@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
@@ -145,6 +146,7 @@ import kotlinx.coroutines.flow.filterNotNull
 fun CaptureScreen(
     onNavigateToSessionDetail: (String) -> Unit,
     onNavigateToSettings: (() -> Unit)? = null,
+    onNavigateToAsk: (() -> Unit)? = null,
     onRecordingViewShownChange: (Boolean) -> Unit = {},
     unminimizeRequested: Boolean = false,
     onUnminimizeConsumed: () -> Unit = {},
@@ -301,6 +303,11 @@ fun CaptureScreen(
                             Icon(Icons.Filled.AutoFixHigh, contentDescription = "Transform selected")
                         }
                     } else {
+                        if (onNavigateToAsk != null) {
+                            IconButton(onClick = onNavigateToAsk) {
+                                Icon(Icons.Filled.QuestionAnswer, contentDescription = "Ask your recordings")
+                            }
+                        }
                         IconButton(onClick = { searchOpen = !searchOpen }) {
                             Icon(Icons.Filled.Search, contentDescription = "Search sessions")
                         }
