@@ -25,6 +25,11 @@ data class MarketComp(
     val observedAtEpoch: Long? = null,
     /** True for a page you added from the research tray with "Use this page"; null otherwise. */
     val addedByYou: Boolean? = null,
+    /**
+     * True for a close model counted because the item has no model saved: with no model to match,
+     * every model of the same kind counts (Rich, Dec 26), and you can drop any from the tray.
+     */
+    val otherModel: Boolean? = null,
 )
 
 /**
@@ -115,6 +120,8 @@ data class RejectedListing(
     val reason: String = "",
     /** True for a close variant or bundle rather than a different item. */
     val nearMatch: Boolean = false,
+    /** The listing's price when code could confirm one, so the tray can add it with a tap. */
+    val price: Double? = null,
 )
 
 /** A cited source backing a price estimate. */

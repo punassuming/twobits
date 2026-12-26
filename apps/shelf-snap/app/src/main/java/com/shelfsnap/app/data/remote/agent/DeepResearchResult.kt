@@ -39,6 +39,8 @@ internal fun buildDeepResearchResult(
     run: AgentRunResult,
     seed: SearchEvidence,
     retrievedAt: Long = System.currentTimeMillis(),
+    /** False when the item has no model saved: then close models count too (Rich, Dec 26). */
+    itemHasModel: Boolean = true,
 ): PriceResearchResult {
     val finish = run.finish
     val cited =
@@ -46,7 +48,13 @@ internal fun buildDeepResearchResult(
             ?.getAsJsonArray("matches")
             ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
             .orEmpty()
-    val comps = compsFrom(run.evidence, cited, retrievedAt)
+    val matches = compsFrom(run.evidence, cited, retrievedAt)
+    val comps =
+        if (itemHasModel) {
+            matches
+        } else {
+            (matches + otherModelComps(run.evidence, retrievedAt)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
+        }
     val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
     val research =
@@ -64,7 +72,7 @@ internal fun buildDeepResearchResult(
             searchError = seed.error.takeIf { run.evidence.all().isEmpty() },
             soldDataUnavailable = run.evidence.all().isNotEmpty() && !seed.soldCapable && comps.none { it.sold },
             deepResearch =
-                deepResearchInfo(run, finish.stringField("summary"))
+                deepResearchInfo(run, finish.stringField("summary"), comps.map { it.sourceUrl }.toSet())
                     .copy(
                         unusableMatches = unusableMatches(run.evidence, cited, comps),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
@@ -221,6 +229,40 @@ internal fun compsFrom(
         }.distinctBy { it.sourceUrl }
         .take(MAX_COMPS)
 
+/**
+ * Close models as comps, for an item with no model saved. Rich's Dec 26 run set aside 25 Sony
+ * remotes as "close but not the same" and gave no price, though the item names no model to match:
+ * with no model, every single-unit listing of the same kind counts, and he drops the odd one from
+ * the tray. Bundles, rejects and listings code can't price still stay out.
+ */
+internal fun otherModelComps(
+    evidence: EvidenceStore,
+    observedAt: Long = System.currentTimeMillis(),
+): List<MarketComp> {
+    val verdicts = evidence.verdicts()
+    return evidence
+        .all()
+        .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH }
+        .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
+        .mapNotNull { record ->
+            val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
+            val price = confirmedPrice(record, verdicts[record.id]?.statedPrice) ?: singleAmountInText(record) ?: return@mapNotNull null
+            val sold = record.sold ?: false
+            MarketComp(
+                platformKey = platform,
+                title = record.title,
+                price = price,
+                sold = sold,
+                date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
+                sourceUrl = record.url,
+                condition = record.condition.ifBlank { null } ?: conditionFromSnippet(record.snippet),
+                soldAtEpoch = if (sold) parseListingDate(record.date) else null,
+                observedAtEpoch = observedAt,
+                otherModel = true,
+            )
+        }.distinctBy { it.sourceUrl }
+}
+
 /** The source's own price, or the model's stated price when the record's text really shows it. */
 internal fun confirmedPrice(
     record: Evidence,
@@ -242,18 +284,22 @@ internal fun perPlatformPrices(comps: List<MarketComp>): Map<String, Double> =
 private fun deepResearchInfo(
     run: AgentRunResult,
     summary: String,
+    used: Set<String>,
 ): DeepResearchInfo {
     val verdicts = run.evidence.verdicts()
     val rejected =
         run.evidence.all().mapNotNull { record ->
             val verdict = verdicts[record.id] ?: return@mapNotNull null
-            if (verdict.verdict == Verdict.MATCH) return@mapNotNull null
+            if (verdict.verdict == Verdict.MATCH || record.url in used) return@mapNotNull null
             RejectedListing(
                 title = record.title,
                 url = record.url,
                 platformKey = record.platform,
                 reason = verdict.note,
                 nearMatch = verdict.verdict == Verdict.NEAR_MATCH,
+                price =
+                    (confirmedPrice(record, verdict.statedPrice) ?: singleAmountInText(record))
+                        .takeIf { record.platform?.let(Platform::fromKey) != null },
             )
         }
     return DeepResearchInfo(

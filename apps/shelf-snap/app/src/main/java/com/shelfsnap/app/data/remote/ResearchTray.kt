@@ -36,29 +36,68 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
             val title = comp?.title ?: aside?.title ?: titleFromDetail(outcome.detail).orEmpty()
             when {
                 comp != null -> usedTab(comp, outcome.marketplace)
-                aside != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = aside.reason)
                 outcome.reason?.contains("gone", ignoreCase = true) == true ->
                     ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
+                aside != null -> setAsideTab(outcome.url, outcome.marketplace, title, aside.reason, outcome.pagePrice ?: aside.price)
                 outcome.unreadable -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NEEDS_YOU, note = outcome.reason)
                 // The run is over, so a priced page that isn't a comp wasn't counted.
-                outcome.pagePrice != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NOT_USED, outcome.pagePrice)
+                outcome.pagePrice != null ->
+                    ResearchTab(
+                        outcome.url,
+                        outcome.marketplace,
+                        title,
+                        ResearchTabState.NOT_USED,
+                        outcome.pagePrice,
+                        canAdd = canAdd(outcome.url, outcome.pagePrice),
+                    )
                 outcome.verified -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NO_PRICE)
                 else -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = outcome.reason)
             }
         }
-    val added =
+    // Every other listing the research found, so you can pick from all of them (Rich, Dec 26):
+    // listings it priced from without opening, ones you added, and ones it set aside, including
+    // one you dropped, which you can add back.
+    val unopenedComps =
         research.comps
-            .filter { it.addedByYou == true && it.sourceUrl !in outcomes }
+            .filter { it.sourceUrl.isNotBlank() && it.sourceUrl !in outcomes }
             .map { usedTab(it, marketplaceName(it.sourceUrl)) }
-    // A page you added and then dropped was never opened by the research, so it has no outcome;
-    // it stays in the tray as set aside, where you can open it and add it again (Codex on #256).
-    val droppedByYou =
-        info
-            ?.rejected
-            .orEmpty()
-            .filter { it.reason == DROPPED_BY_YOU && it.url.isNotBlank() && it.url !in outcomes && it.url !in comps }
-            .map { ResearchTab(it.url, marketplaceName(it.url), it.title, ResearchTabState.SET_ASIDE, note = it.reason) }
-    return tabs + added + droppedByYou
+    val unopenedAside =
+        setAside.values
+            .filter { it.url.isNotBlank() && it.url !in outcomes && it.url !in comps }
+            .map { setAsideTab(it.url, marketplaceName(it.url), it.title, it.reason, it.price) }
+    return tabs + unopenedComps + unopenedAside
+}
+
+private fun setAsideTab(
+    url: String,
+    marketplace: String,
+    title: String,
+    reason: String,
+    price: Double?,
+): ResearchTab =
+    ResearchTab(
+        url = url,
+        marketplace = marketplace,
+        title = title,
+        state = ResearchTabState.SET_ASIDE,
+        price = price,
+        note = reason,
+        canAdd = canAdd(url, price),
+    )
+
+/** True when a listing found with this price can join the price with a tap, without opening it. */
+private fun canAdd(
+    url: String,
+    price: Double?,
+): Boolean = price != null && price > 0.0 && cantUsePageReason(url, ListingPageData(price = price, currency = "USD")) == null
+
+/**
+ * [research] with a listing from the tray counted at the price the research found for it, as if
+ * you opened it and tapped Use this page.
+ */
+internal fun MarketResearch.addingListing(tab: ResearchTab): MarketResearch? {
+    val price = tab.price?.takeIf { tab.canAdd } ?: return null
+    return addingPage(tab.url, ListingPageData(title = tab.title, price = price, currency = "USD"))
 }
 
 private fun usedTab(
@@ -71,6 +110,7 @@ private fun usedTab(
         title = comp.title,
         state = if (comp.addedByYou == true) ResearchTabState.ADDED else ResearchTabState.USED,
         price = comp.price,
+        otherModel = comp.otherModel == true && comp.addedByYou != true,
     )
 
 /** The page title the reader's detail line quotes, e.g. `2.3 s · "Sony Voice Remote" · …`. */
@@ -141,7 +181,7 @@ internal fun MarketResearch.droppingPage(url: String): MarketResearch {
         deepResearch?.copy(
             rejected =
                 deepResearch.rejected.filterNot { it.url == url } +
-                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU),
+                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU, price = dropped.price),
         )
     return copy(deepResearch = info).withComps(comps.filterNot { it.sourceUrl == url })
 }

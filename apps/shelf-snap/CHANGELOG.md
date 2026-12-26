@@ -4,9 +4,23 @@
 
 ### Features
 
+**Pick the listings** — the research tray now lists every listing the research found:
+* tap + on a listing set aside, or one read but not used, to count it in the price
+* tap × to leave one out, such as a TV that a search for its remote turned up
+* a listing you dropped can be added back with one tap
+
+**Export run data** — Debug info has an Export all run data button that shares the item, every search, page and listing, the tray and the run's log as one file
+
 ### Improvements
 
+**No model, no exclusions** — when your item has no model saved, listings of other models of the same kind now count toward the price instead of being set aside, and the tray marks them
+
 ### Fixes
+
+**Facebook prices** — the research browser reads the price on Facebook listings:
+* a price cut ("$8" with "$10" struck through) gives the new price
+* a listing whose page title says more than its heading is still found
+* a Facebook listing with a Log in button no longer reads as needing you to sign in
 
 ## 1.34.12 (2026-12-26)
 

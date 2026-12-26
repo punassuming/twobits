@@ -61,12 +61,12 @@ class ItemDetailResearchTest {
             gate.await()
             PriceResearchResult(research = research, suggestedValue = 45.0)
         }
-        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker(), mockk(relaxed = true))
         vm.load(7)
 
         vm.researchPrice()
         // Leaving the screen: the view model is gone, but the run carries on and saves itself.
-        val leftBehind = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
+        val leftBehind = ItemDetailViewModel(repository, tracker, ResearchTabTracker(), mockk(relaxed = true))
         gate.complete(Unit)
         awaitIdle()
         waitUntil {
@@ -90,7 +90,7 @@ class ItemDetailResearchTest {
         // "Which one is yours?" after the Dec 25 evening run: the tap saves the model, then the
         // next run searches with it.
         coEvery { repository.researchPrice(any(), any()) } returns PriceResearchResult(research = MarketResearch(retrievedAt = 2L))
-        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker(), mockk(relaxed = true))
         vm.load(7)
 
         vm.pickModel("RMF-TX520U")
@@ -108,7 +108,7 @@ class ItemDetailResearchTest {
         }
         awaitIdle()
 
-        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker(), mockk(relaxed = true))
         vm.load(7)
 
         assertEquals("Search failed", vm.uiState.value.error)

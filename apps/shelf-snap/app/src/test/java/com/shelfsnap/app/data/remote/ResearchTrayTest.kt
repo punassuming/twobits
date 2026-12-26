@@ -142,6 +142,52 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun theTrayListsEveryListingAndASetAsideOneWithAPriceCanBeAddedWithATap() {
+        // Rich, Dec 26: show all results and let him pick. Listings the run never opened show too,
+        // and a set-aside one with a price it found gets a + that counts it.
+        val other = "https://www.ebay.com/itm/336893585333"
+        val snippetComp = "https://offerup.com/item/detail/de4f32e9-3315-4"
+        val withMore =
+            research.copy(
+                comps = research.comps + MarketComp("offerup", "Sony replacement remote", 12.0, sold = false, date = "Active", sourceUrl = snippetComp),
+                deepResearch =
+                    research.deepResearch!!.copy(
+                        rejected = listOf(RejectedListing("Sony TV RM-Y1106 Remote", other, "ebay", "Close but not the same", nearMatch = true, price = 5.0)),
+                    ),
+            )
+        val tabs = trayTabsFor(withMore).associateBy { it.url }
+        assertEquals(ResearchTabState.USED, tabs.getValue(snippetComp).state)
+        val aside = tabs.getValue(other)
+        assertEquals(ResearchTabState.SET_ASIDE, aside.state)
+        assertEquals(5.0, aside.price!!, 0.001)
+        assertTrue(aside.canAdd)
+        // A read page that wasn't used gets its page price and the + too.
+        assertTrue(tabs.getValue(unused).canAdd)
+        // A gone listing can't be added.
+        assertTrue(!tabs.getValue(gone).canAdd)
+
+        val added = assertNotNull(withMore.addingListing(aside)).let { withMore.addingListing(aside)!! }
+        assertTrue(added.comps.any { it.sourceUrl == other && it.price == 5.0 && it.addedByYou == true })
+        assertTrue(added.deepResearch!!.rejected.none { it.url == other })
+        assertEquals(ResearchTabState.ADDED, trayTabsFor(added).single { it.url == other }.state)
+    }
+
+    @Test
+    fun aListingYouDropCanBeAddedBackWithATap() {
+        val dropped = research.droppingPage(used)
+        val tab = trayTabsFor(dropped).single { it.url == used }
+        assertEquals(ResearchTabState.SET_ASIDE, tab.state)
+        assertTrue(tab.canAdd)
+        assertEquals(25.15, dropped.addingListing(tab)!!.averageSoldPrice, 0.001)
+    }
+
+    @Test
+    fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
+        val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
+        assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)
+    }
+
+    @Test
     fun theLiveTrayFollowsEachPageAndKeepsItsPlace() {
         val tracker = ResearchTabTracker()
         tracker.opening(used)
