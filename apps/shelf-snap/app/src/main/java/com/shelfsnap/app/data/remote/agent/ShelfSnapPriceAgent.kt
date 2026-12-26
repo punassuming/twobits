@@ -7,7 +7,6 @@ import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
-import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -19,9 +18,9 @@ import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
-import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
@@ -225,8 +224,7 @@ class ShelfSnapPriceAgent
                             record.url !in alreadyRead &&
                             !record.pageVerified &&
                             (record.platform != "ebay" || ebayPagesReadable(readerProvider)) &&
-                            record.platform !in SEARCH_ONLY_MARKETPLACES &&
-                            !isSearchOnlyMarketplace(record.url) &&
+                            readerOpensPage(readerProvider, record.url, record.platform) &&
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
                             singleAmountInText(record) == null
                     }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
@@ -248,6 +246,7 @@ class ShelfSnapPriceAgent
                                     readerLabel = readerProvider.readerLabel,
                                     rejectionReason = priceResearchService::confirmedListingRejectionReason,
                                     readsEbay = ebayPagesReadable(readerProvider),
+                                    inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                                     onOutcome = {
                                         read = it
                                         agentReads.add(it)
@@ -412,6 +411,7 @@ class ShelfSnapPriceAgent
                         onOutcome = { agentReads.add(it) },
                         readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
                         readsEbay = ebayPagesReadable(readerProvider),
+                        inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                     ),
                 )
             }

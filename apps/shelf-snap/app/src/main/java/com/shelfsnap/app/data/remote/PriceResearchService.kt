@@ -16,7 +16,6 @@ import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
-import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
@@ -30,12 +29,12 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
-import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.parseListingDate
+import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.core.localmodels.DEFAULT_MAX_CONTEXT_TOKENS
@@ -810,8 +809,8 @@ class PriceResearchService
                 merged.indices
                     // A Google redirect that couldn't be resolved can't be opened as a listing.
                     .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
-                    // Search-only marketplaces' terms bar automated reading: priced from snippets.
-                    .filter { merged[it].platformKey !in SEARCH_ONLY_MARKETPLACES && !isSearchOnlyMarketplace(merged[it].url) }
+                    // Cloud readers skip Poshmark, Etsy and Swappa; the in-app browser opens them.
+                    .filter { readerOpensPage(readerProvider, merged[it].url, merged[it].platformKey) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.

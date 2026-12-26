@@ -20,6 +20,7 @@
 * a Facebook Marketplace listing now gives the price shown right under its title, as you see it when you open it
 * eBay listings are read by the in-app browser like other marketplaces, and their prices count; Use this page takes them too
 * a page that shows a bot check (eBay's "Pardon Our Interruption") waits for you as a bot check, not as a sign-in
+* Poshmark, Etsy and Swappa listings are opened by the in-app browser too, not just priced from search results
 
 ## 1.34.11 (2026-12-25)
 

@@ -496,6 +496,8 @@ class ReadPageTool(
     private val readCostUsd: Double = READ_COST_USD,
     /** True when eBay pages may be opened: only with the in-app browser ([EBAY_PAGES_IN_APP_BROWSER]). */
     private val readsEbay: Boolean = false,
+    /** True for the in-app browser, which opens Poshmark, Etsy and Swappa pages too; cloud readers don't. */
+    private val inAppBrowser: Boolean = false,
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -523,7 +525,7 @@ class ReadPageTool(
             return ToolOutcome.Skipped("That result's link couldn't be resolved to the listing page; judge it from its snippet")
         }
         if (!readsEbay && record.platform == "ebay") return ebayRefusal()
-        if (record.platform in SEARCH_ONLY_MARKETPLACES || isSearchOnlyMarketplace(record.url)) {
+        if (!inAppBrowser && (record.platform in SEARCH_ONLY_MARKETPLACES || isSearchOnlyMarketplace(record.url))) {
             // A rule, not a failure: it costs nothing and doesn't count against the reader.
             return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")
         }

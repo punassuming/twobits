@@ -68,7 +68,6 @@ class WebViewPageReader
             maxChars: Int,
         ): String? {
             val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
-            if (isSearchOnlyMarketplace(pageUrl)) return null.also { diagnoses[pageUrl] = "not opened: this marketplace is priced from search results only" }
             return live.withPermit {
                 waitForHost(host)
                 tray.opening(pageUrl)

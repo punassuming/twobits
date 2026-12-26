@@ -210,8 +210,19 @@ private val POSHMARK_ITEM = Regex("""^/listing/[^/]+/?$""")
 private val ETSY_ITEM = Regex("""^(?:/[a-z]{2}(?:-[a-z]{2})?)?/listing/\d+(?:/[^/]*)?/?$""")
 private val SWAPPA_ITEM = Regex("""^(?:/[a-z]{2})?/listing/view/[a-z0-9]+/?$""")
 
-/** True when [url] is on a marketplace Shelf Snap prices only from search results. */
+/** True when [url] is on a marketplace Shelf Snap searches but doesn't list on (Poshmark, Etsy, Swappa). */
 fun isSearchOnlyMarketplace(url: String): Boolean = marketplaceHostKey(url) in SEARCH_ONLY_MARKETPLACES
+
+/**
+ * Whether [provider] opens this listing page. The in-app browser opens any page a phone's browser
+ * shows (Rich, Dec 26: "Expect that all phone browsers should work"); cloud readers skip Poshmark,
+ * Etsy and Swappa, whose terms bar automated reading. eBay pages have their own rule.
+ */
+internal fun readerOpensPage(
+    provider: ReaderProvider?,
+    url: String,
+    platformKey: String?,
+): Boolean = provider == ReaderProvider.IN_APP || (platformKey !in SEARCH_ONLY_MARKETPLACES && !isSearchOnlyMarketplace(url))
 
 /** Whether [path] on marketplace [key] is a single listing rather than a search or category page. */
 internal fun isListingPath(

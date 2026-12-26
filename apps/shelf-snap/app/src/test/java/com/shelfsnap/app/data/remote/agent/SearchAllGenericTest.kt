@@ -2,12 +2,15 @@ package com.shelfsnap.app.data.remote.agent
 
 import com.google.gson.JsonObject
 import com.shelfsnap.app.data.remote.search.PageReaderService
+import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
+import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.twobits.agent.EvidenceStore
 import com.twobits.agent.ToolContext
 import com.twobits.agent.ToolOutcome
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -61,7 +64,7 @@ class SearchAllGenericTest {
     }
 
     @Test
-    fun searchOnlyMarketplacePagesAreNeverOpened() {
+    fun aCloudReaderNeverOpensPoshmarkEtsyOrSwappaPages() {
         val reader =
             object : PageReaderService {
                 override suspend fun read(
@@ -75,11 +78,39 @@ class SearchAllGenericTest {
             evidence.add(
                 WebSearchResult(title = "Sony Walkman WM-FX301", url = "https://www.etsy.com/listing/1865915630/sony", snippet = "$45").toEvidence("seed"),
             )
-        val tool = ReadPageTool(reader = reader, readerKey = "in-app-browser", readerLabel = "In-app browser", rejectionReason = { null })
+        // A cloud reader never opens Poshmark, Etsy or Swappa pages.
+        val tool = ReadPageTool(reader = reader, readerKey = "key", readerLabel = "Jina AI Reader", rejectionReason = { null })
 
         val outcome = runBlocking { tool.call(JsonObject().apply { addProperty("id", record.id) }, ToolContext(evidence)) }
 
         assertTrue(outcome is ToolOutcome.Skipped)
+    }
+
+    @Test
+    fun theInAppBrowserOpensEtsyPoshmarkAndSwappaPages() {
+        // Rich, Dec 26: "Expect that all phone browsers should work".
+        val opened = mutableListOf<String>()
+        val reader =
+            object : PageReaderService {
+                override suspend fun read(
+                    pageUrl: String,
+                    apiKey: String,
+                    maxChars: Int,
+                ): String = "Title: Sony Walkman WM-FX301\nPrice: \$45.00 (from the page's listing data)".also { opened.add(pageUrl) }
+            }
+        val evidence = EvidenceStore()
+        val record =
+            evidence.add(
+                WebSearchResult(title = "Sony Walkman WM-FX301", url = "https://www.etsy.com/listing/1865915630/sony", snippet = "$45").toEvidence("seed"),
+            )
+        val tool = ReadPageTool(reader = reader, readerKey = "in-app-browser", readerLabel = "In-app browser", rejectionReason = { null }, inAppBrowser = true)
+
+        val outcome = runBlocking { tool.call(JsonObject().apply { addProperty("id", record.id) }, ToolContext(evidence)) }
+
+        assertTrue(outcome is ToolOutcome.Ok)
+        assertEquals(listOf("https://www.etsy.com/listing/1865915630/sony"), opened)
+        assertTrue(readerOpensPage(ReaderProvider.IN_APP, "https://poshmark.com/listing/Sony-remote-123", "poshmark"))
+        assertFalse(readerOpensPage(ReaderProvider.JINA, "https://poshmark.com/listing/Sony-remote-123", "poshmark"))
     }
 
     @Test
