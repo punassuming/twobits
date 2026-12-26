@@ -142,6 +142,129 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun theTrayListsEveryListingAndASetAsideOneWithAPriceCanBeAddedWithATap() {
+        // Rich, Dec 26: show all results and let him pick. Listings the run never opened show too,
+        // and a set-aside one with a price it found gets a + that counts it.
+        val other = "https://www.ebay.com/itm/336893585333"
+        val snippetComp = "https://offerup.com/item/detail/de4f32e9-3315-4"
+        val withMore =
+            research.copy(
+                comps = research.comps + MarketComp("offerup", "Sony replacement remote", 12.0, sold = false, date = "Active", sourceUrl = snippetComp),
+                deepResearch =
+                    research.deepResearch!!.copy(
+                        rejected = listOf(RejectedListing("Sony TV RM-Y1106 Remote", other, "ebay", "Close but not the same", nearMatch = true, price = 5.0)),
+                    ),
+            )
+        val tabs = trayTabsFor(withMore).associateBy { it.url }
+        assertEquals(ResearchTabState.USED, tabs.getValue(snippetComp).state)
+        val aside = tabs.getValue(other)
+        assertEquals(ResearchTabState.SET_ASIDE, aside.state)
+        assertEquals(5.0, aside.price!!, 0.001)
+        assertTrue(aside.canAdd)
+        // A read page that wasn't used gets its page price and the + too.
+        assertTrue(tabs.getValue(unused).canAdd)
+        // A gone listing can't be added.
+        assertTrue(!tabs.getValue(gone).canAdd)
+
+        val added = assertNotNull(withMore.addingListing(aside)).let { withMore.addingListing(aside)!! }
+        assertTrue(added.comps.any { it.sourceUrl == other && it.price == 5.0 && it.addedByYou == true })
+        assertTrue(added.deepResearch!!.rejected.none { it.url == other })
+        assertEquals(ResearchTabState.ADDED, trayTabsFor(added).single { it.url == other }.state)
+    }
+
+    @Test
+    fun aListingYouDropCanBeAddedBackWithATap() {
+        val dropped = research.droppingPage(used)
+        val tab = trayTabsFor(dropped).single { it.url == used }
+        assertEquals(ResearchTabState.SET_ASIDE, tab.state)
+        assertTrue(tab.canAdd)
+        assertEquals(25.15, dropped.addingListing(tab)!!.averageSoldPrice, 0.001)
+    }
+
+    @Test
+    fun aSoldListingDroppedAndAddedBackStaysSold() {
+        // Codex on #258: a $10 sale beside a $100 asking price prices at $10; dropping the sale and
+        // adding it back must not turn it into an asking price.
+        val sale = "https://www.ebay.com/itm/1"
+        val asking = "https://www.mercari.com/us/item/m2/"
+        val start =
+            MarketResearch(
+                comps =
+                    listOf(
+                        MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L),
+                        MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = asking),
+                    ),
+                deepResearch = DeepResearchInfo(),
+            ).withComps(
+                listOf(
+                    MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L),
+                    MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = asking),
+                ),
+            )
+        assertEquals(10.0, start.averageSoldPrice, 0.001)
+        val dropped = start.droppingPage(sale)
+        val back = dropped.addingListing(trayTabsFor(dropped).single { it.url == sale })!!
+        val restored = back.comps.single { it.sourceUrl == sale }
+        assertTrue(restored.sold)
+        assertEquals(5L, restored.soldAtEpoch)
+        assertEquals(10.0, back.averageSoldPrice, 0.001)
+        assertTrue(back.deepResearch!!.rejected.none { it.url == sale })
+    }
+
+    @Test
+    fun aSoldListingSetAsideAndAddedKeepsItsSale() {
+        // Codex on #258: a $10 sale set aside, added beside a $100 asking price, prices at $10.
+        val sale = "https://www.ebay.com/itm/9"
+        val proven = MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L)
+        val start =
+            MarketResearch(deepResearch = DeepResearchInfo(rejected = listOf(RejectedListing("Sony remote", sale, "ebay", "Close", true, price = 10.0, asComp = proven))))
+                .withComps(listOf(MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = "https://www.mercari.com/us/item/m2/")))
+        val added = start.addingListing(trayTabsFor(start).single { it.url == sale })!!
+        val comp = added.comps.single { it.sourceUrl == sale }
+        assertTrue(comp.sold)
+        assertEquals(true, comp.addedByYou)
+        assertEquals(10.0, added.averageSoldPrice, 0.001)
+    }
+
+    @Test
+    fun standardResearchShowsOnlyItsOpenedPagesAndYourOwn() {
+        // Codex on #258: standard research keeps no set-aside list, so a listing it priced from a
+        // snippet gets no drop button that would lose it for good.
+        val snippet = "https://offerup.com/item/detail/abc"
+        val standard =
+            MarketResearch(
+                comps = listOf(MarketComp("offerup", "Sony remote", 12.0, sold = false, date = "Active", sourceUrl = snippet)),
+                debug = MarketResearchDebug(pageOutcomes = listOf(PageReadOutcome("Mercari", unused, verified = true, pagePrice = 17.87))),
+            )
+        assertTrue(trayTabsFor(standard).none { it.url == snippet })
+        assertEquals(listOf(unused), trayTabsFor(standard).map { it.url })
+    }
+
+    @Test
+    fun aSoldListingWhosePageSaysGoneCanBeDroppedAndAddedBack() {
+        // Codex on #258: a sale priced from its snippet whose page now says gone.
+        val withSale =
+            research.copy(comps = research.comps + MarketComp("mercari", "Sony remote", 15.0, sold = true, date = "Sold", sourceUrl = gone))
+        val dropped = withSale.droppingPage(gone)
+        val tab = trayTabsFor(dropped).single { it.url == gone }
+        assertEquals(ResearchTabState.SET_ASIDE, tab.state)
+        assertTrue(tab.canAdd)
+        assertTrue(
+            dropped
+                .addingListing(tab)!!
+                .comps
+                .single { it.sourceUrl == gone }
+                .sold,
+        )
+    }
+
+    @Test
+    fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
+        val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
+        assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)
+    }
+
+    @Test
     fun theLiveTrayFollowsEachPageAndKeepsItsPlace() {
         val tracker = ResearchTabTracker()
         tracker.opening(used)

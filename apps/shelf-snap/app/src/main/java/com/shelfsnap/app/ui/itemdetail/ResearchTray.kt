@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
@@ -61,6 +62,7 @@ internal fun ResearchTraySection(
     live: Boolean,
     onOpen: (ResearchTab) -> Unit,
     onDrop: (ResearchTab) -> Unit,
+    onAdd: (ResearchTab) -> Unit,
 ) {
     if (tabs.isEmpty()) return
     var expanded by remember { mutableStateOf(live) }
@@ -91,7 +93,9 @@ internal fun ResearchTraySection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                tabs.forEach { tab -> ResearchTabRow(tab, canDrop = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }) }
+                tabs.forEach { tab ->
+                    ResearchTabRow(tab, canEdit = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }, onAdd = { onAdd(tab) })
+                }
             }
         }
     }
@@ -100,9 +104,10 @@ internal fun ResearchTraySection(
 @Composable
 private fun ResearchTabRow(
     tab: ResearchTab,
-    canDrop: Boolean,
+    canEdit: Boolean,
     onOpen: () -> Unit,
     onDrop: () -> Unit,
+    onAdd: () -> Unit,
 ) {
     Row(
         modifier =
@@ -128,9 +133,13 @@ private fun ResearchTabRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (canDrop && (tab.state == ResearchTabState.USED || tab.state == ResearchTabState.ADDED)) {
+        if (canEdit && (tab.state == ResearchTabState.USED || tab.state == ResearchTabState.ADDED)) {
             IconButton(onClick = onDrop) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.research_tab_drop), modifier = Modifier.size(18.dp))
+            }
+        } else if (canEdit && tab.canAdd) {
+            IconButton(onClick = onAdd) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.research_tab_add), modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -146,10 +155,18 @@ private fun tabStateLabel(tab: ResearchTab): String =
         ResearchTabState.NEEDS_YOU ->
             tab.note?.let { stringResource(R.string.research_tab_needs_you, it) } ?: stringResource(R.string.research_tab_needs_you_plain)
         ResearchTabState.GONE -> stringResource(R.string.research_tab_gone)
-        ResearchTabState.USED -> stringResource(R.string.research_tab_used, tab.price ?: 0.0)
+        ResearchTabState.USED ->
+            if (tab.otherModel) {
+                stringResource(R.string.research_tab_used_other_model, tab.price ?: 0.0)
+            } else {
+                stringResource(R.string.research_tab_used, tab.price ?: 0.0)
+            }
         ResearchTabState.SET_ASIDE ->
-            tab.note?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.research_tab_set_aside, it) }
-                ?: stringResource(R.string.research_tab_set_aside_plain)
+            listOfNotNull(
+                tab.note?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.research_tab_set_aside, it) }
+                    ?: stringResource(R.string.research_tab_set_aside_plain),
+                tab.price?.let { stringResource(R.string.research_tab_price, it) },
+            ).joinToString(" · ")
         ResearchTabState.ADDED -> stringResource(R.string.research_tab_added, tab.price ?: 0.0)
     }
 

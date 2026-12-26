@@ -68,6 +68,7 @@ fun describeListingPage(json: String): String {
                 ?.joinToString(" / ")
                 ?.take(DIAG_UNDER_TITLE_CHARS)
                 ?.let { "under the title: \"$it\"" }
+                ?: "the title isn't a line in the page text"
         } else {
             null
         }
@@ -153,28 +154,63 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
  * reader logged "no listing price" for them on Dec 25, though the page shows the price under the
  * title when you open it (Rich's 1.34.11 run).
  *
- * Strict on purpose, so a "you may also like" price is never taken: the title must appear in the
- * page text, and the line after it (or the one after that) must be a dollar amount and nothing
- * else. A line with two amounts, as a price cut shows ("$15$20"), gives no price.
+ * Strict on purpose, so a "you may also like" price is never taken: the line must be a dollar
+ * amount and nothing else, and sit right under the listing's title (or one line lower), or right
+ * above Facebook's "Listed … in …" line. A price cut shows the new price and the struck old one on
+ * one line ("$8$10" on Rich's Dec 26 run); the first counts when the second is higher.
  */
 internal fun priceUnderTitle(
     text: String,
     title: String?,
 ): Double? =
     linesUnderTitle(text, title)
-        ?.firstNotNullOfOrNull { line -> LONE_DOLLAR_LINE.matchEntire(line)?.groupValues?.get(1) }
-        ?.replace(",", "")
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
+        ?.firstNotNullOfOrNull(::listingPriceLine)
+        ?: priceAboveListedLine(text)
 
-/** The [LINES_UNDER_TITLE] non-blank lines after the line that is the listing's title, or null. */
+/** The price a line shows when it is only a price, or a price cut with the old price after it. */
+private fun listingPriceLine(line: String): Double? {
+    LONE_DOLLAR_LINE.matchEntire(line)?.let { return amount(it.groupValues[1]) }
+    val cut = PRICE_CUT_LINE.matchEntire(line) ?: return null
+    val now = amount(cut.groupValues[1]) ?: return null
+    val was = amount(cut.groupValues[2]) ?: return null
+    return now.takeIf { was > now }
+}
+
+private fun amount(digits: String): Double? = digits.replace(",", "").toDoubleOrNull()?.takeIf { it > 0.0 }
+
+/**
+ * Facebook Marketplace shows the price right above "Listed last Sunday in Gulfport, MS". The
+ * first such pair on the page is the listing's own; a related listing never has that line.
+ */
+private fun priceAboveListedLine(text: String): Double? {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val at = lines.indexOfFirst { LISTED_LINE.containsMatchIn(it) }
+    if (at < 1) return null
+    return listingPriceLine(lines[at - 1])
+}
+
+/** True when the page text shows the listing's title on a line of its own: the listing is there. */
+internal fun showsListingTitle(
+    text: String,
+    title: String?,
+): Boolean = linesUnderTitle(text, title) != null
+
+/**
+ * The [LINES_UNDER_TITLE] non-blank lines after the line that is the listing's title, or null.
+ * The page's title often says more than the heading on the page ("Sony remote - Home Audio &
+ * Video Systems - Gulfport, Mississippi | Facebook Marketplace"), so the heading only has to be
+ * the start of it.
+ */
 private fun linesUnderTitle(
     text: String,
     title: String?,
 ): List<String>? {
     val name = title?.let(::listingName)?.takeIf { it.length >= MIN_TITLE_CHARS } ?: return null
     val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val at = lines.indexOfFirst { it.equals(name, ignoreCase = true) }
+    val at =
+        lines.indexOfFirst { line ->
+            line.equals(name, ignoreCase = true) || (line.length >= MIN_TITLE_CHARS && name.startsWith("$line - ", ignoreCase = true))
+        }
     if (at < 0) return null
     return lines.drop(at + 1).take(LINES_UNDER_TITLE)
 }
@@ -187,7 +223,10 @@ private fun listingName(title: String): String =
         .removePrefix("Marketplace – ")
         .trim()
 
-private val LONE_DOLLAR_LINE = Regex("""\$(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)""")
+private const val DOLLARS = """\$(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)"""
+private val LONE_DOLLAR_LINE = Regex(DOLLARS)
+private val PRICE_CUT_LINE = Regex(DOLLARS + """\s*(?:·\s*)?""" + DOLLARS)
+private val LISTED_LINE = Regex("""^Listed\b.*\bin\b""", RegexOption.IGNORE_CASE)
 private const val LINES_UNDER_TITLE = 2
 private const val MIN_TITLE_CHARS = 8
 

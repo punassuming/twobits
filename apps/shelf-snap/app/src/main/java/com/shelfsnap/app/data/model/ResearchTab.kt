@@ -46,4 +46,8 @@ data class ResearchTab(
     val price: Double? = null,
     /** A short reason or detail, e.g. why it was set aside or what stopped the page. */
     val note: String? = null,
+    /** After the run: the listing has a price the research found, so a tap can count it. */
+    val canAdd: Boolean = false,
+    /** A listing counted as another model because the item has no model saved. */
+    val otherModel: Boolean = false,
 )
