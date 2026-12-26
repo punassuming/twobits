@@ -146,11 +146,15 @@ internal fun outcomeOf(
     product: WatchedProduct,
 ): PriceResearchOutcome {
     val verdicts = run.evidence.verdicts()
+    // A cited id the model also marked a reject or a near match doesn't count (Codex on #260).
     val cited =
-        run.finish
-            ?.getAsJsonArray("matches")
-            ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }
-            .orEmpty()
+        run.evidence
+            .validMatches(
+                run.finish
+                    ?.getAsJsonArray("matches")
+                    ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
+                    .orEmpty(),
+            ).map { it.id }
             .toSet()
     val tabs =
         run.evidence

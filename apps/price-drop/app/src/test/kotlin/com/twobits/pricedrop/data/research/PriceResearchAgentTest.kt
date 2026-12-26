@@ -52,6 +52,24 @@ class PriceResearchAgentTest {
     }
 
     @Test
+    fun aCitedListingTheModelRejectedIsNotTheCheapestMatch() {
+        // Codex on #260: citing a rejected id must not undo the verdict.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony WH-1000XM6", "https://www.target.com/p/2", "target.com", 349.0))
+        store.add(NewEvidence("seed", "Sony WH-1000XM6 ear pads", "https://shop.example/5", "shop.example", 29.0))
+        store.setVerdict("e2", Verdict.REJECT, "ear pads only")
+        val reads =
+            mapOf(
+                "https://www.target.com/p/2" to ResearchTab("https://www.target.com/p/2", "target.com", state = ResearchTabState.PRICED, price = 359.0),
+                "https://shop.example/5" to ResearchTab("https://shop.example/5", "shop.example", state = ResearchTabState.PRICED, price = 29.0),
+            )
+        val outcome = outcomeOf(run(store, listOf("e1", "e2")), reads, product)
+
+        assertEquals("target.com", outcome.best!!.marketplace)
+        assertEquals(ResearchTabState.SET_ASIDE, outcome.tabs.single { it.url == "https://shop.example/5" }.state)
+    }
+
+    @Test
     fun theWatchedPageShowsAsWatched() {
         val store = EvidenceStore()
         store.add(NewEvidence("seed", "Sony WH-1000XM6", "https://www.target.com/p/2", "target.com", 349.0))

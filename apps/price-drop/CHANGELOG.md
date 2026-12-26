@@ -15,6 +15,7 @@
 * the cheapest match shows first, at the price its own page lists
 * pages it set aside say why, and any priced page can be watched
 * a run spends about 6¢ at most on your key
+* a listing it judged the wrong item never shows as the cheapest match
 
 ### Improvements
 
