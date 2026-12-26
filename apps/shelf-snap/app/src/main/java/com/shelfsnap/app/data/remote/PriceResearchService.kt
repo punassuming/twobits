@@ -20,6 +20,7 @@ import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
+import com.shelfsnap.app.data.remote.search.BOT_CHECK_PHRASES
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -136,7 +137,22 @@ private const val MAX_UNRECOGNIZED_URLS = 3
  * True when a page reader's text is too short to be the listing itself (blocked or signed out).
  * A page whose own listing data gave a price was read, however little text it shows.
  */
-internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null && !text.trimStart().startsWith(GONE_LISTING_MARK)
+internal fun isUnreadablePage(text: String): Boolean =
+    pageDataPrice(text) == null &&
+        !text.trimStart().startsWith(GONE_LISTING_MARK) &&
+        (text.trim().length < MIN_READABLE_PAGE_CHARS || looksLikeBotCheck(text))
+
+/**
+ * A short page with a bot check's words and no listing price: the site blocked the read. Now that
+ * the in-app browser opens eBay pages (Dec 26), eBay's "Pardon Our Interruption" page counts as
+ * blocked, not as a listing read with no price.
+ */
+internal fun looksLikeBotCheck(text: String): Boolean =
+    text.trim().length < BOT_CHECK_PAGE_CHARS &&
+        pageDataPrice(text) == null &&
+        text.lowercase().let { page -> BOT_CHECK_PHRASES.any { it in page } }
+
+private const val BOT_CHECK_PAGE_CHARS = 2_000
 
 /**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
@@ -1019,6 +1035,7 @@ class PriceResearchService
          */
         internal fun confirmedListingRejectionReason(text: String): String? {
             if (text.trimStart().startsWith(GONE_LISTING_MARK)) return "the site says the listing is gone (sold or removed)"
+            if (looksLikeBotCheck(text)) return "the site showed a bot check instead of the listing; open it to see it"
             if (isUnreadablePage(text)) {
                 return "couldn't read the page: blocked or behind a sign-in (${text.trim().length} chars)"
             }

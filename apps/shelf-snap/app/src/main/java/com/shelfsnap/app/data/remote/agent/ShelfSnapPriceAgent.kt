@@ -224,7 +224,7 @@ class ShelfSnapPriceAgent
                             !isSearchRedirect(record.url) &&
                             record.url !in alreadyRead &&
                             !record.pageVerified &&
-                            (AGENT_EBAY_FOLLOW_UPS_ALLOWED || record.platform != "ebay") &&
+                            (record.platform != "ebay" || ebayPagesReadable(readerProvider)) &&
                             record.platform !in SEARCH_ONLY_MARKETPLACES &&
                             !isSearchOnlyMarketplace(record.url) &&
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
@@ -247,6 +247,7 @@ class ShelfSnapPriceAgent
                                     readerKey = readerKey,
                                     readerLabel = readerProvider.readerLabel,
                                     rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                                    readsEbay = ebayPagesReadable(readerProvider),
                                     onOutcome = {
                                         read = it
                                         agentReads.add(it)
@@ -410,6 +411,7 @@ class ShelfSnapPriceAgent
                         rejectionReason = priceResearchService::confirmedListingRejectionReason,
                         onOutcome = { agentReads.add(it) },
                         readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
+                        readsEbay = ebayPagesReadable(readerProvider),
                     ),
                 )
             }
@@ -626,3 +628,6 @@ internal fun modelPriceFor(model: String): ModelPrice =
 private val HTTP_OK_RANGE = 200..299
 private const val HTTP_TOO_MANY = 429
 private const val SEED_READ_COST_USD = 0.001
+
+/** eBay pages are opened only by the in-app browser, which reads them as the phone's browser shows them. */
+internal fun ebayPagesReadable(provider: ReaderProvider?): Boolean = EBAY_PAGES_IN_APP_BROWSER && provider == ReaderProvider.IN_APP

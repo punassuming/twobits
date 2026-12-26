@@ -80,13 +80,14 @@ class ResearchTrayTest {
     }
 
     @Test
-    fun anEbayPageSaysItWasSkippedNotThatItNeedsASignIn() {
-        // Dec 25 evening: the eBay row said it needed a sign-in, but the reader never opens eBay
-        // pages, and the page opened fine for Rich.
-        val ebay = "https://www.ebay.com/itm/325577253687"
-        val outcome = PageReadOutcome("eBay", ebay, verified = false, reason = "couldn't read the page: blocked or behind a sign-in (155 chars)", unreadable = true)
-        val withEbay = research.copy(debug = research.debug!!.copy(pageOutcomes = research.debug!!.pageOutcomes + outcome))
-        assertEquals(ResearchTabState.SKIPPED, trayTabsFor(withEbay).single { it.url == ebay }.state)
+    fun aBotCheckPageSaysSoAndNotThatItNeedsASignIn() {
+        // Dec 26: eBay pages are read in the app now (Rich's word); eBay's block page is a bot check.
+        val page = "Pardon Our Interruption\nAs you were browsing something about your browser made us think you were a bot."
+        assertTrue(isUnreadablePage(page))
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(200, ListingPageData(text = page), "pardon our interruption").first)
+        assertEquals("shows a bot check", trayStateForRead(200, ListingPageData(text = page), "pardon our interruption").second)
+        // A real listing that mentions a captcha in its long text is still a listing.
+        assertTrue(!isUnreadablePage("Sony remote ".repeat(200) + " captcha"))
     }
 
     @Test
@@ -133,7 +134,8 @@ class ResearchTrayTest {
         assertNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "USD")))
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = null)))
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "CAD")))
-        assertNotNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0)))
+        // eBay listings can be added now, on Rich's word (Dec 26).
+        assertNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0, currency = "USD")))
         assertNotNull(cantUsePageReason("https://example.com/remote", ListingPageData(price = 20.0)))
         // A marketplace search page isn't a listing, even when it shows a price.
         assertNotNull(cantUsePageReason("https://www.mercari.com/search/?keyword=sony+remote", ListingPageData(price = 20.0)))

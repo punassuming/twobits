@@ -44,15 +44,15 @@ import kotlin.coroutines.resume
  * [SAME_HOST_GAP_MS] between pages on one site, [PAGE_TIMEOUT_MS] a page, and every WebView is
  * destroyed once read. Pages leave their own domain only by redirect within it.
  *
- * eBay pages are never opened here (eBay's API licence question is still open with eBay); they go
- * to Jina as before when the user has a Jina key, else they aren't read.
+ * eBay pages are read here like any other marketplace's, on Rich's word after hearing the terms
+ * risk (Dec 26): a page that loads in the phone's browser is used. Nothing gets past a bot check
+ * or block page; one shows in the tray as needing you.
  */
 @Singleton
 class WebViewPageReader
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-        private val jina: JinaReaderService,
         private val tray: ResearchTabTracker,
     ) : PageReaderService {
         private val live = Semaphore(MAX_LIVE_PAGES)
@@ -69,18 +69,6 @@ class WebViewPageReader
         ): String? {
             val host = hostOf(pageUrl) ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
             if (isSearchOnlyMarketplace(pageUrl)) return null.also { diagnoses[pageUrl] = "not opened: this marketplace is priced from search results only" }
-            if (marketplaceHostKey(pageUrl) == "ebay") {
-                val jinaKey = apiKey.takeIf { it.isNotBlank() && it != IN_APP_READER_KEY }
-                if (jinaKey == null) {
-                    diagnoses[pageUrl] = "eBay pages aren't opened in the in-app browser, and no Jina key is saved"
-                    return null
-                }
-                val text = jina.read(pageUrl, jinaKey, maxChars)
-                diagnoses[pageUrl] =
-                    "eBay pages aren't opened in the in-app browser; sent to Jina, which " +
-                    (text?.let { "returned ${it.trim().length} chars" } ?: "returned nothing")
-                return text
-            }
             return live.withPermit {
                 waitForHost(host)
                 tray.opening(pageUrl)
@@ -285,17 +273,6 @@ class WebViewPageReader
             const val MAX_ERROR_CHARS = 60
             val GONE_STATUSES = setOf(404, 410)
             const val MILLIS_PER_SECOND = 1_000.0
-            val BOT_CHECK_PHRASES =
-                listOf(
-                    "verify you are human",
-                    "verify you're human",
-                    "pardon our interruption",
-                    "are you a robot",
-                    "just a moment",
-                    "access denied",
-                    "enable javascript and cookies",
-                    "captcha",
-                )
         }
     }
 
@@ -319,3 +296,16 @@ internal fun siteOf(url: String): String? =
         ?.split('.')
         ?.takeLast(2)
         ?.joinToString(".")
+
+/** Words a bot check or block page shows instead of the listing (eBay's reads "Pardon Our Interruption"). */
+internal val BOT_CHECK_PHRASES =
+    listOf(
+        "verify you are human",
+        "verify you're human",
+        "pardon our interruption",
+        "are you a robot",
+        "just a moment",
+        "access denied",
+        "enable javascript and cookies",
+        "captcha",
+    )

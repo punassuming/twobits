@@ -49,6 +49,14 @@ import java.io.IOException
  */
 internal const val AGENT_EBAY_FOLLOW_UPS_ALLOWED = false
 
+/**
+ * eBay listing pages can be opened with the in-app browser, on Rich's word after hearing the terms
+ * risk (Dec 26): "if we can read it from a web page in our browser, we should use that data". Cloud
+ * readers still don't open them; eBay serves them a block page. The agent's own eBay searches stay
+ * off ([AGENT_EBAY_FOLLOW_UPS_ALLOWED]).
+ */
+internal const val EBAY_PAGES_IN_APP_BROWSER = true
+
 /** One search backend the agent's search tools can use: an own-key provider or the Pro worker. */
 interface AgentSearchBackend {
     /** Provider key; two failures in a run turn it off for that run. */
@@ -486,6 +494,8 @@ class ReadPageTool(
     private val onOutcome: (PageReadOutcome) -> Unit = {},
     /** What one read costs; the in-app browser reads on the phone for nothing. */
     private val readCostUsd: Double = READ_COST_USD,
+    /** True when eBay pages may be opened: only with the in-app browser ([EBAY_PAGES_IN_APP_BROWSER]). */
+    private val readsEbay: Boolean = false,
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -512,7 +522,7 @@ class ReadPageTool(
             // Skipped, not failed, so no read slot is spent and the reader isn't turned off.
             return ToolOutcome.Skipped("That result's link couldn't be resolved to the listing page; judge it from its snippet")
         }
-        if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && record.platform == "ebay") return ebayRefusal()
+        if (!readsEbay && record.platform == "ebay") return ebayRefusal()
         if (record.platform in SEARCH_ONLY_MARKETPLACES || isSearchOnlyMarketplace(record.url)) {
             // A rule, not a failure: it costs nothing and doesn't count against the reader.
             return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")

@@ -37,8 +37,6 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
             when {
                 comp != null -> usedTab(comp, outcome.marketplace)
                 aside != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = aside.reason)
-                // The reader never opens eBay pages, so what came back says nothing about a sign-in.
-                marketplaceHostKey(outcome.url) == "ebay" -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SKIPPED)
                 outcome.reason?.contains("gone", ignoreCase = true) == true ->
                     ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
                 outcome.unreadable -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NEEDS_YOU, note = outcome.reason)
@@ -91,8 +89,6 @@ internal fun cantUsePageReason(
     val key = marketplaceHostKey(url)
     return when {
         key == null || Platform.fromKey(key) == null -> "This page isn't on a marketplace Shelf Snap prices from."
-        // eBay data stays as it is until eBay answers about its terms.
-        key == "ebay" -> "eBay pages can't be added for now."
         // A search, category or shop page can show another item's price (Codex on #256).
         marketplaceKeyFromUrl(url) == null -> "This isn't a single listing. Open the listing itself, then add it."
         data?.price == null -> "This page shows no listing price to add."

@@ -67,4 +67,32 @@ class ReadPageToolTest {
             store.setVerdict("e1", Verdict.MATCH, "same", statedPrice = 12.0)
             assertEquals(12.0, compsFrom(store, listOf("e1")).single().price, 0.001)
         }
+
+    @Test
+    fun ebayPagesAreOpenedOnlyByTheInAppBrowser() =
+        runTest {
+            // Rich, Dec 26: "if we can read it from a web page in our browser, we should use that data".
+            val opened = mutableListOf<String>()
+            val reader =
+                object : PageReaderService {
+                    override suspend fun read(
+                        pageUrl: String,
+                        apiKey: String,
+                        maxChars: Int,
+                    ): String = "Title: Sony RMF-TX520U\nPrice: \$22.00 (from the page's listing data)".also { opened.add(pageUrl) }
+                }
+            val store = EvidenceStore()
+            store.add(NewEvidence("seed", "Sony RMF-TX520U", "https://www.ebay.com/itm/325577253687", "ebay"))
+            val args = JsonObject().apply { addProperty("id", "e1") }
+
+            val cloud = ReadPageTool(reader, "key", "Jina AI Reader", rejectionReason = { null }).call(args, ToolContext(store))
+            assertTrue(cloud is ToolOutcome.Failed)
+            assertTrue(opened.isEmpty())
+
+            val inApp = ReadPageTool(reader, "in-app-browser", "In-app browser", rejectionReason = { null }, readsEbay = true).call(args, ToolContext(store))
+            assertTrue(inApp is ToolOutcome.Ok)
+            assertEquals(listOf("https://www.ebay.com/itm/325577253687"), opened)
+            assertTrue(ebayPagesReadable(com.shelfsnap.app.data.remote.search.ReaderProvider.IN_APP))
+            assertFalse(ebayPagesReadable(com.shelfsnap.app.data.remote.search.ReaderProvider.JINA))
+        }
 }

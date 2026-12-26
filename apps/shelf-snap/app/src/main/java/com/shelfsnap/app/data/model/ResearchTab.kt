@@ -17,12 +17,6 @@ enum class ResearchTabState {
      */
     NOT_USED,
 
-    /**
-     * Not opened on purpose: eBay pages aren't read until eBay answers about its terms. Rich's eBay
-     * row read "needs you" with a sign-in reason on Dec 25, yet the page opened fine for him.
-     */
-    SKIPPED,
-
     /** A sign-in wall, a bot check, or a page that didn't load: open it yourself. */
     NEEDS_YOU,
 
