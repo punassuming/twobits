@@ -122,6 +122,8 @@ data class RejectedListing(
     val nearMatch: Boolean = false,
     /** The listing's price when code could confirm one, so the tray can add it with a tap. */
     val price: Double? = null,
+    /** A listing you dropped from the price, as it was, so adding it back restores it whole. */
+    val droppedComp: MarketComp? = null,
 )
 
 /** A cited source backing a price estimate. */

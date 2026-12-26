@@ -97,6 +97,11 @@ private fun canAdd(
  */
 internal fun MarketResearch.addingListing(tab: ResearchTab): MarketResearch? {
     val price = tab.price?.takeIf { tab.canAdd } ?: return null
+    // A listing you dropped comes back as it was, sold status and all (Codex on #258).
+    deepResearch?.rejected?.firstOrNull { it.url == tab.url }?.droppedComp?.let { comp ->
+        return copy(deepResearch = deepResearch.copy(rejected = deepResearch.rejected.filterNot { it.url == tab.url }))
+            .withComps(comps.filterNot { it.sourceUrl == tab.url } + comp)
+    }
     return addingPage(tab.url, ListingPageData(title = tab.title, price = price, currency = "USD"))
 }
 
@@ -181,7 +186,7 @@ internal fun MarketResearch.droppingPage(url: String): MarketResearch {
         deepResearch?.copy(
             rejected =
                 deepResearch.rejected.filterNot { it.url == url } +
-                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU, price = dropped.price),
+                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU, price = dropped.price, droppedComp = dropped),
         )
     return copy(deepResearch = info).withComps(comps.filterNot { it.sourceUrl == url })
 }

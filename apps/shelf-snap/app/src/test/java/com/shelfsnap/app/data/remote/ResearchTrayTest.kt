@@ -182,6 +182,36 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aSoldListingDroppedAndAddedBackStaysSold() {
+        // Codex on #258: a $10 sale beside a $100 asking price prices at $10; dropping the sale and
+        // adding it back must not turn it into an asking price.
+        val sale = "https://www.ebay.com/itm/1"
+        val asking = "https://www.mercari.com/us/item/m2/"
+        val start =
+            MarketResearch(
+                comps =
+                    listOf(
+                        MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L),
+                        MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = asking),
+                    ),
+                deepResearch = DeepResearchInfo(),
+            ).withComps(
+                listOf(
+                    MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L),
+                    MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = asking),
+                ),
+            )
+        assertEquals(10.0, start.averageSoldPrice, 0.001)
+        val dropped = start.droppingPage(sale)
+        val back = dropped.addingListing(trayTabsFor(dropped).single { it.url == sale })!!
+        val restored = back.comps.single { it.sourceUrl == sale }
+        assertTrue(restored.sold)
+        assertEquals(5L, restored.soldAtEpoch)
+        assertEquals(10.0, back.averageSoldPrice, 0.001)
+        assertTrue(back.deepResearch!!.rejected.none { it.url == sale })
+    }
+
+    @Test
     fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
         val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
         assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)
