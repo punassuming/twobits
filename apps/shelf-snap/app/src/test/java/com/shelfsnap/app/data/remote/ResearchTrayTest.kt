@@ -80,6 +80,16 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun anEbayPageSaysItWasSkippedNotThatItNeedsASignIn() {
+        // Dec 25 evening: the eBay row said it needed a sign-in, but the reader never opens eBay
+        // pages, and the page opened fine for Rich.
+        val ebay = "https://www.ebay.com/itm/325577253687"
+        val outcome = PageReadOutcome("eBay", ebay, verified = false, reason = "couldn't read the page: blocked or behind a sign-in (155 chars)", unreadable = true)
+        val withEbay = research.copy(debug = research.debug!!.copy(pageOutcomes = research.debug!!.pageOutcomes + outcome))
+        assertEquals(ResearchTabState.SKIPPED, trayTabsFor(withEbay).single { it.url == ebay }.state)
+    }
+
+    @Test
     fun aSoldListingAddedAgainStaysSold() {
         // Codex on #256: a page's own data never says "sold", so re-adding a proven sale kept it as an asking price.
         val sold = research.copy(comps = research.comps.map { it.copy(sold = true, date = "Sold Dec 20") })

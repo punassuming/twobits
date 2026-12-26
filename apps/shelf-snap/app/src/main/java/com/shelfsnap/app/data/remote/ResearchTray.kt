@@ -37,6 +37,8 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
             when {
                 comp != null -> usedTab(comp, outcome.marketplace)
                 aside != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = aside.reason)
+                // The reader never opens eBay pages, so what came back says nothing about a sign-in.
+                marketplaceHostKey(outcome.url) == "ebay" -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SKIPPED)
                 outcome.reason?.contains("gone", ignoreCase = true) == true ->
                     ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
                 outcome.unreadable -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NEEDS_YOU, note = outcome.reason)

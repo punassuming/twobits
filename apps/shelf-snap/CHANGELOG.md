@@ -15,6 +15,7 @@
 **Research tray** — clearer labels after a run:
 * a page read with a price that the research didn't use now says so, instead of just Read
 * a Facebook listing that tries to open the Facebook app says that, instead of a code name
+* an eBay listing says it was skipped, instead of asking you to sign in: eBay pages aren't read for now
 
 **Page reader** — prices from pages with no listing data:
 * a Facebook Marketplace listing now gives the price shown right under its title, as you see it when you open it

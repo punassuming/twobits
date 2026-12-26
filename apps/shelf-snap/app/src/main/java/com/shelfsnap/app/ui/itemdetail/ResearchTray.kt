@@ -143,6 +143,7 @@ private fun tabStateLabel(tab: ResearchTab): String =
         ResearchTabState.PRICED -> stringResource(R.string.research_tab_priced, tab.price ?: 0.0)
         ResearchTabState.NO_PRICE -> stringResource(R.string.research_tab_no_price)
         ResearchTabState.NOT_USED -> stringResource(R.string.research_tab_not_used, tab.price ?: 0.0)
+        ResearchTabState.SKIPPED -> stringResource(R.string.research_tab_skipped)
         ResearchTabState.NEEDS_YOU ->
             tab.note?.let { stringResource(R.string.research_tab_needs_you, it) } ?: stringResource(R.string.research_tab_needs_you_plain)
         ResearchTabState.GONE -> stringResource(R.string.research_tab_gone)
