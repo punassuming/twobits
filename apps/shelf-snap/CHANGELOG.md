@@ -6,6 +6,8 @@
 
 ### Improvements
 
+**Research browser** — the browser that reads listing pages now lives in code PriceDrop shares, with no change to how it works here
+
 ### Fixes
 
 ## 1.34.13 (2026-12-26)
@@ -21,8 +23,6 @@
 **Export run data** — Debug info has an Export all run data button that shares the item, every search, page and listing, the tray and the run's log lines as one JSON file
 
 ### Improvements
-
-**Research browser** — the browser that reads listing pages now lives in code PriceDrop shares, with no change to how it works here
 
 **No model, no exclusions** — when your item has no model saved, listings of other models of the same kind now count toward the price instead of being set aside, and the tray marks them
 
