@@ -177,4 +177,25 @@ class ListingPageDataTest {
         assertEquals("mercari.com", siteOf("https://m.mercari.com/x"))
         assertEquals("offerup.com", siteOf("https://offerup.com/item/detail/1"))
     }
+
+    @Test
+    fun aPageWithNoListingDataGivesThePriceUnderItsTitle() {
+        // Dec 25 evening: Facebook listings carry no JSON-LD or price tags, so the hidden reader
+        // logged "no listing price", though the page shows the price under the title.
+        val text = "Marketplace\nSony Rm-YD103 smart TV remote control\n$10\nListed 2 weeks ago in Phoenix, AZ\nToday's picks\n$25\nSony soundbar"
+        val data = parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control", text = text))
+        assertEquals(10.0, data.price!!, 0.001)
+        assertEquals("USD", data.currency)
+    }
+
+    @Test
+    fun noPriceIsTakenFromTextThatIsntRightUnderTheTitle() {
+        // A price cut on one line, the title missing, or the price further down: no price.
+        val cut = "Sony Rm-YD103 smart TV remote control\n$15$20\nListed today"
+        assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control | Facebook", text = cut)).price)
+        val noTitle = "Log in to see more\n$10"
+        assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control", text = noTitle)).price)
+        val later = "Sony Rm-YD103 smart TV remote control\nListed today\nin Phoenix\nSimilar items\n$30"
+        assertNull(parseListingPage(page(title = "Sony Rm-YD103 smart TV remote control", text = later)).price)
+    }
 }
