@@ -5,7 +5,7 @@
 ### Features
 
 **Ask your recordings** — ask a question and get an answer from your own transcripts and tasks:
-* Tap the speech-bubble button on the Capture screen, type a question, and Ask searches and reads your recordings before it answers
+* Tap the speech-bubble button at the top of the Capture screen, type a question, and Ask searches and reads your recordings before it answers
 * Every claim in the answer is numbered and links to the recording it came from, with the date and roughly where in the recording
 * Questions about when something was recorded link straight to those recordings, even ones with no transcript yet
 * "How I checked" lists each search and read, the steps taken and the cost

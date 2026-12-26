@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +65,7 @@ import java.util.Locale
  * Ask your recordings: type a question, and an agent searches and reads the person's transcripts
  * and tasks, then answers with numbered citations. Tapping a citation opens that recording.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AskScreen(
     onNavigateBack: () -> Unit,
