@@ -128,27 +128,60 @@ class AskAgentTest {
                     reply(call("list_recordings", """{"from_date":"2026-12-01","to_date":"2026-12-05"}""")),
                     reply(call("list_tasks", "{}")),
                     reply(call("list_recordings", """{"from_date":"December 1"}""")),
-                    reply(call("finish", """{"answer":"Pay the hall deposit [e1].","found":true}""")),
+                    reply(call("finish", """{"answer":"You recorded the planning meeting [e1]. Pay the hall deposit [e2].","found":true}""")),
                 )
 
             val result = AskAgent().ask(request("What do I owe?"), model)
 
             val listed = JsonParser.parseString(model.toolResults[0]).asJsonObject
             assertEquals(1, listed.get("matched").asInt)
-            assertEquals(
-                "Planning meeting",
-                listed
-                    .getAsJsonArray("recordings")[0]
-                    .asJsonObject
-                    .get("title")
-                    .asString,
-            )
+            val recording = listed.getAsJsonArray("recordings")[0].asJsonObject
+            assertEquals("Planning meeting", recording.get("title").asString)
+            assertEquals("e1", recording.get("id").asString)
             val tasks = JsonParser.parseString(model.toolResults[1]).asJsonObject.getAsJsonArray("tasks")
             assertEquals("Rich", tasks[0].asJsonObject.get("assignee").asString)
             assertTrue(model.toolResults[2].contains("YYYY-MM-DD"))
-            val citation = assertNotNullAnswer(result).citations.single()
-            assertTrue(citation.isTask)
-            assertEquals("rec-b", citation.recordingId)
+            val citations = assertNotNullAnswer(result).citations
+            assertEquals(listOf("rec-a", "rec-b"), citations.map { it.recordingId })
+            assertFalse(citations[0].isTask)
+            assertNull(citations[0].startMs)
+            assertTrue(citations[1].isTask)
+        }
+
+    @Test
+    fun searchShortensLongPassagesButReadingReturnsThemWhole() =
+        runTest {
+            val long = "word ".repeat(240).trim()
+            val longLibrary =
+                FakeLibrary(
+                    recordings = listOf(AskRecording("rec-l", "Long talk", dec3, 60_000L, emptyList(), emptyList(), 0, true)),
+                    transcripts = mapOf("rec-l" to listOf(AskPassage("rec-l", 0, long, 0L))),
+                    tasks = emptyList(),
+                )
+            val model =
+                ScriptedModel(
+                    reply(call("search_transcripts", """{"query":"word"}""")),
+                    reply(call("read_transcript", """{"recording":"r1"}""")),
+                    reply(call("finish", """{"answer":"x","found":true}""")),
+                )
+
+            AskAgent().ask(AskRequest("q", longLibrary, price, 0.05, ZoneOffset.UTC, now), model)
+
+            val searched =
+                JsonParser
+                    .parseString(model.toolResults[0])
+                    .asJsonObject
+                    .getAsJsonArray("passages")[0]
+                    .asJsonObject
+            assertTrue(searched.get("text").asString.length < long.length)
+            assertTrue(searched.has("cut"))
+            val read =
+                JsonParser
+                    .parseString(model.toolResults[1])
+                    .asJsonObject
+                    .getAsJsonArray("parts")[0]
+                    .asJsonObject
+            assertEquals(long, read.get("text").asString)
         }
 
     @Test

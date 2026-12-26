@@ -97,6 +97,27 @@ internal class AskRunContext(
         )
     }
 
+    /** A recording as a whole, for answers about when or what was recorded. */
+    fun addRecording(
+        evidence: EvidenceStore,
+        source: String,
+        recording: AskRecording,
+    ): Evidence {
+        val url = "scrybe://recording/${recording.id}"
+        val summary = listOfNotNull(dateOf(recording.createdAtMs), recording.tags.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(" \u00b7 ")
+        citationsByUrl.putIfAbsent(
+            url,
+            AskCitation(
+                recordingId = recording.id,
+                recordingTitle = recording.title,
+                recordedAtMs = recording.createdAtMs,
+                startMs = null,
+                quote = summary.take(MAX_QUOTE_CHARS),
+            ),
+        )
+        return evidence.add(NewEvidence(source = source, title = recording.title, url = url, date = dateOf(recording.createdAtMs), snippet = summary))
+    }
+
     fun addTask(
         evidence: EvidenceStore,
         source: String,
@@ -186,7 +207,7 @@ internal class SearchTranscriptsTool(
         passages.forEach { passage ->
             val recording = run.recording(passage.recordingId) ?: return@forEach
             val record = run.addPassage(context.evidence, NAME, passage, recording)
-            results.add(passageJson(run, record, passage, recording))
+            results.add(passageJson(run, record, passage, recording, MAX_SEARCH_PASSAGE_CHARS))
         }
         val method = if (found.method == PassageSearchMethod.MEANING) "meaning" else "words"
         val result =
@@ -275,7 +296,8 @@ internal class ListRecordingsTool(
         ToolSpec(
             name = NAME,
             description =
-                "List recordings, newest first, with ref, title, date, length, tags, people and open task count. " +
+                "List recordings, newest first, with an evidence id to cite, ref, title, date, length, tags, people " +
+                    "and open task count. " +
                     "Filter by words in the title or tags, a person's name, or a date range. Use it for questions " +
                     "about when something was recorded or what was recorded on a day.",
             parameters =
@@ -309,8 +331,10 @@ internal class ListRecordingsTool(
             }
         val list = JsonArray()
         matches.take(MAX_RESULTS).forEach { recording ->
+            val record = run.addRecording(context.evidence, NAME, recording)
             list.add(
                 JsonObject().apply {
+                    addProperty("id", record.id)
                     addProperty("ref", run.refFor(recording.id))
                     addProperty("title", recording.title)
                     addProperty("date", run.dateOf(recording.createdAtMs))
@@ -423,6 +447,7 @@ private fun passageJson(
     record: Evidence,
     passage: AskPassage,
     recording: AskRecording,
+    maxChars: Int = Int.MAX_VALUE,
 ): JsonObject =
     JsonObject().apply {
         addProperty("id", record.id)
@@ -431,9 +456,14 @@ private fun passageJson(
         addProperty("date", run.dateOf(recording.createdAtMs))
         addProperty("part", passage.pieceIndex + 1)
         passage.startMs?.let { addProperty("at", "about ${AskRunContext.clock(it)}") }
-        addProperty("text", passage.text.take(MAX_PASSAGE_CHARS))
+        addProperty("text", passage.text.take(maxChars))
+        if (passage.text.length > maxChars) addProperty("cut", "Shortened; read_transcript this part for all of it")
     }
 
-/** Six passages of this size, with their fields, stay under the harness's 8,000-character result cap. */
-private const val MAX_PASSAGE_CHARS = 1_000
+/**
+ * Six search passages of this size, with their fields, stay under the harness's 8,000-character
+ * result cap. A cut passage says so, and read_transcript returns parts whole (4 parts of at most
+ * 1,200 characters fit the cap too).
+ */
+private const val MAX_SEARCH_PASSAGE_CHARS = 1_000
 private const val LABEL_CHARS = 60
