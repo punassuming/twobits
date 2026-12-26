@@ -1,5 +1,6 @@
 package com.shelfsnap.app.ui.itemdetail
 
+import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,12 +46,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.shelfsnap.app.R
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.MarketComp
@@ -77,6 +81,7 @@ import com.shelfsnap.app.ui.components.PlatformBadge
 import com.shelfsnap.app.ui.components.brandColor
 import com.twobits.design.components.ErrorCard
 import com.twobits.design.twoBitsContentWidth
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
@@ -148,6 +153,7 @@ fun MarketTab(
             live = uiState.isResearching,
             onOpen = { openTab = it },
             onDrop = { viewModel.dropListing(it.url) },
+            onAdd = { viewModel.addListing(it) },
         )
         uiState.trayMessage?.let { note ->
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -211,7 +217,7 @@ fun MarketTab(
                         onPickModel = viewModel::pickModel,
                     )
                 }
-                research.debug?.let { DebugInfoSection(research = research, debug = it) }
+                research.debug?.let { DebugInfoSection(research = research, debug = it, viewModel = viewModel) }
             }
             return@Column
         }
@@ -450,7 +456,7 @@ fun MarketTab(
             )
         }
 
-        research.debug?.let { DebugInfoSection(research = research, debug = it) }
+        research.debug?.let { DebugInfoSection(research = research, debug = it, viewModel = viewModel) }
     }
 }
 
@@ -690,6 +696,7 @@ internal fun pageReadsHeader(outcomes: List<PageReadOutcome>): String {
 private fun DebugInfoSection(
     research: MarketResearch,
     debug: MarketResearchDebug,
+    viewModel: ItemDetailViewModel,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val soldCount = research.comps.count { it.sold }
@@ -831,9 +838,42 @@ private fun DebugInfoSection(
                     if (!debug.synthesisPrompt.isNullOrBlank()) {
                         SynthesisPromptExpander(debug.synthesisPrompt)
                     }
+                    ResearchExportButton(viewModel)
                 }
             }
         }
+    }
+}
+
+/**
+ * Shares everything the run kept as one JSON file (Rich, Dec 26): kept at the foot of Debug info,
+ * out of the way of the result.
+ */
+@Composable
+private fun ResearchExportButton(viewModel: ItemDetailViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = {
+            scope.launch {
+                val file = viewModel.writeResearchExport(context.cacheDir)
+                failed = file == null
+                if (file != null) {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val intent =
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.research_export_share)))
+                }
+            }
+        },
+    ) {
+        Text(stringResource(if (failed) R.string.research_export_failed else R.string.research_export))
     }
 }
 

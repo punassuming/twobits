@@ -87,7 +87,9 @@ internal fun trayStateForRead(
         data == null -> ResearchTabState.NEEDS_YOU to "the page didn't load in time"
         data.price != null -> ResearchTabState.PRICED to null
         botCheck != null -> ResearchTabState.NEEDS_YOU to "shows a bot check"
-        SIGN_IN_WORDS.any { it in data.text.lowercase() } && data.text.length < SIGN_IN_PAGE_CHARS ->
+        // Facebook shows a "Log in" button on a listing it shows in full (Rich's Dec 26 run): a
+        // page that shows the listing's title is the listing, not a sign-in wall.
+        SIGN_IN_WORDS.any { it in data.text.lowercase() } && data.text.length < SIGN_IN_PAGE_CHARS && !showsListingTitle(data.text, data.title) ->
             ResearchTabState.NEEDS_YOU to "asks you to sign in"
         httpStatus != null && httpStatus >= HTTP_ERROR -> ResearchTabState.NEEDS_YOU to "the site answered HTTP $httpStatus"
         else -> ResearchTabState.NO_PRICE to "no listing price on the page"

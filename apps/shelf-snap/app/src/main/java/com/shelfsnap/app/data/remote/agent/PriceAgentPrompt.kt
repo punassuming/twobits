@@ -54,11 +54,12 @@ internal fun priceAgentSystemPrompt(): String =
       dollar_amounts_in_text lists the amounts its text holds, including page text you can't see.
       A match with no price in its fields or text, or with no platform, can't be priced from, so
       look for another.
-    - When the item has no model and the results show several close models, say which detail
-      would settle it in finish's missing_detail instead of guessing.
-    - When the item has no model, a single listing of the same brand and kind with the features
-      the item describes is a match; name the listing's model in the reason. Don't set a listing
-      aside only because the item's own model is unknown.
+    - When the item has no model, the seller hasn't said which model it is, so every model of the
+      same brand and kind is a match: a single unit with the features the item describes. Name the
+      listing's model in the reason. Don't set a listing aside for being another model, or for
+      buttons or details you can't confirm; reject only other kinds of item, bundles and broken
+      units. In finish's missing_detail, say which detail would narrow the price (e.g. the model
+      on the label).
     - When you find the item's likely model number (in a listing that matches its features, or
       in its own details), call search_all_marketplaces with that model number before anything
       else, so every marketplace is searched with it, not just one or two. Give generic_query

@@ -10,20 +10,25 @@ import com.shelfsnap.app.data.model.ListingStatus
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformListing
+import com.shelfsnap.app.data.model.ResearchTab
 import com.shelfsnap.app.data.model.VisionModel
 import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.model.displayTitleFallback
 import com.shelfsnap.app.data.remote.MarketResearchOutcome
 import com.shelfsnap.app.data.remote.MarketResearchProgressTracker
+import com.shelfsnap.app.data.remote.addingListing
 import com.shelfsnap.app.data.remote.addingPage
 import com.shelfsnap.app.data.remote.cantUsePageReason
 import com.shelfsnap.app.data.remote.droppingPage
+import com.shelfsnap.app.data.remote.researchExportJson
 import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.ResearchTabSession
 import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
+import com.twobits.debuglog.DebugLogStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +36,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 /** Tabs in the v2 item-detail screen. */
@@ -86,6 +93,7 @@ class ItemDetailViewModel
         private val repository: ItemRepository,
         private val marketResearchProgressTracker: MarketResearchProgressTracker,
         private val researchTabTracker: ResearchTabTracker,
+        private val debugLogStore: DebugLogStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(ItemDetailUiState())
 
@@ -291,6 +299,30 @@ class ItemDetailViewModel
             }
             saveResearch(item.id, { it.addingPage(url, data) }) { research ->
                 "Added at $%.2f. The price is now $%.2f.".format(data.price, research.averageSoldPrice)
+            }
+        }
+
+        /**
+         * Writes everything this item's last research kept to a JSON file in the app's cache, for
+         * Debug info's export; null when there's no research or the file can't be written.
+         */
+        suspend fun writeResearchExport(cacheDir: File): File? {
+            val item = _uiState.value.item?.takeIf { it.marketResearch.retrievedAt > 0L } ?: return null
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = researchExportJson(item, debugLogStore.readAll())
+                    File(cacheDir, "research-export-${item.id}.json").apply { writeText(json) }
+                }.getOrNull()
+            }
+        }
+
+        /** Counts a listing from the research tray at the price the research found, with one tap. */
+        fun addListing(tab: ResearchTab) {
+            val item = _uiState.value.item ?: return
+            if (_uiState.value.isResearching) return
+            val price = tab.price?.takeIf { tab.canAdd } ?: return
+            saveResearch(item.id, { it.addingListing(tab) ?: it }) { research ->
+                "Added at $%.2f. The price is now $%.2f.".format(price, research.averageSoldPrice)
             }
         }
 
