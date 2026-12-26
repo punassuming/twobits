@@ -123,4 +123,34 @@ class RecordingEmbeddingsTest {
         val scores = (1..30).associate { "hit$it" to 0.9f } + (1..40).associate { "miss$it" to 0.5f }
         assertEquals(RecordingEmbeddings.MAX_MATCHES, RecordingEmbeddings.matches(scores).size)
     }
+
+    @Test
+    fun `transcript pieces are the passages after the title, with where each starts`() {
+        val words = List(600) { "word$it" }
+        val transcript = words.joinToString("  \n ")
+        val passages = RecordingEmbeddings.passagesOf(recording(transcript), EmbeddingPromptStyle.PLAIN)
+        val pieces = transcriptPiecesOf(transcript)
+
+        assertEquals(passages.size - 1, pieces.size)
+        pieces.forEachIndexed { index, piece -> assertEquals("Team sync\n${piece.text}", passages[index + 1]) }
+        val collapsed = words.joinToString(" ")
+        pieces.forEach { piece ->
+            assertEquals(collapsed.length, piece.totalChars)
+            assertTrue(collapsed.substring(piece.startChar).trimStart().startsWith(piece.text))
+        }
+    }
+
+    @Test
+    fun `search transcript prefers the newest edit, then the newest of any kind`() {
+        data class T(
+            val type: String,
+            val at: Long,
+            val text: String,
+        )
+        val picked = { list: List<T> -> searchTranscriptOf(list, { it.type }, { it.at }, { it.text }) }
+
+        assertEquals("edit", picked(listOf(T("RAW", 1, "raw"), T("EDITED", 2, "edit"), T("TRANSFORMED", 3, "summary"))))
+        assertEquals("summary", picked(listOf(T("RAW", 1, "raw"), T("TRANSFORMED", 3, "summary"))))
+        assertNull(picked(emptyList()))
+    }
 }

@@ -4,6 +4,13 @@
 
 ### Features
 
+**Ask your recordings** — ask a question and get an answer from your own transcripts and tasks:
+* Tap the speech-bubble button on the Capture screen, type a question, and Ask searches and reads your recordings before it answers
+* Every claim in the answer is numbered and links to the recording it came from, with the date and roughly where in the recording
+* "How I checked" lists each search and read, the steps taken and the cost
+* Runs on Scrybe Pro or with your own OpenAI key; your question and what Ask looks at (passages, recording titles, people's names, tasks) go to OpenAI
+* Finds passages with search by meaning when it's set up, and by their words when it isn't
+
 ### Improvements
 
 ### Fixes

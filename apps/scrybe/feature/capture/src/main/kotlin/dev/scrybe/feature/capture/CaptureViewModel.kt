@@ -21,6 +21,7 @@ import dev.scrybe.core.database.TransformProfileDao
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.localai.SearchByMeaning
 import dev.scrybe.core.localai.SearchableRecording
+import dev.scrybe.core.localai.searchTranscriptOf
 import dev.scrybe.core.model.CustomRecordingType
 import dev.scrybe.core.model.ProviderType
 import dev.scrybe.core.model.RecordingMode
@@ -237,15 +238,13 @@ class CaptureViewModel
                     sessionTaskDao.getOpenTaskCountsPerSession(),
                     folderDao.getAllFolders(),
                 ) { sessions, transcripts, taskCounts, folders ->
+                    // Search by meaning reads this text too (see searchByMeaning), so it must
+                    // be picked the way Ask your recordings picks it: searchTranscriptOf.
                     val transcriptLookup =
                         transcripts
                             .groupBy { it.sessionId }
                             .mapValues { (_, values) ->
-                                values
-                                    .sortedByDescending { it.createdAt }
-                                    .firstOrNull { it.type == "EDITED" }
-                                    ?.content
-                                    ?: values.maxByOrNull { it.createdAt }?.content
+                                searchTranscriptOf(values, { it.type }, { it.createdAt }, { it.content })
                             }
                     val speakerCounts =
                         sessions.associate { session ->
