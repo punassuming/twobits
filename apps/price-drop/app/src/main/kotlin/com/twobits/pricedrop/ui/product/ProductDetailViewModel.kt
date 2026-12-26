@@ -13,6 +13,7 @@ import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
@@ -41,6 +42,8 @@ data class ProductDetailUiState(
     val isResearching: Boolean = false,
     /** What the last research or watch action did, in a line. */
     val researchMessage: String? = null,
+    /** True when Deep research can run: your own OpenAI key is set. */
+    val canDeepResearch: Boolean = false,
 )
 
 /** A research tray row for a page the hidden browser read. */
@@ -104,6 +107,7 @@ class ProductDetailViewModel
         private val dropsRepo: DropsRepository,
         private val priceCheckProgressTracker: PriceCheckProgressTracker,
         private val pageReader: PagePriceReader,
+        private val researchAgent: PriceResearchAgent,
     ) : ViewModel() {
         private val _product = MutableStateFlow<WatchedProduct?>(null)
         val product: StateFlow<WatchedProduct?> = _product
@@ -112,6 +116,10 @@ class ProductDetailViewModel
         val uiState: StateFlow<ProductDetailUiState> = _uiState
 
         fun load(productId: Long) {
+            viewModelScope.launch {
+                val canRun = runCatching { researchAgent.canRun() }.getOrDefault(false)
+                _uiState.update { it.copy(canDeepResearch = canRun) }
+            }
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId)
                 _product.value = product
@@ -211,6 +219,33 @@ class ProductDetailViewModel
                     }
                     val priced = _uiState.value.researchTabs.count { it.price != null }
                     _uiState.update { it.copy(researchMessage = "$priced of ${urls.size} pages showed a price.") }
+                } finally {
+                    _uiState.update { it.copy(isResearching = false) }
+                }
+            }
+        }
+
+        /**
+         * Deep research: a model on your own OpenAI key searches the stores, opens pages in the
+         * phone's hidden browser and judges which sell this same product (Rich, Dec 26).
+         */
+        fun deepResearch(productId: Long) {
+            if (_uiState.value.isResearching) return
+            viewModelScope.launch {
+                val product = watchlistRepo.getById(productId) ?: return@launch
+                _uiState.update { it.copy(isResearching = true, researchMessage = null, researchTabs = emptyList()) }
+                try {
+                    val outcome =
+                        researchAgent.research(product, onPage = { tab ->
+                            _uiState.update { state -> state.copy(researchTabs = state.researchTabs.filterNot { it.url == tab.url } + tab) }
+                        })
+                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = outcome.message) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") e: Exception,
+                ) {
+                    _uiState.update { it.copy(researchMessage = "Deep research failed: ${e.message ?: e.javaClass.simpleName}") }
                 } finally {
                     _uiState.update { it.copy(isResearching = false) }
                 }

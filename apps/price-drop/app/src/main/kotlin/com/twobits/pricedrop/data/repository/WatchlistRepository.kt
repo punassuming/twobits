@@ -31,6 +31,13 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** A page that may show a product's price, with the title and price its source gave. */
+data class ResearchCandidate(
+    val url: String,
+    val title: String,
+    val price: Double?,
+)
+
 /** Outcome of adding a watch on one page. */
 sealed interface PageWatchResult {
     data class Added(
@@ -448,12 +455,15 @@ class WatchlistRepository
             activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECKED.value, detail = formatUsd(price)))
         }
 
+        /** The pages that may show this product's price, for the research browser. */
+        suspend fun researchPages(productId: Long): List<String> = researchCandidates(productId).map { it.url }
+
         /**
-         * The pages that may show this product's price, for the research browser: the page it
-         * follows now, then every offer a fresh search finds, then offers saved earlier. At most
-         * [MAX_RESEARCH_PAGES].
+         * The pages that may show this product's price: the page it follows now, then every offer
+         * a fresh search finds, then offers saved earlier, each with the title and price its
+         * source gave. At most [MAX_RESEARCH_PAGES].
          */
-        suspend fun researchPages(productId: Long): List<String> {
+        suspend fun researchCandidates(productId: Long): List<ResearchCandidate> {
             val product = watchedProductDao.getById(productId) ?: return emptyList()
             val found =
                 runCatching {
@@ -476,11 +486,18 @@ class WatchlistRepository
                             ),
                         )
                     val matched = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
-                    val offers = matched?.let { TrackedOffer.offersFor(discovery.products, it) } ?: discovery.products.flatMap { it.offers }
-                    offers.map { it.productUrl }
+                    val products = matched?.let { listOf(it) + discovery.products.filter { other -> other !== it } } ?: discovery.products
+                    products.flatMap { resolved ->
+                        resolved.offers.map { offer ->
+                            ResearchCandidate(offer.productUrl, resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
+                        }
+                    }
                 }.getOrDefault(emptyList())
-            val saved = offerDao.getForProduct(productId).map { it.url }
-            return researchPageOrder(product.productUrl, found, saved)
+            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(it.url, product.title, it.effectivePrice) }
+            val current = ResearchCandidate(product.productUrl, product.title, product.currentPrice.takeIf { it > 0.0 })
+            val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
+            val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
+            return order.mapNotNull { byUrl[it]?.first()?.copy(url = it) }
         }
 
         /**

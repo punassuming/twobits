@@ -9,6 +9,11 @@
 * each page shows the price it lists, or why it needs you
 * tap + on a priced page to watch it: each check then reads that page, whatever site it is on
 
+**Deep research** — with your own OpenAI key, AI searches the stores, opens pages on your phone and picks out the ones selling this same product:
+* the cheapest match shows first, at the price its own page lists
+* pages it set aside say why, and any priced page can be watched
+* a run spends about 6¢ at most on your key
+
 ### Improvements
 
 **Track any page** — a pasted link is read on your phone first, so a page with a price can be watched without a page reader key, and each check reads that page

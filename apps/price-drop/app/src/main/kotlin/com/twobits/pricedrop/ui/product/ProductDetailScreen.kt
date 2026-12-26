@@ -200,6 +200,7 @@ fun ProductDetailScreen(
                 ResearchPricesSection(
                     uiState = uiState,
                     onResearch = { viewModel.researchPrices(productId) },
+                    onDeepResearch = { viewModel.deepResearch(productId) },
                     onOpen = { openResearchTab = it },
                     onWatch = { viewModel.watchPage(productId, it) },
                     onStopWatching = { viewModel.stopWatchingPage(productId) },
@@ -885,6 +886,7 @@ private val PRICE_DROP_TRAY_TEXT =
 private fun ResearchPricesSection(
     uiState: ProductDetailUiState,
     onResearch: () -> Unit,
+    onDeepResearch: () -> Unit,
     onOpen: (ResearchTab) -> Unit,
     onWatch: (ResearchTab) -> Unit,
     onStopWatching: () -> Unit,
@@ -892,6 +894,11 @@ private fun ResearchPricesSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
             Text(if (uiState.isResearching) "Reading pages…" else "Research prices on other pages")
+        }
+        if (uiState.canDeepResearch) {
+            OutlinedButton(onClick = onDeepResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
+                Text("Deep research with AI (your OpenAI key, about 6¢ at most)")
+            }
         }
         uiState.product?.takeIf { it.source == PAGE_SOURCE }?.let { product ->
             Text(
