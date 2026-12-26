@@ -18,8 +18,8 @@ agp = "9.5.1"
 # consumers in turn. Confirmed via real CI failures with both 2.0.21 and an
 # only-local-ai-bumped setup (each pushed the "compiled with a newer Kotlin" error to a
 # different module instead of fixing it).
-kotlin = "2.4.21"
-ksp = "2.3.13" # KSP's own versioning switched to track the Kotlin version 1:1 starting here.
+kotlin = "2.5.0"
+ksp = "2.3.16" # KSP's own versioning switched to track the Kotlin version 1:1 starting here.
 detekt = "1.23.8"
 ktlint = "14.2.0"
 
@@ -68,7 +68,7 @@ retrofit = "2.11.0"               # Scrybe only
 # 0.16.1; its claim that no public release carries the method is wrong — it stops testing at
 # 1.10.2). Verified here by decompiling both published artifacts.
 kotlinxCoroutines = "1.11.0"
-kotlinxSerializationJson = "1.6.3" # Scrybe only
+kotlinxSerializationJson = "1.13.0" # Scrybe only
 
 # ── Camera ────────────────────────────────────────────────────────────────────
 cameraX = "1.3.4"                 # Shelf Snap, PriceDrop
