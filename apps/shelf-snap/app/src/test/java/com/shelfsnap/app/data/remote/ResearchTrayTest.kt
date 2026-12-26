@@ -241,6 +241,24 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aSoldListingWhosePageSaysGoneCanBeDroppedAndAddedBack() {
+        // Codex on #258: a sale priced from its snippet whose page now says gone.
+        val withSale =
+            research.copy(comps = research.comps + MarketComp("mercari", "Sony remote", 15.0, sold = true, date = "Sold", sourceUrl = gone))
+        val dropped = withSale.droppingPage(gone)
+        val tab = trayTabsFor(dropped).single { it.url == gone }
+        assertEquals(ResearchTabState.SET_ASIDE, tab.state)
+        assertTrue(tab.canAdd)
+        assertTrue(
+            dropped
+                .addingListing(tab)!!
+                .comps
+                .single { it.sourceUrl == gone }
+                .sold,
+        )
+    }
+
+    @Test
     fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
         val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
         assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)

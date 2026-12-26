@@ -36,6 +36,9 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
             val title = comp?.title ?: aside?.title ?: titleFromDetail(outcome.detail).orEmpty()
             when {
                 comp != null -> usedTab(comp, outcome.marketplace)
+                // A listing you dropped stays one tap from coming back, even if its page said it
+                // was gone, as a sold listing's page does (Codex on #258).
+                aside?.reason == DROPPED_BY_YOU -> setAsideTab(outcome.url, outcome.marketplace, title, aside.reason, aside.price)
                 outcome.reason?.contains("gone", ignoreCase = true) == true ->
                     ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
                 aside != null -> setAsideTab(outcome.url, outcome.marketplace, title, aside.reason, outcome.pagePrice ?: aside.price)

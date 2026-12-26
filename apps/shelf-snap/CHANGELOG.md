@@ -7,7 +7,7 @@
 **Pick the listings** — after Deep research, the research tray lists every listing it found:
 * tap + on a listing set aside, or one read but not used, to count it in the price
 * tap × to leave one out, such as a TV that a search for its remote turned up
-* a listing you dropped can be added back with one tap, just as it was, sold or not
+* a listing you dropped can be added back with one tap, just as it was, sold or not, even if its page now says it's gone
 * a listing added from the tray keeps whether the research found it sold
 
 **Export run data** — Debug info has an Export all run data button that shares the item, every search, page and listing, the tray and the run's log lines as one JSON file
