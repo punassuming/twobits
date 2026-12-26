@@ -72,9 +72,9 @@ internal fun buildDeepResearchResult(
             searchError = seed.error.takeIf { run.evidence.all().isEmpty() },
             soldDataUnavailable = run.evidence.all().isNotEmpty() && !seed.soldCapable && comps.none { it.sold },
             deepResearch =
-                deepResearchInfo(run, finish.stringField("summary"), comps.map { it.sourceUrl }.toSet())
+                deepResearchInfo(run, finish.stringField("summary"), comps.map { it.sourceUrl }.toSet(), retrievedAt)
                     .copy(
-                        unusableMatches = unusableMatches(run.evidence, cited, comps),
+                        unusableMatches = unusableMatches(run.evidence, cited, comps, retrievedAt),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
                         variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
                     ),
@@ -101,6 +101,7 @@ internal fun unusableMatches(
     evidence: EvidenceStore,
     cited: List<String>,
     comps: List<MarketComp>,
+    observedAt: Long = System.currentTimeMillis(),
 ): List<RejectedListing> {
     val used = comps.map { it.sourceUrl }.toSet()
     val citedIds = cited.map { it.trim() }.toSet()
@@ -117,7 +118,8 @@ internal fun unusableMatches(
                     record.id !in citedIds -> "Judged a match but not used in the final answer"
                     else -> "Not used"
                 }
-            RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason)
+            val asComp = listingComp(record, verdicts[record.id]?.statedPrice, observedAt)
+            RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason, price = asComp?.price, asComp = asComp)
         }
 }
 
@@ -208,26 +210,38 @@ internal fun compsFrom(
 ): List<MarketComp> =
     evidence
         .validMatches(cited)
-        .mapNotNull { record ->
-            val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
-            // The model doesn't always state a match's price; one amount that reads as the
-            // listing price in its own text is enough (never a shipping or fee amount).
-            val price = confirmedPrice(record, evidence.verdict(record.id)?.statedPrice) ?: singleAmountInText(record) ?: return@mapNotNull null
-            // Unknown sold status counts as an active listing: only a source that says "sold" makes a sale.
-            val sold = record.sold ?: false
-            MarketComp(
-                platformKey = platform,
-                title = record.title,
-                price = price,
-                sold = sold,
-                date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
-                sourceUrl = record.url,
-                condition = record.condition.ifBlank { null } ?: conditionFromSnippet(record.snippet),
-                soldAtEpoch = if (sold) parseListingDate(record.date) else null,
-                observedAtEpoch = observedAt,
-            )
-        }.distinctBy { it.sourceUrl }
+        .mapNotNull { record -> listingComp(record, evidence.verdict(record.id)?.statedPrice, observedAt) }
+        .distinctBy { it.sourceUrl }
         .take(MAX_COMPS)
+
+/**
+ * A marketplace record as a comp, when code can confirm its price: the source's price, the
+ * model's stated price when the text shows it, or one amount in its own text that reads as the
+ * listing price (never a shipping or fee amount). Unknown sold status counts as an active listing:
+ * only a source that says "sold" makes a sale.
+ */
+internal fun listingComp(
+    record: Evidence,
+    statedPrice: Double?,
+    observedAt: Long,
+    otherModel: Boolean = false,
+): MarketComp? {
+    val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return null
+    val price = confirmedPrice(record, statedPrice) ?: singleAmountInText(record) ?: return null
+    val sold = record.sold ?: false
+    return MarketComp(
+        platformKey = platform,
+        title = record.title,
+        price = price,
+        sold = sold,
+        date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
+        sourceUrl = record.url,
+        condition = record.condition.ifBlank { null } ?: conditionFromSnippet(record.snippet),
+        soldAtEpoch = if (sold) parseListingDate(record.date) else null,
+        observedAtEpoch = observedAt,
+        otherModel = otherModel.takeIf { it },
+    )
+}
 
 /**
  * Close models as comps, for an item with no model saved. Rich's Dec 26 run set aside 25 Sony
@@ -244,23 +258,8 @@ internal fun otherModelComps(
         .all()
         .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH }
         .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
-        .mapNotNull { record ->
-            val platform = record.platform?.takeIf { Platform.fromKey(it) != null } ?: return@mapNotNull null
-            val price = confirmedPrice(record, verdicts[record.id]?.statedPrice) ?: singleAmountInText(record) ?: return@mapNotNull null
-            val sold = record.sold ?: false
-            MarketComp(
-                platformKey = platform,
-                title = record.title,
-                price = price,
-                sold = sold,
-                date = record.date.ifBlank { if (sold) "Completed sale" else "Active listing" },
-                sourceUrl = record.url,
-                condition = record.condition.ifBlank { null } ?: conditionFromSnippet(record.snippet),
-                soldAtEpoch = if (sold) parseListingDate(record.date) else null,
-                observedAtEpoch = observedAt,
-                otherModel = true,
-            )
-        }.distinctBy { it.sourceUrl }
+        .mapNotNull { record -> listingComp(record, verdicts[record.id]?.statedPrice, observedAt, otherModel = true) }
+        .distinctBy { it.sourceUrl }
 }
 
 /** The source's own price, or the model's stated price when the record's text really shows it. */
@@ -285,21 +284,22 @@ private fun deepResearchInfo(
     run: AgentRunResult,
     summary: String,
     used: Set<String>,
+    observedAt: Long,
 ): DeepResearchInfo {
     val verdicts = run.evidence.verdicts()
     val rejected =
         run.evidence.all().mapNotNull { record ->
             val verdict = verdicts[record.id] ?: return@mapNotNull null
             if (verdict.verdict == Verdict.MATCH || record.url in used) return@mapNotNull null
+            val asComp = listingComp(record, verdict.statedPrice, observedAt)
             RejectedListing(
                 title = record.title,
                 url = record.url,
                 platformKey = record.platform,
                 reason = verdict.note,
                 nearMatch = verdict.verdict == Verdict.NEAR_MATCH,
-                price =
-                    (confirmedPrice(record, verdict.statedPrice) ?: singleAmountInText(record))
-                        .takeIf { record.platform?.let(Platform::fromKey) != null },
+                price = asComp?.price,
+                asComp = asComp,
             )
         }
     return DeepResearchInfo(

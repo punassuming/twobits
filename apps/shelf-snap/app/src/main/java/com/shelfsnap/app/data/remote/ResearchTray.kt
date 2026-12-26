@@ -97,12 +97,17 @@ private fun canAdd(
  */
 internal fun MarketResearch.addingListing(tab: ResearchTab): MarketResearch? {
     val price = tab.price?.takeIf { tab.canAdd } ?: return null
-    // A listing you dropped comes back as it was, sold status and all (Codex on #258).
-    deepResearch?.rejected?.firstOrNull { it.url == tab.url }?.droppedComp?.let { comp ->
-        return copy(deepResearch = deepResearch.copy(rejected = deepResearch.rejected.filterNot { it.url == tab.url }))
-            .withComps(comps.filterNot { it.sourceUrl == tab.url } + comp)
-    }
-    return addingPage(tab.url, ListingPageData(title = tab.title, price = price, currency = "USD"))
+    val aside = (deepResearch?.rejected.orEmpty() + deepResearch?.unusableMatches.orEmpty()).firstOrNull { it.url == tab.url }
+    // Keep what the research proved about the listing, sold status and date (Codex on #258): a
+    // listing you dropped comes back as it was; one set aside joins at the price the tray shows.
+    val proven = aside?.asComp ?: return addingPage(tab.url, ListingPageData(title = tab.title, price = price, currency = "USD"))
+    val comp = if (aside.reason == DROPPED_BY_YOU) proven else proven.copy(price = price, addedByYou = true, otherModel = null)
+    val info =
+        deepResearch?.copy(
+            rejected = deepResearch.rejected.filterNot { it.url == tab.url },
+            unusableMatches = deepResearch.unusableMatches?.filterNot { it.url == tab.url },
+        )
+    return copy(deepResearch = info).withComps(comps.filterNot { it.sourceUrl == tab.url } + comp)
 }
 
 private fun usedTab(
@@ -186,7 +191,7 @@ internal fun MarketResearch.droppingPage(url: String): MarketResearch {
         deepResearch?.copy(
             rejected =
                 deepResearch.rejected.filterNot { it.url == url } +
-                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU, price = dropped.price, droppedComp = dropped),
+                    RejectedListing(title = dropped.title, url = url, platformKey = dropped.platformKey, reason = DROPPED_BY_YOU, price = dropped.price, asComp = dropped),
         )
     return copy(deepResearch = info).withComps(comps.filterNot { it.sourceUrl == url })
 }

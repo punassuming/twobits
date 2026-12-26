@@ -76,6 +76,12 @@ class DeepResearchResultTest {
         // The TV stays set aside, with its price, so it can still be added by hand.
         assertEquals(160.0, rejected.single { it.title.startsWith("Sony Smart TV") }.price!!, 0.001)
 
+        // A match left out of the answer keeps its confirmed price too, so the tray can add it.
+        store.add(NewEvidence("seed", "Sony remote, exact", "https://www.mercari.com/us/item/m9", "mercari", 21.0))
+        store.setVerdict("e6", Verdict.MATCH, "same")
+        val unused = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = true).research.deepResearch!!.unusableMatches!!
+        assertEquals(21.0, unused.single { it.url.endsWith("m9") }.price!!, 0.001)
+
         val withModel = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = true)
         assertNull(withModel.suggestedValue)
         assertTrue(withModel.research.comps.isEmpty())

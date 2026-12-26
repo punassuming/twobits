@@ -212,6 +212,21 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aSoldListingSetAsideAndAddedKeepsItsSale() {
+        // Codex on #258: a $10 sale set aside, added beside a $100 asking price, prices at $10.
+        val sale = "https://www.ebay.com/itm/9"
+        val proven = MarketComp("ebay", "Sony remote", 10.0, sold = true, date = "Sold Dec 1", sourceUrl = sale, soldAtEpoch = 5L)
+        val start =
+            MarketResearch(deepResearch = DeepResearchInfo(rejected = listOf(RejectedListing("Sony remote", sale, "ebay", "Close", true, price = 10.0, asComp = proven))))
+                .withComps(listOf(MarketComp("mercari", "Sony remote", 100.0, sold = false, date = "Active", sourceUrl = "https://www.mercari.com/us/item/m2/")))
+        val added = start.addingListing(trayTabsFor(start).single { it.url == sale })!!
+        val comp = added.comps.single { it.sourceUrl == sale }
+        assertTrue(comp.sold)
+        assertEquals(true, comp.addedByYou)
+        assertEquals(10.0, added.averageSoldPrice, 0.001)
+    }
+
+    @Test
     fun anotherModelUsedBecauseNoModelIsSavedSaysSo() {
         val other = research.copy(comps = research.comps.map { it.copy(otherModel = true) })
         assertTrue(trayTabsFor(other).single { it.url == used }.otherModel)
