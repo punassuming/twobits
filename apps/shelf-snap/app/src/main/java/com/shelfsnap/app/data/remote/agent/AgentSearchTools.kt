@@ -17,7 +17,6 @@ import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
-import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.data.remote.withBackfilledPlatform
 import com.twobits.agent.AgentTool
@@ -30,6 +29,7 @@ import com.twobits.agent.ToolSpec
 import com.twobits.agent.compactEvidenceJson
 import com.twobits.agent.dollarAmounts
 import com.twobits.agent.stringArg
+import com.twobits.webresearch.pageDataPrice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

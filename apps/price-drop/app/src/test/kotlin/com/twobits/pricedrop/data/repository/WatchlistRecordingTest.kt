@@ -10,6 +10,8 @@ import com.twobits.pricedrop.data.model.ActivityType
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
+import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.di.migratePriceDrop6To7
 import com.twobits.pricedrop.di.migratePriceDrop7To8
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
@@ -25,6 +27,8 @@ import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
 import com.twobits.pricedrop.domain.product.ProviderRef
 import com.twobits.pricedrop.domain.product.ResolvedProduct
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.LoadedPage
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
@@ -46,6 +50,14 @@ class WatchlistRecordingTest {
     private lateinit var db: PriceDropDatabase
     private val discovery = mockk<ProductDiscoveryCoordinator>()
     private lateinit var repo: WatchlistRepository
+    private val pages = mutableMapOf<String, LoadedPage?>()
+    private val pageReader =
+        object : PagePriceReader {
+            override suspend fun read(
+                url: String,
+                onOpen: () -> Unit,
+            ): LoadedPage? = pages[url]
+        }
 
     @Before
     fun setUp() {
@@ -65,6 +77,7 @@ class WatchlistRecordingTest {
                 discoveryCoordinator = discovery,
                 observationRepository = PriceObservationRepository(db.priceObservationDao()),
                 subscriptionRepository = mockk<SubscriptionRepository>(relaxed = true),
+                pageReader = pageReader,
             )
     }
 
@@ -84,6 +97,89 @@ class WatchlistRecordingTest {
             assertEquals(1, activity.count { it.type == ActivityType.CHECK_MISSED.value })
             assertEquals(0.0, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
         }
+
+    @Test
+    fun `a watch on one page reads that page on each check, whatever the site`() =
+        runTest {
+            // Rich, Dec 26: any price found can become a recurring check.
+            val url = "https://shop.example.com/sony-remote"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = url, source = PAGE_SOURCE))
+            pages[url] = LoadedPage(url, ListingPageData(title = "Sony remote", price = 12.5, currency = "USD"), 200, null, "")
+
+            repo.refreshPrice(id, force = true)
+
+            assertEquals(12.5, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+            assertEquals(listOf(12.5), db.priceEventDao().getForProduct(id).map { it.price })
+            // The stores weren't searched: the page is the source.
+            io.mockk.coVerify(exactly = 0) { discovery.discover(any()) }
+        }
+
+    @Test
+    fun `a watched page that shows no price records a missed check`() =
+        runTest {
+            val url = "https://shop.example.com/sony-remote"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = url, source = PAGE_SOURCE, currentPrice = 12.5))
+            pages[url] = LoadedPage(url, ListingPageData(title = "Sony remote", text = "Out of stock"), 200, null, "")
+
+            repo.refreshPrice(id, force = true)
+
+            assertTrue(db.priceEventDao().getForProduct(id).isEmpty())
+            val activity = db.activityDao().observeForProduct(id).first()
+            assertEquals(1, activity.count { it.type == ActivityType.CHECK_MISSED.value })
+            assertEquals(12.5, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+        }
+
+    @Test
+    fun `watching a page found by research makes it the watch's source`() =
+        runTest {
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", canonicalProductId = "pd_watched"))
+            repo.watchPage(id, "https://www.ebay.com/itm/1", 9.99)
+
+            val product = db.watchedProductDao().getById(id)!!
+            assertEquals(PAGE_SOURCE, product.source)
+            assertEquals("https://www.ebay.com/itm/1", product.productUrl)
+            assertEquals(9.99, product.currentPrice, 0.001)
+
+            repo.stopWatchingPage(id)
+            assertEquals("", db.watchedProductDao().getById(id)!!.source)
+        }
+
+    @Test
+    fun `a watched page the site says is gone records a missed check, not its old price`() =
+        runTest {
+            // Codex on #260: a 410 page can keep a price in its data.
+            val url = "https://shop.example.com/sony-remote"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = url, source = PAGE_SOURCE, currentPrice = 12.5))
+            pages[url] = LoadedPage(url, ListingPageData(title = "Sony remote", price = 9.0, currency = "USD"), 410, null, "")
+
+            repo.refreshPrice(id, force = true)
+
+            assertTrue(db.priceEventDao().getForProduct(id).isEmpty())
+            assertEquals(12.5, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+        }
+
+    @Test
+    fun `picking a store leaves page-watch mode`() =
+        runTest {
+            // Codex on #260: a page watch would ignore the store picked.
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = "https://a.com/1", source = PAGE_SOURCE))
+            repo.setPinnedStore(id, "target")
+            val product = db.watchedProductDao().getById(id)!!
+            assertEquals("", product.source)
+            assertEquals("target", product.pinnedStore)
+        }
+
+    @Test
+    fun `research opens the watched page first, then each offer once`() {
+        val order =
+            researchPageOrder(
+                current = "https://a.com/1",
+                found = listOf("https://b.com/2", "https://a.com/1", "not a link"),
+                saved = listOf("https://c.com/3") + (1..20).map { "https://d.com/$it" },
+            )
+        assertEquals(listOf("https://a.com/1", "https://b.com/2", "https://c.com/3"), order.take(3))
+        assertEquals(WatchlistRepository.MAX_RESEARCH_PAGES, order.size)
+    }
 
     @Test
     fun `a cheaper store on the next check is not a price drop`() =

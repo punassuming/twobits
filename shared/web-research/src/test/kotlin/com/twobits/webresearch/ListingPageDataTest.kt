@@ -1,9 +1,8 @@
-package com.shelfsnap.app.data.remote.search
+package com.twobits.webresearch
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import com.shelfsnap.app.data.model.ResearchTabState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

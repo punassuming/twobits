@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Research tray and in-app browser: the parts every app shows the same way -->
+    <string name="web_research_tab_reading">Reading…</string>
+    <string name="web_research_tab_priced">Read · $%1$.2f from the page</string>
+    <string name="web_research_tab_no_price">Read, no price on the page</string>
+    <string name="web_research_tab_needs_you">Needs you: %1$s</string>
+    <string name="web_research_tab_needs_you_plain">Needs you: open it to see why</string>
+    <string name="web_research_tab_gone">Gone: sold or removed</string>
+    <string name="web_research_tab_set_aside">Set aside: %1$s</string>
+    <string name="web_research_tab_set_aside_plain">Set aside</string>
+    <string name="web_research_tab_price">$%1$.2f</string>
+    <string name="web_research_browser_close">Close</string>
+    <string name="web_research_browser_reading">Reading the page…</string>
+</resources>

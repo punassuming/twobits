@@ -1,4 +1,4 @@
-package com.shelfsnap.app.ui.itemdetail
+package com.twobits.webresearch
 
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,25 +43,40 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.shelfsnap.app.R
-import com.shelfsnap.app.data.model.ResearchTab
-import com.shelfsnap.app.data.model.ResearchTabState
-import com.shelfsnap.app.data.remote.search.LISTING_EXTRACT_SCRIPT
-import com.shelfsnap.app.data.remote.search.ListingPageData
-import com.shelfsnap.app.data.remote.search.parseListingPage
+
+/** The words an app puts on its research tray and in-app browser. */
+data class ResearchTrayText(
+    val liveTitle: String,
+    val liveHint: String,
+    /** The tray's title after a run, given the number of pages. */
+    val title: (Int) -> String,
+    val hint: String,
+    /** What the + on a page does, for screen readers, e.g. "Count in the price". */
+    val add: String,
+    /** What the × on a page does, for screen readers, e.g. "Drop from the price". */
+    val drop: String,
+    /** The browser's button, e.g. "Use this page". */
+    val use: String,
+    val browserHint: String,
+    /** The browser's note while the button can't be used yet. */
+    val browserWait: String,
+)
 
 /**
- * The research tray on the Market tab: the pages Deep research opened in the in-app browser. While
- * a run reads them it shows each page's state live; afterwards it stays with the result and says
- * how each page counted. Tapping a page opens it in [ResearchBrowserDialog].
+ * The research tray: the pages a research run opened in the hidden browser. While a run reads
+ * them it shows each page's state live; afterwards it stays with the result and says how each
+ * page counted. Tapping a page opens it in [ResearchBrowserDialog]. [label] says how a page
+ * stands; an app gives its own words for the states only it uses.
  */
 @Composable
-internal fun ResearchTraySection(
+fun ResearchTraySection(
     tabs: List<ResearchTab>,
     live: Boolean,
+    text: ResearchTrayText,
     onOpen: (ResearchTab) -> Unit,
     onDrop: (ResearchTab) -> Unit,
     onAdd: (ResearchTab) -> Unit,
+    label: @Composable (ResearchTab) -> String = { researchTabLabel(it) },
 ) {
     if (tabs.isEmpty()) return
     var expanded by remember { mutableStateOf(live) }
@@ -76,7 +90,7 @@ internal fun ResearchTraySection(
             ) {
                 Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(
-                    text = if (live) stringResource(R.string.research_tray_live_title) else pluralStringResource(R.plurals.research_tray_title, tabs.size, tabs.size),
+                    text = if (live) text.liveTitle else text.title(tabs.size),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -89,12 +103,12 @@ internal fun ResearchTraySection(
             }
             if (open) {
                 Text(
-                    text = stringResource(if (live) R.string.research_tray_live_hint else R.string.research_tray_hint),
+                    text = if (live) text.liveHint else text.hint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 tabs.forEach { tab ->
-                    ResearchTabRow(tab, canEdit = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }, onAdd = { onAdd(tab) })
+                    ResearchTabRow(tab, label(tab), text, canEdit = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }, onAdd = { onAdd(tab) })
                 }
             }
         }
@@ -104,6 +118,8 @@ internal fun ResearchTraySection(
 @Composable
 private fun ResearchTabRow(
     tab: ResearchTab,
+    stateLabel: String,
+    text: ResearchTrayText,
     canEdit: Boolean,
     onOpen: () -> Unit,
     onDrop: () -> Unit,
@@ -126,7 +142,7 @@ private fun ResearchTabRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = tabStateLabel(tab),
+                text = stateLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = tabStateColor(tab.state),
                 maxLines = 2,
@@ -135,39 +151,36 @@ private fun ResearchTabRow(
         }
         if (canEdit && (tab.state == ResearchTabState.USED || tab.state == ResearchTabState.ADDED)) {
             IconButton(onClick = onDrop) {
-                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.research_tab_drop), modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Close, contentDescription = text.drop, modifier = Modifier.size(18.dp))
             }
         } else if (canEdit && tab.canAdd) {
             IconButton(onClick = onAdd) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.research_tab_add), modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Add, contentDescription = text.add, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
+/**
+ * How a page stands, in the words every app uses. Apps that use the after-run states (used,
+ * added, not used) pass their own label for those and fall back to this one.
+ */
 @Composable
-private fun tabStateLabel(tab: ResearchTab): String =
+fun researchTabLabel(tab: ResearchTab): String =
     when (tab.state) {
-        ResearchTabState.READING -> stringResource(R.string.research_tab_reading)
-        ResearchTabState.PRICED -> stringResource(R.string.research_tab_priced, tab.price ?: 0.0)
-        ResearchTabState.NO_PRICE -> stringResource(R.string.research_tab_no_price)
-        ResearchTabState.NOT_USED -> stringResource(R.string.research_tab_not_used, tab.price ?: 0.0)
+        ResearchTabState.READING -> stringResource(R.string.web_research_tab_reading)
+        ResearchTabState.NO_PRICE -> stringResource(R.string.web_research_tab_no_price)
         ResearchTabState.NEEDS_YOU ->
-            tab.note?.let { stringResource(R.string.research_tab_needs_you, it) } ?: stringResource(R.string.research_tab_needs_you_plain)
-        ResearchTabState.GONE -> stringResource(R.string.research_tab_gone)
-        ResearchTabState.USED ->
-            if (tab.otherModel) {
-                stringResource(R.string.research_tab_used_other_model, tab.price ?: 0.0)
-            } else {
-                stringResource(R.string.research_tab_used, tab.price ?: 0.0)
-            }
+            tab.note?.let { stringResource(R.string.web_research_tab_needs_you, it) } ?: stringResource(R.string.web_research_tab_needs_you_plain)
+        ResearchTabState.GONE -> stringResource(R.string.web_research_tab_gone)
         ResearchTabState.SET_ASIDE ->
             listOfNotNull(
-                tab.note?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.research_tab_set_aside, it) }
-                    ?: stringResource(R.string.research_tab_set_aside_plain),
-                tab.price?.let { stringResource(R.string.research_tab_price, it) },
+                tab.note?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.web_research_tab_set_aside, it) }
+                    ?: stringResource(R.string.web_research_tab_set_aside_plain),
+                tab.price?.let { stringResource(R.string.web_research_tab_price, it) },
             ).joinToString(" · ")
-        ResearchTabState.ADDED -> stringResource(R.string.research_tab_added, tab.price ?: 0.0)
+        ResearchTabState.PRICED, ResearchTabState.NOT_USED, ResearchTabState.USED, ResearchTabState.ADDED ->
+            stringResource(R.string.web_research_tab_priced, tab.price ?: 0.0)
     }
 
 @Composable
@@ -184,8 +197,9 @@ private fun tabStateColor(state: ResearchTabState) =
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun ResearchBrowserDialog(
+fun ResearchBrowserDialog(
     tab: ResearchTab,
+    text: ResearchTrayText,
     /** False while a run is under way: its result, saved when it ends, would drop an added page. */
     canUse: Boolean,
     onDismiss: () -> Unit,
@@ -204,7 +218,7 @@ internal fun ResearchBrowserDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 8.dp),
                     )
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.research_browser_close)) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.web_research_browser_close)) }
                 }
                 HorizontalDivider()
                 AndroidView(
@@ -232,7 +246,7 @@ internal fun ResearchBrowserDialog(
                 HorizontalDivider()
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(if (canUse) R.string.research_browser_hint else R.string.research_browser_wait),
+                        text = if (canUse) text.browserHint else text.browserWait,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -250,7 +264,7 @@ internal fun ResearchBrowserDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraSmall,
                     ) {
-                        Text(stringResource(if (reading) R.string.research_browser_reading else R.string.research_browser_use))
+                        Text(if (reading) stringResource(R.string.web_research_browser_reading) else text.use)
                     }
                 }
             }

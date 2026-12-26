@@ -295,29 +295,18 @@
         <item quantity="other">%1$d listings found</item>
     </plurals>
     <string name="research_tray_hint">Every listing the research found. Tap + to count one in the price, or × to leave one out. Tap a listing to see it; one that needs you can be opened, signed in to and added with Use this page.</string>
-    <string name="research_tab_reading">Reading…</string>
-    <string name="research_tab_priced">Read · $%1$.2f from the page</string>
-    <string name="research_tab_no_price">Read, no price on the page</string>
     <string name="deep_research_pick_model">Which one is yours?</string>
     <string name="deep_research_pick_model_hint">Check the label on the back. A tap saves that model and runs the research again.</string>
     <string name="research_tab_not_used">Not used in the price · $%1$.2f on the page</string>
-    <string name="research_tab_needs_you">Needs you: %1$s</string>
-    <string name="research_tab_needs_you_plain">Needs you: open it to see why</string>
-    <string name="research_tab_gone">Gone: sold or removed</string>
     <string name="research_tab_used">Used in the price · $%1$.2f</string>
-    <string name="research_tab_set_aside">Set aside: %1$s</string>
-    <string name="research_tab_set_aside_plain">Set aside</string>
     <string name="research_tab_added">Added by you · $%1$.2f</string>
     <string name="research_tab_drop">Drop from the price</string>
     <string name="research_tab_add">Count in the price</string>
     <string name="research_tab_used_other_model">Used in the price · $%1$.2f · another model, since no model is saved</string>
-    <string name="research_tab_price">$%1$.2f</string>
     <string name="research_export">Export all run data</string>
     <string name="research_export_failed">Couldn\'t write the export. Tap to try again.</string>
     <string name="research_export_share">Share research data</string>
     <string name="research_browser_use">Use this page</string>
-    <string name="research_browser_close">Close</string>
-    <string name="research_browser_reading">Reading the page…</string>
     <string name="research_browser_wait">Pages can be added once the research finishes.</string>
     <string name="research_browser_hint">Sign in here if the site asks. Nothing is added until you tap Use this page.</string>
 </resources>

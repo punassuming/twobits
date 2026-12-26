@@ -73,8 +73,15 @@ import com.twobits.pricedrop.data.model.DiscountType
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
+import com.twobits.webresearch.ResearchBrowserDialog
+import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.ResearchTraySection
+import com.twobits.webresearch.ResearchTrayText
+import com.twobits.webresearch.researchTabLabel
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -103,6 +110,7 @@ fun ProductDetailScreen(
     var showTargetEditor by remember { mutableStateOf(false) }
     var showModelNumberEditor by remember { mutableStateOf(false) }
     var showCouponEditor by remember { mutableStateOf(false) }
+    var openResearchTab by remember { mutableStateOf<ResearchTab?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.refreshError) {
@@ -188,6 +196,16 @@ fun ProductDetailScreen(
                     onEditModelNumbers = { showModelNumberEditor = true },
                 )
             }
+            item {
+                ResearchPricesSection(
+                    uiState = uiState,
+                    onResearch = { viewModel.researchPrices(productId) },
+                    onDeepResearch = { viewModel.deepResearch(productId) },
+                    onOpen = { openResearchTab = it },
+                    onWatch = { viewModel.watchPage(productId, it) },
+                    onStopWatching = { viewModel.stopWatchingPage(productId) },
+                )
+            }
             if (uiState.offers.isNotEmpty()) {
                 item { SectionHeader("Other sellers") }
                 items(uiState.offers, key = { "offer-${it.id}" }) { offer ->
@@ -255,6 +273,19 @@ fun ProductDetailScreen(
             }
             item { Spacer(Modifier.height(80.dp)) }
         }
+    }
+
+    openResearchTab?.let { tab ->
+        ResearchBrowserDialog(
+            tab = tab,
+            text = PRICE_DROP_TRAY_TEXT,
+            canUse = !uiState.isResearching,
+            onDismiss = { openResearchTab = null },
+            onUsePage = { url, data ->
+                viewModel.watchOpenedPage(productId, url, data)
+                openResearchTab = null
+            },
+        )
     }
 
     if (showTargetEditor) {
@@ -831,4 +862,67 @@ private fun relativeTime(timestamp: Long): String {
 @Composable
 private fun SectionHeader(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp))
+}
+
+/** PriceDrop's words on the research tray and in its browser. */
+private val PRICE_DROP_TRAY_TEXT =
+    ResearchTrayText(
+        liveTitle = "Research browser",
+        liveHint = "PriceDrop is reading these pages now, the way your phone's browser would. Tap one to see it.",
+        title = { count -> if (count == 1) "1 page read" else "$count pages read" },
+        hint = "Tap + to watch a page's price: each check then reads that page. Tap a page to see it; one that needs you can be opened, signed in to and watched from there.",
+        add = "Watch this price",
+        drop = "Stop watching",
+        use = "Watch this page",
+        browserHint = "Sign in here if the site asks. Nothing changes until you tap Watch this page.",
+        browserWait = "Pages can be watched once the research finishes.",
+    )
+
+/**
+ * Finds this product's price on other pages with the research browser (Rich, Dec 26): every store
+ * page a search turns up is read on the phone, and any priced page can become the watch's page.
+ */
+@Composable
+private fun ResearchPricesSection(
+    uiState: ProductDetailUiState,
+    onResearch: () -> Unit,
+    onDeepResearch: () -> Unit,
+    onOpen: (ResearchTab) -> Unit,
+    onWatch: (ResearchTab) -> Unit,
+    onStopWatching: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
+            Text(if (uiState.isResearching) "Reading pages…" else "Research prices on other pages")
+        }
+        if (uiState.canDeepResearch) {
+            OutlinedButton(onClick = onDeepResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
+                Text("Deep research with AI (your OpenAI key, about 6¢ at most)")
+            }
+        }
+        uiState.product?.takeIf { it.source == PAGE_SOURCE }?.let { product ->
+            Text(
+                "Each check reads ${siteName(product.productUrl)}'s page for this price.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ResearchTraySection(
+            tabs = uiState.researchTabs,
+            live = uiState.isResearching,
+            text = PRICE_DROP_TRAY_TEXT,
+            onOpen = onOpen,
+            onDrop = { onStopWatching() },
+            onAdd = onWatch,
+            label = { tab ->
+                when (tab.state) {
+                    ResearchTabState.ADDED -> "Watching · $%.2f".format(tab.price ?: 0.0)
+                    else -> researchTabLabel(tab)
+                }
+            },
+        )
+        uiState.researchMessage?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
 }

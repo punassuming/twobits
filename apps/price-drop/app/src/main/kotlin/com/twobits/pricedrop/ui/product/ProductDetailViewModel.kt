@@ -11,9 +11,19 @@ import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.DropsRepository
 import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
+import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.PriceResearchAgent
+import com.twobits.pricedrop.data.research.usdPrice
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.LoadedPage
+import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -27,7 +37,67 @@ data class ProductDetailUiState(
     val isRefreshing: Boolean = false,
     val isLoading: Boolean = true,
     val refreshError: String? = null,
+    /** The research browser's pages for this product: live while it reads them, then kept. */
+    val researchTabs: List<ResearchTab> = emptyList(),
+    val isResearching: Boolean = false,
+    /** What the last research or watch action did, in a line. */
+    val researchMessage: String? = null,
+    /** True when Deep research can run: your own OpenAI key is set. */
+    val canDeepResearch: Boolean = false,
 )
+
+/** A research tray row for a page the hidden browser read. */
+internal fun researchTabFor(
+    url: String,
+    page: LoadedPage?,
+    product: WatchedProduct?,
+): ResearchTab {
+    if (page == null) return ResearchTab(url, siteName(url), state = ResearchTabState.NEEDS_YOU, note = "the page didn't open")
+    val (state, note) = page.trayState
+    val price = page.usdPrice()
+    val watched = product?.source == PAGE_SOURCE && product.productUrl == url && price != null
+    return ResearchTab(
+        url = url,
+        marketplace = siteName(url),
+        title =
+            page.data
+                ?.title
+                ?.substringBefore(" | ")
+                ?.trim()
+                .orEmpty(),
+        state =
+            if (watched) {
+                ResearchTabState.ADDED
+            } else if (price == null && state == ResearchTabState.PRICED) {
+                ResearchTabState.NO_PRICE
+            } else {
+                state
+            },
+        price = price,
+        note = note,
+        canAdd = price != null && !watched,
+    )
+}
+
+/** [tab] after the watch moved to [watchedUrl]: that page is watched, a page watched before isn't. */
+internal fun rewatched(
+    tab: ResearchTab,
+    watchedUrl: String,
+): ResearchTab =
+    when {
+        tab.url == watchedUrl -> tab.copy(state = ResearchTabState.ADDED, canAdd = false)
+        tab.state == ResearchTabState.ADDED -> tab.copy(state = ResearchTabState.PRICED, canAdd = tab.price != null)
+        else -> tab
+    }
+
+/** A page's site, as people say it: "bestbuy.com". */
+internal fun siteName(url: String): String =
+    runCatching {
+        java.net
+            .URI(url)
+            .host
+            ?.removePrefix("www.")
+    }.getOrNull() ?: "Page"
 
 @HiltViewModel
 class ProductDetailViewModel
@@ -36,6 +106,8 @@ class ProductDetailViewModel
         private val watchlistRepo: WatchlistRepository,
         private val dropsRepo: DropsRepository,
         private val priceCheckProgressTracker: PriceCheckProgressTracker,
+        private val pageReader: PagePriceReader,
+        private val researchAgent: PriceResearchAgent,
     ) : ViewModel() {
         private val _product = MutableStateFlow<WatchedProduct?>(null)
         val product: StateFlow<WatchedProduct?> = _product
@@ -44,6 +116,10 @@ class ProductDetailViewModel
         val uiState: StateFlow<ProductDetailUiState> = _uiState
 
         fun load(productId: Long) {
+            viewModelScope.launch {
+                val canRun = runCatching { researchAgent.canRun() }.getOrDefault(false)
+                _uiState.update { it.copy(canDeepResearch = canRun) }
+            }
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId)
                 _product.value = product
@@ -112,6 +188,124 @@ class ProductDetailViewModel
                     // tracker resets its own state from inside launchRefresh()'s detached scope,
                     // independent of whether this coroutine is still around to reach here.
                     _uiState.value = _uiState.value.copy(isRefreshing = false)
+                }
+            }
+        }
+
+        /**
+         * Opens the pages that may show this product's price in the hidden browser and shows each
+         * in the research tray, with the price it shows; any priced page can then be watched
+         * (Rich, Dec 26).
+         */
+        fun researchPrices(productId: Long) {
+            if (_uiState.value.isResearching) return
+            viewModelScope.launch {
+                _uiState.update { it.copy(isResearching = true, researchMessage = null, researchTabs = emptyList()) }
+                try {
+                    val urls = watchlistRepo.researchPages(productId)
+                    if (urls.isEmpty()) {
+                        _uiState.update { it.copy(researchMessage = "No store pages turned up for this product yet.") }
+                        return@launch
+                    }
+                    _uiState.update { state -> state.copy(researchTabs = urls.map { ResearchTab(it, siteName(it), state = ResearchTabState.READING) }) }
+                    coroutineScope {
+                        urls.forEach { url ->
+                            launch {
+                                val page = runCatching { pageReader.read(url) }.getOrNull()
+                                val tab = researchTabFor(url, page, _uiState.value.product)
+                                _uiState.update { state -> state.copy(researchTabs = state.researchTabs.map { if (it.url == url) tab else it }) }
+                            }
+                        }
+                    }
+                    val priced = _uiState.value.researchTabs.count { it.price != null }
+                    _uiState.update { it.copy(researchMessage = "$priced of ${urls.size} pages showed a price.") }
+                } finally {
+                    _uiState.update { it.copy(isResearching = false) }
+                }
+            }
+        }
+
+        /**
+         * Deep research: a model on your own OpenAI key searches the stores, opens pages in the
+         * phone's hidden browser and judges which sell this same product (Rich, Dec 26).
+         */
+        fun deepResearch(productId: Long) {
+            if (_uiState.value.isResearching) return
+            viewModelScope.launch {
+                val product = watchlistRepo.getById(productId) ?: return@launch
+                _uiState.update { it.copy(isResearching = true, researchMessage = null, researchTabs = emptyList()) }
+                try {
+                    val outcome =
+                        researchAgent.research(product, onPage = { tab ->
+                            _uiState.update { state -> state.copy(researchTabs = state.researchTabs.filterNot { it.url == tab.url } + tab) }
+                        })
+                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = outcome.message) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") e: Exception,
+                ) {
+                    _uiState.update { it.copy(researchMessage = "Deep research failed: ${e.message ?: e.javaClass.simpleName}") }
+                } finally {
+                    _uiState.update { it.copy(isResearching = false) }
+                }
+            }
+        }
+
+        /** Watches the page a research tray row shows, at its price. */
+        fun watchPage(
+            productId: Long,
+            tab: ResearchTab,
+        ) {
+            val price = tab.price?.takeIf { tab.canAdd } ?: return
+            watch(productId, tab.url, price)
+        }
+
+        /** Stops following the watched page: checks search the stores again. */
+        fun stopWatchingPage(productId: Long) {
+            viewModelScope.launch {
+                watchlistRepo.stopWatchingPage(productId)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.update { state ->
+                    state.copy(
+                        product = updated,
+                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, watchedUrl = "") },
+                        researchMessage = "Checks search the stores for this product again.",
+                    )
+                }
+            }
+        }
+
+        /** Watches the page you opened in the research browser, when it shows a price in dollars. */
+        fun watchOpenedPage(
+            productId: Long,
+            url: String,
+            data: ListingPageData?,
+        ) {
+            val price = data?.price?.takeIf { it > 0.0 && (data.currency == null || data.currency.equals("USD", ignoreCase = true)) }
+            if (price == null) {
+                _uiState.update { it.copy(researchMessage = "This page shows no price in US dollars to watch.") }
+                return
+            }
+            watch(productId, url, price)
+        }
+
+        private fun watch(
+            productId: Long,
+            url: String,
+            price: Double,
+        ) {
+            viewModelScope.launch {
+                watchlistRepo.watchPage(productId, url, price)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.update { state ->
+                    state.copy(
+                        product = updated,
+                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, url) },
+                        researchMessage = "Watching ${siteName(url)} at $%.2f. Each check reads that page.".format(price),
+                    )
                 }
             }
         }

@@ -6,6 +6,8 @@
 
 ### Improvements
 
+**Research browser** — the browser that reads listing pages now lives in code PriceDrop shares, with no change to how it works here: it still reads in a browser profile of its own
+
 ### Fixes
 
 ## 1.34.13 (2026-12-26)

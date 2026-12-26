@@ -19,6 +19,9 @@ import com.twobits.pricedrop.data.provider.contracts.RetailerEngine
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.remote.model.BarcodeMatch
 import com.twobits.pricedrop.data.remote.model.SearchHit
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
+import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
@@ -27,6 +30,41 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** A page that may show a product's price, with the title and price its source gave. */
+data class ResearchCandidate(
+    val url: String,
+    val title: String,
+    val price: Double?,
+)
+
+/** Outcome of adding a watch on one page. */
+sealed interface PageWatchResult {
+    data class Added(
+        val result: AddResult,
+        val title: String,
+        val price: Double,
+    ) : PageWatchResult
+
+    data class NoPrice(
+        val reason: String,
+    ) : PageWatchResult
+}
+
+/**
+ * The research pages in order, web pages only, each once: the page the watch follows, then the
+ * offers a fresh search found, then saved offers. At most [WatchlistRepository.MAX_RESEARCH_PAGES].
+ */
+internal fun researchPageOrder(
+    current: String,
+    found: List<String>,
+    saved: List<String>,
+): List<String> =
+    (listOf(current) + found + saved)
+        .map { it.trim() }
+        .filter { it.startsWith("https://") || it.startsWith("http://") }
+        .distinct()
+        .take(WatchlistRepository.MAX_RESEARCH_PAGES)
 
 /** Outcome of attempting to add a product to the watchlist. */
 sealed interface AddResult {
@@ -52,6 +90,7 @@ class WatchlistRepository
         private val discoveryCoordinator: ProductDiscoveryCoordinator,
         private val observationRepository: PriceObservationRepository,
         private val subscriptionRepository: SubscriptionRepository,
+        private val pageReader: PagePriceReader,
     ) {
         private val discoveryRefreshMutex = Mutex()
         private val discoveryRefreshes = mutableMapOf<String, Long>()
@@ -288,6 +327,11 @@ class WatchlistRepository
             val product = watchedProductDao.getById(productId) ?: return
             val now = System.currentTimeMillis()
             if (!force && now - product.lastCheckedAt < DISCOVERY_FRESHNESS_MS) return
+            // A watch on one page reads that page again, whatever site it is on.
+            if (product.source == PAGE_SOURCE && product.productUrl.isNotBlank()) {
+                refreshPage(product)
+                return
+            }
             val refreshKey = product.canonicalProductId.ifBlank { product.title.lowercase() }
             val shouldRefresh =
                 discoveryRefreshMutex.withLock {
@@ -376,7 +420,10 @@ class WatchlistRepository
             store: String,
         ) {
             val product = watchedProductDao.getById(productId) ?: return
-            watchedProductDao.update(product.copy(pinnedStore = store))
+            // Picking a store goes back to searching the stores: a page watch would ignore it
+            // (Codex on #260).
+            val source = if (product.source == PAGE_SOURCE) "" else product.source
+            watchedProductDao.update(product.copy(pinnedStore = store, source = source))
         }
 
         /** The store of the newest price PriceDrop recorded itself, or null when it has none. */
@@ -396,6 +443,112 @@ class WatchlistRepository
             val store = TrackedOffer.initialStore(offers, lastStore) ?: return null
             watchedProductDao.update(product.copy(pinnedStore = store))
             return store
+        }
+
+        /** Reads a watched page again and records its price, or notes that it showed none. */
+        private suspend fun refreshPage(product: WatchedProduct) {
+            val page = pageReader.read(product.productUrl)
+            val price = page?.usdPrice()
+            if (price == null) {
+                val why = page?.trayState?.second ?: "the page didn't open"
+                recordMissedCheck(product.id, "No price on the page this time: $why")
+                return
+            }
+            recordPrice(product.id, price, retailerOf(product.productUrl))
+            activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECKED.value, detail = formatUsd(price)))
+        }
+
+        /** The pages that may show this product's price, for the research browser. */
+        suspend fun researchPages(productId: Long): List<String> = researchCandidates(productId).map { it.url }
+
+        /**
+         * The pages that may show this product's price: the page it follows now, then every offer
+         * a fresh search finds, then offers saved earlier, each with the title and price its
+         * source gave. At most [MAX_RESEARCH_PAGES].
+         */
+        suspend fun researchCandidates(productId: Long): List<ResearchCandidate> {
+            val product = watchedProductDao.getById(productId) ?: return emptyList()
+            val found =
+                runCatching {
+                    val discovery =
+                        discoveryCoordinator.discover(
+                            ProductSearchRequest(
+                                query = product.title,
+                                identifiers =
+                                    com.twobits.pricedrop.domain.product.ProductIdentity(
+                                        brand = product.brand.ifBlank { null },
+                                        model = product.model.ifBlank { null },
+                                        manufacturerPartNumber = product.manufacturerPartNumber.ifBlank { null },
+                                        gtin = product.gtin.ifBlank { null },
+                                        upc = product.upc.ifBlank { null },
+                                        ean = product.ean.ifBlank { null },
+                                        asin = product.asin.ifBlank { null },
+                                    ),
+                                retailerEngines = RetailerEngine.entries.toSet(),
+                                equivalentPartNumbers = equivalentPartNumbersOf(product),
+                            ),
+                        )
+                    val matched = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
+                    val products = matched?.let { listOf(it) + discovery.products.filter { other -> other !== it } } ?: discovery.products
+                    products.flatMap { resolved ->
+                        resolved.offers.map { offer ->
+                            ResearchCandidate(offer.productUrl, resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(it.url, product.title, it.effectivePrice) }
+            val current = ResearchCandidate(product.productUrl, product.title, product.currentPrice.takeIf { it > 0.0 })
+            val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
+            val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
+            return order.mapNotNull { byUrl[it]?.first()?.copy(url = it) }
+        }
+
+        /**
+         * Makes [url] the page this watch follows, at the [price] it shows now: from here on each
+         * check reads that page, whatever site it is on (Rich, Dec 26).
+         */
+        suspend fun watchPage(
+            productId: Long,
+            url: String,
+            price: Double,
+        ) {
+            val product = watchedProductDao.getById(productId) ?: return
+            watchedProductDao.update(product.copy(productUrl = url, source = PAGE_SOURCE, pinnedStore = "", seller = ""))
+            recordPrice(productId, price, retailerOf(url))
+            activityDao.insert(Activity(productId = productId, type = ActivityType.CHECKED.value, detail = "Watching ${retailerOf(url)} at ${formatUsd(price)}"))
+        }
+
+        /** Stops following one page: checks go back to searching the stores for the product. */
+        suspend fun stopWatchingPage(productId: Long) {
+            val product = watchedProductDao.getById(productId)?.takeIf { it.source == PAGE_SOURCE } ?: return
+            watchedProductDao.update(product.copy(source = ""))
+        }
+
+        /**
+         * A new watch that follows the page at [url], read now for its title and price; null with
+         * why when the page shows no price to watch.
+         */
+        suspend fun addPageWatch(url: String): PageWatchResult {
+            val page = pageReader.read(url) ?: return PageWatchResult.NoPrice("That isn't a web address PriceDrop can open.")
+            val price = page.usdPrice() ?: return PageWatchResult.NoPrice("The page shows no price in US dollars (${page.trayState.second ?: "no price"}).")
+            val title =
+                page.data
+                    ?.title
+                    ?.substringBefore(" | ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: retailerOf(url)
+            val added =
+                add(
+                    WatchedProduct(
+                        title = title,
+                        currentPrice = price,
+                        productUrl = url,
+                        source = PAGE_SOURCE,
+                        retailers = retailerOf(url),
+                    ),
+                )
+            if (added is AddResult.Added) recordPrice(added.id, price, retailerOf(url))
+            return PageWatchResult.Added(added, title, price)
         }
 
         /** A check that found nothing for this item: noted in its activity, price and history untouched. */
@@ -486,6 +639,9 @@ class WatchlistRepository
         private fun formatUsd(value: Double): String = "$" + String.format(java.util.Locale.US, "%.2f", value)
 
         companion object {
+            /** At most this many pages a research run opens. */
+            const val MAX_RESEARCH_PAGES = 12
+
             /** Maximum simultaneously-tracked products on the free plan. Pro is unlimited. */
             const val FREE_ACTIVE_LIMIT = 3
             const val DISCOVERY_FRESHNESS_MS = 6 * 60 * 60 * 1_000L

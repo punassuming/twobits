@@ -215,6 +215,8 @@ dependencies {
     implementation("com.twobits.core:local-ai")
     implementation("com.twobits.core:debug-log")
     implementation("com.twobits.core:debug-log-ui")
+    implementation("com.twobits.core:web-research")
+    implementation("com.twobits.core:agent")
     implementation("com.twobits.core:pro")
 
     testImplementation(libs.junit)
