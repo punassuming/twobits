@@ -19,7 +19,7 @@ enum class Platform(
     val titleCharLimit: Int,
     /**
      * False for a marketplace Deep research searches for prices but the List tab doesn't offer to
-     * list on, and whose pages Shelf Snap never opens (see [SEARCH_ONLY_MARKETPLACES]).
+     * list on (see [SEARCH_ONLY_MARKETPLACES]).
      */
     val crossList: Boolean = true,
 ) {
@@ -65,7 +65,8 @@ enum class Platform(
         200,
     ),
 
-    // Price research only, from search results: added Dec 25 after a look at other resale sites.
+    // Price research only (not offered in the List tab): added Dec 25 after a look at other resale
+    // sites. Cloud readers price them from search results; the in-app browser opens their pages.
     POSHMARK("poshmark", "Poshmark", "poshmark", "https://poshmark.com/create-listing", "", 80, crossList = false),
     ETSY("etsy", "Etsy", "etsy", "https://www.etsy.com/sell", "", 140, crossList = false),
     SWAPPA("swappa", "Swappa", "swappa", "https://swappa.com/sell", "", 80, crossList = false),
@@ -188,8 +189,9 @@ private fun Condition.toFacebookCondition(): String =
     }
 
 /**
- * Marketplaces whose listings Shelf Snap prices only from search results. Their terms bar automated
- * reading, so no page reader, in-app or cloud, opens their pages.
+ * Marketplaces Shelf Snap searches but doesn't list on (Poshmark, Etsy, Swappa). Their terms bar
+ * automated reading, so cloud readers never open their pages. The in-app browser does, on Rich's
+ * rule that any page a phone browser shows should work there (Dec 26).
  */
 val SEARCH_ONLY_MARKETPLACES: Set<String> =
     Platform.entries

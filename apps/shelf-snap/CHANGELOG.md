@@ -4,9 +4,23 @@
 
 ### Features
 
+**Which one is yours?** — when Deep research can't tell which model you have:
+* the result lists the models it found, most listed first
+* tap the one on your item's label to save it and research again with it
+
 ### Improvements
 
 ### Fixes
+
+**Research tray** — clearer labels after a run:
+* a page read with a price that the research didn't use now says so, instead of just Read
+* a Facebook listing that tries to open the Facebook app says that, instead of a code name
+
+**Page reader** — prices from pages with no listing data:
+* a Facebook Marketplace listing now gives the price shown right under its title, as you see it when you open it
+* eBay listings are read by the in-app browser like other marketplaces, and their prices count; Use this page takes them too
+* a page that shows a bot check (eBay's "Pardon Our Interruption") waits for you as a bot check, not as a sign-in
+* Poshmark, Etsy and Swappa listings are opened by the in-app browser too, not just priced from search results
 
 ## 1.34.11 (2026-12-25)
 

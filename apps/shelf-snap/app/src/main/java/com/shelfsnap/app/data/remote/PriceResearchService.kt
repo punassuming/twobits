@@ -16,10 +16,10 @@ import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
-import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
+import com.shelfsnap.app.data.remote.search.BOT_CHECK_PHRASES
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -29,12 +29,12 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
-import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.parseListingDate
+import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.core.localmodels.DEFAULT_MAX_CONTEXT_TOKENS
@@ -136,7 +136,22 @@ private const val MAX_UNRECOGNIZED_URLS = 3
  * True when a page reader's text is too short to be the listing itself (blocked or signed out).
  * A page whose own listing data gave a price was read, however little text it shows.
  */
-internal fun isUnreadablePage(text: String): Boolean = text.trim().length < MIN_READABLE_PAGE_CHARS && pageDataPrice(text) == null && !text.trimStart().startsWith(GONE_LISTING_MARK)
+internal fun isUnreadablePage(text: String): Boolean =
+    pageDataPrice(text) == null &&
+        !text.trimStart().startsWith(GONE_LISTING_MARK) &&
+        (text.trim().length < MIN_READABLE_PAGE_CHARS || looksLikeBotCheck(text))
+
+/**
+ * A short page with a bot check's words and no listing price: the site blocked the read. Now that
+ * the in-app browser opens eBay pages (Dec 26), eBay's "Pardon Our Interruption" page counts as
+ * blocked, not as a listing read with no price.
+ */
+internal fun looksLikeBotCheck(text: String): Boolean =
+    text.trim().length < BOT_CHECK_PAGE_CHARS &&
+        pageDataPrice(text) == null &&
+        text.lowercase().let { page -> BOT_CHECK_PHRASES.any { it in page } }
+
+private const val BOT_CHECK_PAGE_CHARS = 2_000
 
 /**
  * Fills in [WebSearchResult.platformKey] from the URL when the provider didn't supply one.
@@ -794,8 +809,8 @@ class PriceResearchService
                 merged.indices
                     // A Google redirect that couldn't be resolved can't be opened as a listing.
                     .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
-                    // Search-only marketplaces' terms bar automated reading: priced from snippets.
-                    .filter { merged[it].platformKey !in SEARCH_ONLY_MARKETPLACES && !isSearchOnlyMarketplace(merged[it].url) }
+                    // Cloud readers skip Poshmark, Etsy and Swappa; the in-app browser opens them.
+                    .filter { readerOpensPage(readerProvider, merged[it].url, merged[it].platformKey) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.
@@ -1019,6 +1034,7 @@ class PriceResearchService
          */
         internal fun confirmedListingRejectionReason(text: String): String? {
             if (text.trimStart().startsWith(GONE_LISTING_MARK)) return "the site says the listing is gone (sold or removed)"
+            if (looksLikeBotCheck(text)) return "the site showed a bot check instead of the listing; open it to see it"
             if (isUnreadablePage(text)) {
                 return "couldn't read the page: blocked or behind a sign-in (${text.trim().length} chars)"
             }

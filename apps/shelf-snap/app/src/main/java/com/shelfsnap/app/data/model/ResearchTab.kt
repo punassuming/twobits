@@ -11,6 +11,12 @@ enum class ResearchTabState {
     /** Read, but the page showed no listing price. */
     NO_PRICE,
 
+    /**
+     * After the run: read with a price, but the research neither used it nor set it aside, e.g. a
+     * 49-inch TV that a search for a TV remote turned up (Rich's Dec 25 evening run).
+     */
+    NOT_USED,
+
     /** A sign-in wall, a bot check, or a page that didn't load: open it yourself. */
     NEEDS_YOU,
 

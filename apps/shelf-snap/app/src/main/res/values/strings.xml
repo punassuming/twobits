@@ -298,6 +298,9 @@
     <string name="research_tab_reading">Reading…</string>
     <string name="research_tab_priced">Read · $%1$.2f from the page</string>
     <string name="research_tab_no_price">Read, no price on the page</string>
+    <string name="deep_research_pick_model">Which one is yours?</string>
+    <string name="deep_research_pick_model_hint">Check the label on the back. A tap saves that model and runs the research again.</string>
+    <string name="research_tab_not_used">Not used in the price · $%1$.2f on the page</string>
     <string name="research_tab_needs_you">Needs you: %1$s</string>
     <string name="research_tab_needs_you_plain">Needs you: open it to see why</string>
     <string name="research_tab_gone">Gone: sold or removed</string>

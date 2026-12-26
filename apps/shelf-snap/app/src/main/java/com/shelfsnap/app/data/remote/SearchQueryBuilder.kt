@@ -244,7 +244,7 @@ private fun isTooShort(token: String): Boolean = token.length < 2 && token.all {
 private const val LATIN_LIMIT = 0x0250
 
 /** A token that looks like a model or part number: letters and digits together, e.g. WH-1000XM4. */
-private fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_MODEL_NUMBER_LENGTH && token.any { it.isDigit() } && token.any { it.isLetter() }
+internal fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_MODEL_NUMBER_LENGTH && token.any { it.isDigit() } && token.any { it.isLetter() }
 
 /**
  * Works out what to search for from brand, model, title, description and tags.

@@ -70,6 +70,27 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aPricedPageTheRunDidNotJudgeSaysItWasNotUsed() {
+        // Dec 25 evening: a 49-inch Sony TV that a remote search turned up read "Read · $160".
+        val tv = "https://www.craigslist.org/view/d/columbia-sony-smart-tv-49/ndGhfRqc9kn45wbSYzfFz7"
+        val withTv = research.copy(debug = research.debug!!.copy(pageOutcomes = research.debug!!.pageOutcomes + PageReadOutcome("Craigslist", tv, verified = true, pagePrice = 160.0)))
+        val tab = trayTabsFor(withTv).single { it.url == tv }
+        assertEquals(ResearchTabState.NOT_USED, tab.state)
+        assertEquals(160.0, tab.price!!, 0.0)
+    }
+
+    @Test
+    fun aBotCheckPageSaysSoAndNotThatItNeedsASignIn() {
+        // Dec 26: eBay pages are read in the app now (Rich's word); eBay's block page is a bot check.
+        val page = "Pardon Our Interruption\nAs you were browsing something about your browser made us think you were a bot."
+        assertTrue(isUnreadablePage(page))
+        assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(200, ListingPageData(text = page), "pardon our interruption").first)
+        assertEquals("shows a bot check", trayStateForRead(200, ListingPageData(text = page), "pardon our interruption").second)
+        // A real listing that mentions a captcha in its long text is still a listing.
+        assertTrue(!isUnreadablePage("Sony remote ".repeat(200) + " captcha"))
+    }
+
+    @Test
     fun aSoldListingAddedAgainStaysSold() {
         // Codex on #256: a page's own data never says "sold", so re-adding a proven sale kept it as an asking price.
         val sold = research.copy(comps = research.comps.map { it.copy(sold = true, date = "Sold Dec 20") })
@@ -113,7 +134,8 @@ class ResearchTrayTest {
         assertNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "USD")))
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = null)))
         assertNotNull(cantUsePageReason(unused, ListingPageData(price = 17.87, currency = "CAD")))
-        assertNotNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0)))
+        // eBay listings can be added now, on Rich's word (Dec 26).
+        assertNull(cantUsePageReason("https://www.ebay.com/itm/325577253687", ListingPageData(price = 20.0, currency = "USD")))
         assertNotNull(cantUsePageReason("https://example.com/remote", ListingPageData(price = 20.0)))
         // A marketplace search page isn't a listing, even when it shows a price.
         assertNotNull(cantUsePageReason("https://www.mercari.com/search/?keyword=sony+remote", ListingPageData(price = 20.0)))

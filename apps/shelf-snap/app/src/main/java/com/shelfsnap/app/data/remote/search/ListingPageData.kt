@@ -60,15 +60,28 @@ fun describeListingPage(json: String): String {
             val shown = String.format(Locale.US, "%.2f", it)
             if (data.currency == null || data.currency.equals("USD", ignoreCase = true)) "price \$$shown" else "price $shown ${data.currency}"
         } ?: "no listing price"
+    // With no price, what follows the title in the page text, so a phone run shows where a price
+    // that's on the page sits (Facebook pages showed none on Dec 25).
+    val underTitle =
+        if (data.price == null) {
+            linesUnderTitle(root.get("text").stringOrNull().orEmpty(), data.title)
+                ?.joinToString(" / ")
+                ?.take(DIAG_UNDER_TITLE_CHARS)
+                ?.let { "under the title: \"$it\"" }
+        } else {
+            null
+        }
     return listOfNotNull(
         title.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
         "$scripts JSON-LD, $products product${if (products == 1) "" else "s"}",
         price,
+        underTitle,
         "$textChars chars",
     ).joinToString(" · ")
 }
 
 private const val DIAG_TITLE_CHARS = 60
+private const val DIAG_UNDER_TITLE_CHARS = 80
 
 /**
  * Reads the JSON that [LISTING_EXTRACT_SCRIPT] returns from a page: `title`, `jsonld` (each JSON-LD
@@ -113,16 +126,70 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
     val metaPrice =
         listOf("product:price:amount", "og:price:amount", "itemprop:price")
             .firstNotNullOfOrNull { key -> meta[key]?.let(::priceNumber) } ?: twitterPrice
+    val title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull()
+    val text = obj.get("text").stringOrNull().orEmpty()
+    // A page whose own offers disagree on price gets no price from its meta tags either.
+    val structuredPrice = product?.price ?: metaPrice.takeUnless { product?.ambiguousPrice == true }
+    // No structured price and no offers at all: the dollar line under the listing's title.
+    val textPrice = if (structuredPrice == null && offers.isEmpty()) priceUnderTitle(text, title) else null
     return ListingPageData(
-        title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull(),
-        // A page whose own offers disagree on price gets no price from its meta tags either.
-        price = product?.price ?: metaPrice.takeUnless { product?.ambiguousPrice == true },
-        currency = product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null },
+        title = title,
+        price = structuredPrice ?: textPrice,
+        currency =
+            if (structuredPrice == null && textPrice != null) {
+                "USD"
+            } else {
+                product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null }
+            },
         condition = product?.condition,
         availability = product?.availability,
-        text = obj.get("text").stringOrNull().orEmpty(),
+        text = text,
     )
 }
+
+/**
+ * The price a listing page shows on the line right under its title, for pages with no structured
+ * listing data. Facebook Marketplace pages carry no JSON-LD or price meta tags, so the hidden
+ * reader logged "no listing price" for them on Dec 25, though the page shows the price under the
+ * title when you open it (Rich's 1.34.11 run).
+ *
+ * Strict on purpose, so a "you may also like" price is never taken: the title must appear in the
+ * page text, and the line after it (or the one after that) must be a dollar amount and nothing
+ * else. A line with two amounts, as a price cut shows ("$15$20"), gives no price.
+ */
+internal fun priceUnderTitle(
+    text: String,
+    title: String?,
+): Double? =
+    linesUnderTitle(text, title)
+        ?.firstNotNullOfOrNull { line -> LONE_DOLLAR_LINE.matchEntire(line)?.groupValues?.get(1) }
+        ?.replace(",", "")
+        ?.toDoubleOrNull()
+        ?.takeIf { it > 0.0 }
+
+/** The [LINES_UNDER_TITLE] non-blank lines after the line that is the listing's title, or null. */
+private fun linesUnderTitle(
+    text: String,
+    title: String?,
+): List<String>? {
+    val name = title?.let(::listingName)?.takeIf { it.length >= MIN_TITLE_CHARS } ?: return null
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val at = lines.indexOfFirst { it.equals(name, ignoreCase = true) }
+    if (at < 0) return null
+    return lines.drop(at + 1).take(LINES_UNDER_TITLE)
+}
+
+/** The listing's own name from a page title: "Marketplace - Sony remote | Facebook" -> "Sony remote". */
+private fun listingName(title: String): String =
+    title
+        .substringBefore(" | ")
+        .removePrefix("Marketplace - ")
+        .removePrefix("Marketplace – ")
+        .trim()
+
+private val LONE_DOLLAR_LINE = Regex("""\$(\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d+(?:\.\d{2})?)""")
+private const val LINES_UNDER_TITLE = 2
+private const val MIN_TITLE_CHARS = 8
 
 /**
  * The page as reader text: the structured facts first, in lines the rest of research already reads

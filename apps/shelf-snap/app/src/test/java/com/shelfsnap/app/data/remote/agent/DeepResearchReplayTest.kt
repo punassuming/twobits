@@ -244,6 +244,25 @@ class DeepResearchReplayTest {
         )
     }
 
+    @Test
+    fun dec25EveningAPickedModelIsSearchedFromTheStartAndPricesTheItem() {
+        // Rich's Dec 25 evening run on 1.34.11: no model on the item, six Sony remotes back, no
+        // price. After "Which one is yours?" saves RMF-TX520U, the standard searches use it and
+        // its listings price the item.
+        val model = RuleModel(matchWhen = { it.contains("RMF-TX520U", ignoreCase = true) })
+        val result = replay(model, item = fixture.item.copy(model = "RMF-TX520U"))
+        val queries =
+            result.research.debug!!
+                .queries
+                .map { it.query }
+
+        // Every marketplace gets the model; the generic searches beside them don't need it.
+        assertEquals("queries: $queries", 8, queries.count { it.contains("RMF-TX520U") })
+        assertTrue("queries: $queries", queries.first().contains("RMF-TX520U"))
+        assertTrue("comps: ${result.research.comps}", result.research.comps.isNotEmpty())
+        assertNotNull(result.suggestedValue)
+    }
+
     // --- Replay plumbing -----------------------------------------------------------------------
 
     private fun replay(
@@ -252,6 +271,7 @@ class DeepResearchReplayTest {
         inAppBrowser: Boolean = false,
         removedPages: Boolean = false,
         gonePages: Boolean = false,
+        item: Item = fixture.item,
     ): PriceResearchResult {
         // With the in-app browser, search snippets carry no prices (as on the Dec 24 run) and the
         // pages that cloud readers can't open give their price from their listing data.
@@ -267,7 +287,7 @@ class DeepResearchReplayTest {
         agent.adapterFactory = { model }
         val request =
             DeepResearchRequest(
-                item = fixture.item,
+                item = item,
                 model = "gpt-6-luna",
                 openAiAuthHeader = "Bearer replay",
                 searchProviders = listOf(SearchProvider.SERPER to "replay"),

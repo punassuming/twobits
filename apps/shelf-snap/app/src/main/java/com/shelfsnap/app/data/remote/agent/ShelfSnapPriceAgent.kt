@@ -7,7 +7,6 @@ import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
-import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -19,9 +18,9 @@ import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
-import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
+import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
@@ -224,9 +223,8 @@ class ShelfSnapPriceAgent
                             !isSearchRedirect(record.url) &&
                             record.url !in alreadyRead &&
                             !record.pageVerified &&
-                            (AGENT_EBAY_FOLLOW_UPS_ALLOWED || record.platform != "ebay") &&
-                            record.platform !in SEARCH_ONLY_MARKETPLACES &&
-                            !isSearchOnlyMarketplace(record.url) &&
+                            (record.platform != "ebay" || ebayPagesReadable(readerProvider)) &&
+                            readerOpensPage(readerProvider, record.url, record.platform) &&
                             confirmedPrice(record, verdicts[record.id]?.statedPrice) == null &&
                             singleAmountInText(record) == null
                     }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
@@ -247,6 +245,8 @@ class ShelfSnapPriceAgent
                                     readerKey = readerKey,
                                     readerLabel = readerProvider.readerLabel,
                                     rejectionReason = priceResearchService::confirmedListingRejectionReason,
+                                    readsEbay = ebayPagesReadable(readerProvider),
+                                    inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                                     onOutcome = {
                                         read = it
                                         agentReads.add(it)
@@ -410,6 +410,8 @@ class ShelfSnapPriceAgent
                         rejectionReason = priceResearchService::confirmedListingRejectionReason,
                         onOutcome = { agentReads.add(it) },
                         readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
+                        readsEbay = ebayPagesReadable(readerProvider),
+                        inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                     ),
                 )
             }
@@ -626,3 +628,6 @@ internal fun modelPriceFor(model: String): ModelPrice =
 private val HTTP_OK_RANGE = 200..299
 private const val HTTP_TOO_MANY = 429
 private const val SEED_READ_COST_USD = 0.001
+
+/** eBay pages are opened only by the in-app browser, which reads them as the phone's browser shows them. */
+internal fun ebayPagesReadable(provider: ReaderProvider?): Boolean = EBAY_PAGES_IN_APP_BROWSER && provider == ReaderProvider.IN_APP
