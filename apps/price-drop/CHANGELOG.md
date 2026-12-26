@@ -4,7 +4,14 @@
 
 ### Features
 
+**Research prices** — a product's page can now read its price on other store pages with the research browser from Shelf Snap:
+* tap Research prices on other pages to open every store page a search finds, on your phone
+* each page shows the price it lists, or why it needs you
+* tap + on a priced page to watch it: each check then reads that page, whatever site it is on
+
 ### Improvements
+
+**Track any page** — a pasted link is read on your phone first, so a page with a price can be watched without a page reader key, and each check reads that page
 
 ### Fixes
 

@@ -1,4 +1,4 @@
-package com.shelfsnap.app.data.remote.search
+package com.twobits.webresearch
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -159,7 +159,7 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
  * above Facebook's "Listed … in …" line. A price cut shows the new price and the struck old one on
  * one line ("$8$10" on Rich's Dec 26 run); the first counts when the second is higher.
  */
-internal fun priceUnderTitle(
+fun priceUnderTitle(
     text: String,
     title: String?,
 ): Double? =
@@ -190,7 +190,7 @@ private fun priceAboveListedLine(text: String): Double? {
 }
 
 /** True when the page text shows the listing's title on a line of its own: the listing is there. */
-internal fun showsListingTitle(
+fun showsListingTitle(
     text: String,
     title: String?,
 ): Boolean = linesUnderTitle(text, title) != null

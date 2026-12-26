@@ -10,7 +10,6 @@ import com.shelfsnap.app.data.model.ListingStatus
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformListing
-import com.shelfsnap.app.data.model.ResearchTab
 import com.shelfsnap.app.data.model.VisionModel
 import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.model.displayTitleFallback
@@ -21,11 +20,12 @@ import com.shelfsnap.app.data.remote.addingPage
 import com.shelfsnap.app.data.remote.cantUsePageReason
 import com.shelfsnap.app.data.remote.droppingPage
 import com.shelfsnap.app.data.remote.researchExportJson
-import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.ResearchTabSession
 import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
 import com.twobits.debuglog.DebugLogStore
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.ResearchTab
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

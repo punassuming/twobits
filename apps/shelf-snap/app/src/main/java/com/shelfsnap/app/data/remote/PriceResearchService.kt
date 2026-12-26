@@ -19,7 +19,6 @@ import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.ServiceUsage
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
-import com.shelfsnap.app.data.remote.search.BOT_CHECK_PHRASES
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -32,7 +31,6 @@ import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
-import com.shelfsnap.app.data.remote.search.pageDataPrice
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
@@ -44,6 +42,8 @@ import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.LocalInferenceMemoryGuard
 import com.twobits.localai.withLocalLlmEngine
+import com.twobits.webresearch.BOT_CHECK_PHRASES
+import com.twobits.webresearch.pageDataPrice
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

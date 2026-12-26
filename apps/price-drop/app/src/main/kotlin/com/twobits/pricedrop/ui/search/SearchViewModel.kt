@@ -6,6 +6,9 @@ import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.repository.AddResult
 import com.twobits.pricedrop.data.repository.WatchlistRepository
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
+import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +32,8 @@ sealed interface SearchUiState {
         val url: String,
         val title: String,
         val price: Double?,
+        /** True when the phone read the page itself: the watch then reads that page on each check. */
+        val followsPage: Boolean = false,
     ) : SearchUiState
 
     data class Error(
@@ -54,6 +59,7 @@ class SearchViewModel
     constructor(
         private val watchlistRepo: WatchlistRepository,
         private val api: PriceDropApiClient,
+        private val pageReader: PagePriceReader,
     ) : ViewModel() {
         val query = MutableStateFlow("")
         val uiState: MutableStateFlow<SearchUiState> = MutableStateFlow(SearchUiState.Idle)
@@ -85,6 +91,21 @@ class SearchViewModel
         }
 
         private suspend fun readUrl(url: String) {
+            // The phone's own hidden browser first: it needs no key, reads sites cloud readers
+            // can't, and makes the watch follow that page whatever site it is on (Rich, Dec 26).
+            val page = runCatching { pageReader.read(url) }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            val pagePrice = page?.usdPrice()
+            if (pagePrice != null) {
+                val title =
+                    page.data
+                        ?.title
+                        ?.substringBefore(" | ")
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() } ?: url
+                uiState.value = SearchUiState.UrlConfirm(url = url, title = title, price = pagePrice, followsPage = true)
+                return
+            }
             val pageContent = runCatching { api.readPage(url) }.getOrDefault("")
             currentCoroutineContext().ensureActive()
             val extracted =
@@ -181,6 +202,7 @@ class SearchViewModel
             price: Double?,
             targetPrice: Double?,
             alertType: String = "below_target",
+            followsPage: Boolean = false,
             onAdded: (Long) -> Unit,
         ) {
             val product =
@@ -190,6 +212,7 @@ class SearchViewModel
                     targetPrice = targetPrice,
                     alertType = alertType,
                     productUrl = url,
+                    source = if (followsPage) PAGE_SOURCE else "",
                 )
             viewModelScope.launch {
                 when (val result0 = watchlistRepo.add(product)) {

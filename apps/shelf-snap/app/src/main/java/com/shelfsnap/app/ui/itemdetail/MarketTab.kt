@@ -73,7 +73,6 @@ import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformFees
 import com.shelfsnap.app.data.model.PriceBasis
-import com.shelfsnap.app.data.model.ResearchTab
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.trayTabsFor
 import com.shelfsnap.app.data.remote.usageLine
@@ -81,6 +80,12 @@ import com.shelfsnap.app.ui.components.PlatformBadge
 import com.shelfsnap.app.ui.components.brandColor
 import com.twobits.design.components.ErrorCard
 import com.twobits.design.twoBitsContentWidth
+import com.twobits.webresearch.ResearchBrowserDialog
+import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.ResearchTraySection
+import com.twobits.webresearch.ResearchTrayText
+import com.twobits.webresearch.researchTabLabel
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -148,9 +153,12 @@ fun MarketTab(
         val liveTabs = session?.takeIf { it.itemId == uiState.item?.id && uiState.isResearching }?.tabs.orEmpty()
         val savedTabs = remember(research) { trayTabsFor(research) }
         var openTab by remember { mutableStateOf<ResearchTab?>(null) }
+        val trayText = researchTrayText()
         ResearchTraySection(
             tabs = if (uiState.isResearching) liveTabs else savedTabs,
             live = uiState.isResearching,
+            text = trayText,
+            label = { shelfSnapTabLabel(it) },
             onOpen = { openTab = it },
             onDrop = { viewModel.dropListing(it.url) },
             onAdd = { viewModel.addListing(it) },
@@ -161,6 +169,7 @@ fun MarketTab(
         openTab?.let { tab ->
             ResearchBrowserDialog(
                 tab = tab,
+                text = trayText,
                 canUse = !uiState.isResearching,
                 onDismiss = { openTab = null },
                 onUsePage = { url, data ->
@@ -844,6 +853,38 @@ private fun DebugInfoSection(
         }
     }
 }
+
+/** Shelf Snap's words on the research tray and in its browser. */
+@Composable
+private fun researchTrayText(): ResearchTrayText {
+    val resources = LocalContext.current.resources
+    return ResearchTrayText(
+        liveTitle = stringResource(R.string.research_tray_live_title),
+        liveHint = stringResource(R.string.research_tray_live_hint),
+        title = { count -> resources.getQuantityString(R.plurals.research_tray_title, count, count) },
+        hint = stringResource(R.string.research_tray_hint),
+        add = stringResource(R.string.research_tab_add),
+        drop = stringResource(R.string.research_tab_drop),
+        use = stringResource(R.string.research_browser_use),
+        browserHint = stringResource(R.string.research_browser_hint),
+        browserWait = stringResource(R.string.research_browser_wait),
+    )
+}
+
+/** How a tray page stands after a Shelf Snap run: used in the price, added by you, or not used. */
+@Composable
+private fun shelfSnapTabLabel(tab: ResearchTab): String =
+    when (tab.state) {
+        ResearchTabState.NOT_USED -> stringResource(R.string.research_tab_not_used, tab.price ?: 0.0)
+        ResearchTabState.USED ->
+            if (tab.otherModel) {
+                stringResource(R.string.research_tab_used_other_model, tab.price ?: 0.0)
+            } else {
+                stringResource(R.string.research_tab_used, tab.price ?: 0.0)
+            }
+        ResearchTabState.ADDED -> stringResource(R.string.research_tab_added, tab.price ?: 0.0)
+        else -> researchTabLabel(tab)
+    }
 
 /**
  * Shares everything the run kept as one JSON file (Rich, Dec 26): kept at the foot of Debug info,

@@ -22,6 +22,8 @@
 
 ### Improvements
 
+**Research browser** — the browser that reads listing pages now lives in code PriceDrop shares, with no change to how it works here
+
 **No model, no exclusions** — when your item has no model saved, listings of other models of the same kind now count toward the price instead of being set aside, and the tray marks them
 
 ### Fixes

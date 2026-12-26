@@ -22,6 +22,8 @@
 
 ### Improvements
 
+**Shared code** — a research browser module was added to the code the apps share; Scrybe doesn't use it and nothing changes here
+
 ### Fixes
 
 

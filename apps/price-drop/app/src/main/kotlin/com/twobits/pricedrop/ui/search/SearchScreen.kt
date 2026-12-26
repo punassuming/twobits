@@ -159,7 +159,7 @@ fun SearchScreen(
                             currentPrice = state.price,
                             onDismiss = { showConfirm = false },
                             onConfirm = { target, alertType ->
-                                viewModel.confirmUrl(state.url, state.title, state.price, target, alertType) { id ->
+                                viewModel.confirmUrl(state.url, state.title, state.price, target, alertType, state.followsPage) { id ->
                                     onNavigateToProduct(id)
                                 }
                             },

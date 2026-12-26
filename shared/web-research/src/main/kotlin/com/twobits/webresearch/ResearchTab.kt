@@ -1,4 +1,4 @@
-package com.shelfsnap.app.data.model
+package com.twobits.webresearch
 
 /** Where one page in the research tray stands. */
 enum class ResearchTabState {

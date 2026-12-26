@@ -9,7 +9,6 @@ import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.isUnreadablePage
-import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -23,7 +22,6 @@ import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.parseSerperResults
 import com.shelfsnap.app.data.remote.search.resolveRedirectLinks
-import com.shelfsnap.app.data.remote.search.toReaderText
 import com.twobits.agent.ModelAdapter
 import com.twobits.agent.ModelConversation
 import com.twobits.agent.ModelReply
@@ -31,6 +29,8 @@ import com.twobits.agent.ModelUsage
 import com.twobits.agent.ToolCall
 import com.twobits.agent.ToolChoice
 import com.twobits.agent.ToolSpec
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.toReaderText
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking

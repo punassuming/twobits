@@ -6,10 +6,10 @@ import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.MarketResearchDebug
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.RejectedListing
-import com.shelfsnap.app.data.model.ResearchTabState
-import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.ResearchTabTracker
-import com.shelfsnap.app.data.remote.search.trayStateForRead
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.trayStateForRead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

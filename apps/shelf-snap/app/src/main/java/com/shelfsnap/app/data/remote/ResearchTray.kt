@@ -5,14 +5,14 @@ import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
-import com.shelfsnap.app.data.model.ResearchTab
-import com.shelfsnap.app.data.model.ResearchTabState
 import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.remote.agent.perPlatformPrices
-import com.shelfsnap.app.data.remote.search.ListingPageData
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.marketplaceName
+import com.twobits.webresearch.ListingPageData
+import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
 
 /**
  * The research tray after a run: every page Deep research opened, with how it counted. Built from
