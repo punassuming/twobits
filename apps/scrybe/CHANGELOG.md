@@ -6,6 +6,8 @@
 
 ### Improvements
 
+**Shared code** — a research browser module was added to the code the apps share and can now use the default browser profile; Scrybe doesn't use it and nothing changes here
+
 ### Fixes
 
 ## 1.55.6 (2026-12-26)
@@ -21,8 +23,6 @@
 * Finds passages with search by meaning when it's set up, and by their words when it isn't
 
 ### Improvements
-
-**Shared code** — a research browser module was added to the code the apps share and can now use the default browser profile; Scrybe doesn't use it and nothing changes here
 
 ### Fixes
 
