@@ -255,6 +255,22 @@ class ItemDetailViewModel
         }
 
         /**
+         * Saves the model you picked from "Which one is yours?" and researches again with it, so
+         * the run searches that model on every marketplace and matches its listings.
+         */
+        fun pickModel(model: String) {
+            val edited = currentEditedItem() ?: return
+            if (_uiState.value.isResearching) return
+            val updated = edited.copy(model = model, updatedAt = System.currentTimeMillis())
+            _uiState.update { it.copy(editModel = model) }
+            viewModelScope.launch {
+                repository.update(updated)
+                _uiState.update { it.copy(item = updated) }
+                researchPrice()
+            }
+        }
+
+        /**
          * Adds the listing page you opened from the research tray to the price, when it shows a
          * price Shelf Snap can use, and says what happened.
          */

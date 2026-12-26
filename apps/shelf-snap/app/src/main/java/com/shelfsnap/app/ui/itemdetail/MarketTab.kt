@@ -203,7 +203,14 @@ fun MarketTab(
                     ?.queries
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { QueriesExpander(it) }
-                research.deepResearch?.let { DeepResearchSection(it) }
+                research.deepResearch?.let {
+                    DeepResearchSection(
+                        info = it,
+                        itemModel = uiState.item?.model.orEmpty(),
+                        canPick = !uiState.isResearching,
+                        onPickModel = viewModel::pickModel,
+                    )
+                }
                 research.debug?.let { DebugInfoSection(research = research, debug = it) }
             }
             return@Column
@@ -434,7 +441,14 @@ fun MarketTab(
             }
         }
 
-        research.deepResearch?.let { DeepResearchSection(it) }
+        research.deepResearch?.let {
+            DeepResearchSection(
+                info = it,
+                itemModel = uiState.item?.model.orEmpty(),
+                canPick = !uiState.isResearching,
+                onPickModel = viewModel::pickModel,
+            )
+        }
 
         research.debug?.let { DebugInfoSection(research = research, debug = it) }
     }

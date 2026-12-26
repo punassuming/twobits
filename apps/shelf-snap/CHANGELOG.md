@@ -4,9 +4,17 @@
 
 ### Features
 
+**Which one is yours?** — when Deep research can't tell which model you have:
+* the result lists the models it found, most listed first
+* tap the one on your item's label to save it and research again with it
+
 ### Improvements
 
 ### Fixes
+
+**Research tray** — clearer labels after a run:
+* a page read with a price that the research didn't use now says so, instead of just Read
+* a Facebook listing that tries to open the Facebook app says that, instead of a code name
 
 ## 1.34.11 (2026-12-25)
 

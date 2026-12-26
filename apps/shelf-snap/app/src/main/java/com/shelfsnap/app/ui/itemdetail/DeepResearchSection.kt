@@ -3,6 +3,8 @@ package com.shelfsnap.app.ui.itemdetail
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +37,7 @@ import com.shelfsnap.app.R
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.remote.candidateModels
 
 /**
  * "How I priced this": the Deep research agent's own summary, the steps it took, and the
@@ -41,7 +45,13 @@ import com.shelfsnap.app.data.model.RejectedListing
  * by code from the listings it kept.
  */
 @Composable
-internal fun DeepResearchSection(info: DeepResearchInfo) {
+internal fun DeepResearchSection(
+    info: DeepResearchInfo,
+    /** The item's model, when it has one: then there's nothing to pick. */
+    itemModel: String = "",
+    canPick: Boolean = false,
+    onPickModel: (String) -> Unit = {},
+) {
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -65,6 +75,10 @@ internal fun DeepResearchSection(info: DeepResearchInfo) {
             }
             info.missingDetail?.takeIf { it.isNotBlank() }?.let {
                 DeepResearchNote(stringResource(R.string.deep_research_missing_detail, it))
+            }
+            if (itemModel.isBlank()) {
+                val candidates = remember(info) { candidateModels(info) }
+                if (candidates.size >= 2) ModelPicker(candidates, enabled = canPick, onPick = onPickModel)
             }
             if (info.stoppedAtLimit) DeepResearchNote(stringResource(R.string.deep_research_stopped_at_limit))
             val unusable = info.unusableMatches.orEmpty()
@@ -99,6 +113,29 @@ internal fun DeepResearchSection(info: DeepResearchInfo) {
                 )
             }
         }
+    }
+}
+
+/** "Which one is yours?": a tap saves that model on the item and researches again. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelPicker(
+    candidates: List<String>,
+    enabled: Boolean,
+    onPick: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.deep_research_pick_model), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            candidates.forEach { model ->
+                SuggestionChip(onClick = { onPick(model) }, label = { Text(model) }, enabled = enabled)
+            }
+        }
+        Text(
+            stringResource(R.string.deep_research_pick_model_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -40,7 +40,8 @@ internal fun trayTabsFor(research: MarketResearch): List<ResearchTab> {
                 outcome.reason?.contains("gone", ignoreCase = true) == true ->
                     ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.GONE, note = outcome.reason)
                 outcome.unreadable -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NEEDS_YOU, note = outcome.reason)
-                outcome.pagePrice != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.PRICED, outcome.pagePrice)
+                // The run is over, so a priced page that isn't a comp wasn't counted.
+                outcome.pagePrice != null -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NOT_USED, outcome.pagePrice)
                 outcome.verified -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.NO_PRICE)
                 else -> ResearchTab(outcome.url, outcome.marketplace, title, ResearchTabState.SET_ASIDE, note = outcome.reason)
             }

@@ -86,6 +86,22 @@ class ItemDetailResearchTest {
     }
 
     @Test
+    fun pickingAModelSavesItAndResearchesWithIt() {
+        // "Which one is yours?" after the Dec 25 evening run: the tap saves the model, then the
+        // next run searches with it.
+        coEvery { repository.researchPrice(any(), any()) } returns PriceResearchResult(research = MarketResearch(retrievedAt = 2L))
+        val vm = ItemDetailViewModel(repository, tracker, ResearchTabTracker())
+        vm.load(7)
+
+        vm.pickModel("RMF-TX520U")
+        awaitIdle()
+
+        coVerify { repository.update(match { it.id == 7L && it.model == "RMF-TX520U" }) }
+        coVerify { repository.researchPrice(match { it.model == "RMF-TX520U" }, any()) }
+        assertEquals("RMF-TX520U", vm.uiState.value.editModel)
+    }
+
+    @Test
     fun failureWhileAwayIsShownOnReturn() {
         tracker.launchResearch(7) { _ ->
             tracker.publish(MarketResearchOutcome(7, error = "Search failed"))

@@ -70,6 +70,16 @@ class ResearchTrayTest {
     }
 
     @Test
+    fun aPricedPageTheRunDidNotJudgeSaysItWasNotUsed() {
+        // Dec 25 evening: a 49-inch Sony TV that a remote search turned up read "Read · $160".
+        val tv = "https://www.craigslist.org/view/d/columbia-sony-smart-tv-49/ndGhfRqc9kn45wbSYzfFz7"
+        val withTv = research.copy(debug = research.debug!!.copy(pageOutcomes = research.debug!!.pageOutcomes + PageReadOutcome("Craigslist", tv, verified = true, pagePrice = 160.0)))
+        val tab = trayTabsFor(withTv).single { it.url == tv }
+        assertEquals(ResearchTabState.NOT_USED, tab.state)
+        assertEquals(160.0, tab.price!!, 0.0)
+    }
+
+    @Test
     fun aSoldListingAddedAgainStaysSold() {
         // Codex on #256: a page's own data never says "sold", so re-adding a proven sale kept it as an asking price.
         val sold = research.copy(comps = research.comps.map { it.copy(sold = true, date = "Sold Dec 20") })

@@ -104,6 +104,7 @@ class WebViewPageReader
             var httpStatus: Int? = null
             var loadError: String? = null
             val stoppedNavigations = mutableListOf<String>()
+            var stoppedAppOpen = false
             var finishedLoading = false
             var gaveUp = false
 
@@ -115,6 +116,9 @@ class WebViewPageReader
                 parts += String.format(Locale.US, "%.1f s", elapsedMs / MILLIS_PER_SECOND)
                 httpStatus?.let { parts += "HTTP $it" }
                 loadError?.let { parts += "load error: $it" }
+                // Facebook listings try to open the Facebook app (fb://marketplace_product_details),
+                // which read as "stopped a move to marketplace_product_details" on Dec 25.
+                if (stoppedAppOpen) parts += "kept it from opening an app"
                 if (stoppedNavigations.isNotEmpty()) parts += "stopped a move to ${stoppedNavigations.distinct().take(2).joinToString(", ")}"
                 when {
                     json == null -> parts += if (finishedLoading) "the page gave nothing back" else "timed out before the page loaded"
@@ -200,8 +204,13 @@ class WebViewPageReader
                             // Stay on the listing's own site: no app links, sign-in hand-offs to
                             // other domains or other schemes.
                             val target = request.url
+                            val appLink = target.scheme != "https" && target.scheme != "http"
                             val stop = target.scheme != "https" || siteOf(target.toString()) != site
-                            if (stop) record.stoppedNavigations += (target.host ?: target.scheme ?: "another app")
+                            when {
+                                !stop -> Unit
+                                appLink -> record.stoppedAppOpen = true
+                                else -> record.stoppedNavigations += (target.host ?: "another site")
+                            }
                             return stop
                         }
 
