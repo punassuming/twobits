@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -50,6 +51,7 @@ import com.twobits.design.components.AppChipRow
 import com.twobits.design.components.AppEmptyState
 import com.twobits.design.components.ConfirmDialog
 import com.twobits.design.components.InferenceSourceBadge
+import com.twobits.design.components.ResizeWindowForKeyboard
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
 
@@ -78,6 +80,7 @@ fun AskScreen(
         if (uiState.messages.isNotEmpty()) listState.animateScrollToItem(uiState.messages.size - 1)
     }
 
+    ResizeWindowForKeyboard()
     Scaffold(
         topBar = {
             TwoBitsTopAppBar(
@@ -96,6 +99,8 @@ fun AskScreen(
         Column(
             Modifier
                 .padding(padding)
+                // The bar insets are in padding already; without this, imePadding adds the nav bar again.
+                .consumeWindowInsets(padding)
                 .fillMaxSize()
                 .imePadding()
                 .wrapContentWidth(Alignment.CenterHorizontally)

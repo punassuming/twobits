@@ -8,6 +8,8 @@
 
 ### Fixes
 
+**Ask** — with the keyboard open, the message box now sits right above the keyboard, with no gap and no screen sliding up
+
 **Search** — a search that finds nothing now says why:
 * with no search service set up, it says to add a Serper.dev or SearchAPI.io key in Settings › Services, or paste a link
 * with Pro, it says Pro's search service isn't available yet instead of showing no results

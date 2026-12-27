@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* shared design gains a helper that lets a screen resize with the keyboard; Shelf Snap doesn't use it yet
+
 ### Fixes
 
 ## 1.34.14 (2026-12-26)

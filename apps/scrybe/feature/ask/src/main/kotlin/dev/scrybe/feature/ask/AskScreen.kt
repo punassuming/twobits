@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.twobits.design.components.ResizeWindowForKeyboard
 import com.twobits.design.components.TwoBitsTopAppBar
 import dev.scrybe.core.ask.AskAnswer
 import dev.scrybe.core.ask.AskCitation
@@ -87,6 +89,7 @@ fun AskScreen(
         }
     }
 
+    ResizeWindowForKeyboard()
     Scaffold(
         topBar = {
             TwoBitsTopAppBar(
@@ -101,6 +104,8 @@ fun AskScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    // The bar insets are in padding already; without this, imePadding adds the nav bar again.
+                    .consumeWindowInsets(padding)
                     .imePadding(),
         ) {
             if (state.exchanges.isEmpty()) {
