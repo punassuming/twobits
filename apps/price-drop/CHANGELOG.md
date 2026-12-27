@@ -10,6 +10,8 @@
 
 * the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet
 
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
 
 **Ask** — with the keyboard open, the message box now sits right above the keyboard, with no gap and no screen sliding up

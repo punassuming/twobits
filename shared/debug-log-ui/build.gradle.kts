@@ -9,7 +9,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
  * every component in it pay for this one's needs.
  */
 plugins {
-    id("com.android.library") version "9.5.1"
+    id("com.android.library") version "9.5.3"
     id("org.jetbrains.kotlin.android") version "2.4.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
     id("com.google.dagger.hilt.android") version "2.60.1"

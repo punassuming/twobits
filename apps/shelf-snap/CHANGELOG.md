@@ -21,6 +21,8 @@
 
 * shared design gains a helper that lets a screen resize with the keyboard; Shelf Snap doesn't use it yet
 
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
 
 **Market tab** — wording and layout fixes:

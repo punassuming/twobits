@@ -38,6 +38,8 @@
 
 **Search by meaning** — searching recordings now says when search by meaning isn't set up, with a Set up button that opens AI configuration's Models tab
 
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
 
 **Ask** — with the keyboard open, the question box now sits right above the keyboard instead of halfway up the screen, and the conversation fills the rest
