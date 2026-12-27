@@ -6,6 +6,11 @@
 
 ### Improvements
 
+**Watch and product pages** — laid out like the design:
+* the Watch list says how many items you track and how many are below target, with a strip that opens your price drops
+* Watch cards show a product tile, brand and store, the target next to the price, how far the price has fallen and where the price comes from
+* a product's page opens with the price, your target and the all-time low together, with Buy now and Watching right below, and the date you added it under the title
+
 **Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
 
 * the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet

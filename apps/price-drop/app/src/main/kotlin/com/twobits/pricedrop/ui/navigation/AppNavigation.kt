@@ -182,6 +182,7 @@ fun AppNavigation(
                         onNavigateToProduct = { id -> navController.navigate(Screen.ProductDetail.createRoute(id)) },
                         onNavigateToSearch = { navController.navigate(Screen.Search.route) },
                         onNavigateToBarcode = { navController.navigate(Screen.BarcodeScan.route) },
+                        onNavigateToDrops = { navController.navigateToTab(Screen.Drops.route) },
                     )
                 }
                 composable(Screen.Drops.route) {
