@@ -41,9 +41,8 @@ private fun modelTokens(text: String): Set<String> =
     Regex("[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]")
         .findAll(text)
         .map { it.value.uppercase() }
-        .filter { looksLikeModelNumber(it) && (it.contains('-') || it.length >= MIN_CANDIDATE_LENGTH) && !SIZE_OR_YEAR.matches(it) }
+        .filter { looksLikeModelNumber(it) && (it.contains('-') || it.length >= MIN_CANDIDATE_LENGTH) }
         .toSet()
 
-private val SIZE_OR_YEAR = Regex("\\d+(GB|TB|MB|MM|CM|IN|K|P|HZ|W|V|MAH|OZ|LB|FT|PCS|PC|X)?")
 private const val MAX_CANDIDATE_MODELS = 6
 private const val MIN_CANDIDATE_LENGTH = 5

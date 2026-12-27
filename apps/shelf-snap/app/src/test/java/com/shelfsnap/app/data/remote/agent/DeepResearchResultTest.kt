@@ -109,6 +109,40 @@ class DeepResearchResultTest {
     }
 
     @Test
+    fun itemsMadeToFitOrCopyABrandAreSpottedInAnyCategory() {
+        assertTrue(looksThirdParty("Battery for DeWalt 20V MAX DCB205", "DeWalt"))
+        assertTrue(looksThirdParty("DeWalt compatible 20V battery 2-pack", "DeWalt"))
+        assertTrue(looksThirdParty("Replacement bowl fits KitchenAid 5 qt", "KitchenAid"))
+        assertTrue(looksThirdParty("Lego compatible Millennium Falcon building blocks", "Lego"))
+        assertTrue(looksThirdParty("Coach inspired shoulder bag", "Coach"))
+        assertTrue(looksThirdParty("Nike Air Jordan 1 replica", "Nike"))
+        assertTrue(looksThirdParty("Case for iPhone 13 Pro", "Apple", setOf("iphone", "pro")))
+        assertFalse(looksThirdParty("DeWalt DCB205 20V MAX battery", "DeWalt"))
+        assertFalse(looksThirdParty("Apple iPhone 13 Pro 256GB", "Apple", setOf("iphone", "pro")))
+    }
+
+    @Test
+    fun accessoriesAndBrokenItemsAreNotAnotherModel() {
+        val phone = setOf("iphone", "pro")
+        assertTrue(looksLikeAccessory("Apple iPhone 13 Pro case", phone))
+        assertTrue(looksLikeAccessory("Screen protector iPhone 13 Pro", phone))
+        assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB with charger", phone))
+        assertFalse(looksLikeAccessory("Sony remote with 2 AAA batteries", setOf("remote", "control")))
+        assertFalse(looksLikeAccessory("Coach Tabby shoulder bag with strap", setOf("tabby", "shoulder", "bag")))
+        assertTrue(looksLikeAccessory("Replacement strap for Coach Tabby", setOf("tabby", "shoulder", "bag")))
+        // A case is the item itself when the item is a case.
+        assertFalse(looksLikeAccessory("Pelican 1510 carry-on case", setOf("pelican", "carry-on", "case")))
+
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Apple iPhone 13 256GB", "https://www.ebay.com/itm/1", "ebay", 420.0))
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro leather case", "https://www.ebay.com/itm/2", "ebay", 25.0))
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro for parts, cracked", "https://www.ebay.com/itm/3", "ebay", 90.0))
+        listOf("e1", "e2", "e3").forEach { store.setVerdict(it, Verdict.NEAR_MATCH, "another model") }
+        val comps = otherModelComps(store, itemBrand = "Apple", itemWords = phone)
+        assertEquals(listOf("https://www.ebay.com/itm/1"), comps.map { it.sourceUrl })
+    }
+
+    @Test
     fun aMatchWhosePageIsGoneIsNotListedAsWaitingForAPrice() {
         // Rich's Dec 27 run: a gone Mercari listing showed under "1 match without a usable price".
         val store = EvidenceStore()

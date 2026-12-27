@@ -66,4 +66,19 @@ class ModelCandidatesTest {
         val info = DeepResearchInfo(rejected = listOf(aside("Sony 4K 55in 2024 Bravia remote 2.4G", "ebay", "x")))
         assertTrue(candidateModels(info).isEmpty())
     }
+
+    @Test
+    fun clothingSizesAndCapacitiesAreNotModels() {
+        val info =
+            DeepResearchInfo(
+                rejected =
+                    listOf(
+                        aside("Levi's 505 Regular 34x32", "ebay", "a"),
+                        aside("Levi's 501 W32L30 Dark Wash", "ebay", "b"),
+                        aside("iPhone 13 Pro 256GB A2483", "ebay", "c"),
+                        aside("DeWalt DCD777C2 20V drill kit", "ebay", "d"),
+                    ),
+            )
+        assertEquals(listOf("A2483", "DCD777C2"), candidateModels(info))
+    }
 }
