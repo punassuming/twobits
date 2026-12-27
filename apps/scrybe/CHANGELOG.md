@@ -30,6 +30,11 @@
 
 ### Improvements
 
+**Recording page** — more room for the title and less clutter:
+* the title shows more of itself, because Favorite moved into the More menu and the top bar keeps three buttons
+* tags show once, in the Tags card, instead of also under the title
+* Analyze shows one sparkle, and the empty AI notes text points to Analyze
+
 **Transcripts** — easier to read, with the stored text unchanged:
 * sentences are grouped into paragraphs instead of one line each
 * "uh", "um" and words said twice in a row are left out, and repeated short replies like "Okay. Okay." show once, in any language

@@ -255,7 +255,13 @@ fun SessionDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(text = titleText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = titleText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
                                 Icon(
                                     Icons.Filled.Edit,
                                     contentDescription = null,
@@ -294,21 +300,6 @@ fun SessionDetailScreen(
                 },
                 actions = {
                     if (successState != null) {
-                        IconButton(
-                            onClick = { viewModel.setFavorite(!successState.session.isFavorite) },
-                        ) {
-                            Icon(
-                                if (successState.session.isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                                contentDescription =
-                                    if (successState.session.isFavorite) "Unfavorite" else "Favorite",
-                                tint =
-                                    if (successState.session.isFavorite) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                            )
-                        }
                         IconButton(
                             onClick = viewModel::transcribe,
                             enabled = !successState.isTranscribing,
@@ -506,6 +497,10 @@ fun SessionDetailScreen(
                     onRename = {
                         showMoreSheet = false
                         showRenameDialog = true
+                    },
+                    onToggleFavorite = {
+                        showMoreSheet = false
+                        viewModel.setFavorite(!successState.session.isFavorite)
                     },
                     onManageTags = {
                         showMoreSheet = false
@@ -740,7 +735,7 @@ private fun OutputTabContent(
                 OutlinedButton(modifier = Modifier.weight(1f), onClick = onAnalyze) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("✨ Analyze")
+                    Text("Analyze")
                 }
             }
         }
@@ -787,7 +782,7 @@ private fun TransformedOutputCard(
             Text(
                 text =
                     if (hasTranscript) {
-                        "No output yet — run Post-process below to generate an AI summary."
+                        "No output yet. Tap Analyze below to get an AI summary."
                     } else {
                         "No output yet — transcribe this recording to get started."
                     },
@@ -1225,6 +1220,7 @@ private fun TranscriptTabContent(
 
 private data class MoreMenuEditCallbacks(
     val onRename: () -> Unit,
+    val onToggleFavorite: () -> Unit,
     val onManageTags: () -> Unit,
     val onSetArchived: () -> Unit,
     val onDelete: () -> Unit,
@@ -1285,6 +1281,11 @@ private fun MoreMenuSheet(
             }
             HorizontalDivider()
             MoreMenuItem(Icons.Filled.Edit, "Rename", onClick = editCallbacks.onRename)
+            MoreMenuItem(
+                icon = if (state.session.isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                label = if (state.session.isFavorite) "Remove from favorites" else "Add to favorites",
+                onClick = editCallbacks.onToggleFavorite,
+            )
             MoreMenuItem(Icons.Filled.Label, "Manage Tags", onClick = editCallbacks.onManageTags)
             if (hasTranscript) {
                 HorizontalDivider()
@@ -1474,7 +1475,6 @@ private fun SessionMetaStrip(
                     },
                 modifier = Modifier.clickable(onClick = onEditLocation),
             )
-            session.tags.forEach { tag -> TagPill(tag = tag) }
         }
         legend()
     }
