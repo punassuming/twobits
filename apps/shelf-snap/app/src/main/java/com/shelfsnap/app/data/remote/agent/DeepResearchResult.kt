@@ -247,8 +247,10 @@ internal fun looksLikeAccessory(
     ACCESSORY
         .findAll(title)
         // "Remote with batteries" is a remote: an accessory that comes with the item doesn't count.
-        .filterNot { match -> COMES_WITH.containsMatchIn(title.substring(0, match.range.first)) }
-        .map { it.value.lowercase() }
+        .filterNot { match ->
+            COMES_WITH.containsMatchIn(title.substring(0, match.range.first)) ||
+                INCLUDED_AFTER.containsMatchIn(title.substring(match.range.last + 1))
+        }.map { it.value.lowercase() }
         .any { phrase -> phrase.split(' ').none { it in itemWords || it.removeSuffix("s") in itemWords } }
 
 private val ACCESSORY =
@@ -259,6 +261,9 @@ private val ACCESSORY =
     )
 
 private val COMES_WITH = Regex("""(?i)(?:\bwith|\bw/|\bincludes?|\bincluding|\bincl\.?|\band|\+|&|,)\s*(?:\S+\s+){0,2}$""")
+
+// "Remote, batteries included" (Codex on #263).
+private val INCLUDED_AFTER = Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:included|incl\.?|inc\.?)(?:\b|$)""")
 
 /** A listing sold broken or for parts, whose price says little about a working one. */
 private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|not working|parts only|broken|as[- ]is)\b""")

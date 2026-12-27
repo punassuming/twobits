@@ -282,7 +282,7 @@ internal fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_
 
 /**
  * A measurement, capacity or size rather than a model: 20V, 128GB, 5qt, 24.1MP, 18-55mm, 4K,
- * 1080p, 32x30, W32L30, XL. Found trying jeans, a drill, a phone and a camera: the first
+ * 1080p, 32x30, W32L30. A number ending in X stays a model: 5600X (Codex on #263). Found trying jeans, a drill, a phone and a camera: the first
  * letters-and-digits word in the text became the model ("Levi's 32x30", "DeWalt 20V").
  */
 internal fun looksLikeSpec(token: String): Boolean {
@@ -293,7 +293,7 @@ internal fun looksLikeSpec(token: String): Boolean {
 private const val NUMBER = """\d+(?:[.,]\d+)?"""
 private val SPEC =
     Regex(
-        """(?:$NUMBER-)?$NUMBER(?:GB|TB|MB|KB|MM|CM|M|IN|INCH|FT|V|W|KW|WH|MAH|AH|A|HZ|KHZ|MHZ|GHZ|MP|K|P|OZ|LB|LBS|KG|G|QT|L|ML|GAL|PC|PCS|CT|PK|X|PIN|TH|ST|ND|RD|MPH|RPM|DB)""",
+        """(?:$NUMBER-)?$NUMBER(?:GB|TB|MB|KB|MM|CM|M|IN|INCH|FT|V|W|KW|WH|MAH|AH|A|HZ|KHZ|MHZ|GHZ|MP|K|P|OZ|LB|LBS|KG|G|QT|L|ML|GAL|PC|PCS|CT|PK|PIN|TH|ST|ND|RD|MPH|RPM|DB)""",
     )
 private val SIZE_PAIR = Regex("""$NUMBER\s*[X×]\s*$NUMBER(?:\s*[X×]\s*$NUMBER)?""")
 private val WAIST_LENGTH = Regex("""W\d{2}L\d{2}""")

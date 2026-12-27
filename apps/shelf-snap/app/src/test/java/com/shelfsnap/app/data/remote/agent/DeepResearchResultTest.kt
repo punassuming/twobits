@@ -128,6 +128,7 @@ class DeepResearchResultTest {
         assertTrue(looksLikeAccessory("Screen protector iPhone 13 Pro", phone))
         assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB with charger", phone))
         assertFalse(looksLikeAccessory("Sony remote with 2 AAA batteries", setOf("remote", "control")))
+        assertFalse(looksLikeAccessory("Sony RMF-TX810U Remote batteries included", setOf("remote", "control")))
         assertFalse(looksLikeAccessory("Coach Tabby shoulder bag with strap", setOf("tabby", "shoulder", "bag")))
         assertTrue(looksLikeAccessory("Replacement strap for Coach Tabby", setOf("tabby", "shoulder", "bag")))
         // A case is the item itself when the item is a case.
