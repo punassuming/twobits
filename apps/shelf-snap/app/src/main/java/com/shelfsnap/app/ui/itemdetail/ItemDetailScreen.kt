@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -124,6 +126,20 @@ fun ItemDetailScreen(
         }
     }
     val listedMessage = stringResource(R.string.listings_created)
+    val draftSavedMessage = stringResource(R.string.draft_saved)
+    val confirmedMessage = stringResource(R.string.item_confirmed)
+    // Save draft and Confirm used to save without a word, so a tap looked like it did nothing.
+    // Cleared only after the message shows: clearing first would restart this effect and cancel it.
+    LaunchedEffect(uiState.saveNotice) {
+        val notice = uiState.saveNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            when (notice.result) {
+                SaveResult.DRAFT_SAVED -> draftSavedMessage
+                SaveResult.CONFIRMED -> confirmedMessage
+            },
+        )
+        viewModel.clearSaveNotice(notice)
+    }
     LaunchedEffect(uiState.message) {
         if (uiState.message != null) {
             snackbarHostState.showSnackbar(listedMessage)
@@ -181,6 +197,38 @@ private fun ItemDetailScaffold(
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        // The save bar sits in the bottom slot so the "saved" message shows above it, not over it.
+        bottomBar = {
+            if (uiState.item != null && !uiState.isLoading && uiState.tab == DetailTab.DETAILS) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider()
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::saveDraft,
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isAnalysing,
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) { Text(stringResource(R.string.save_draft)) }
+                        Button(
+                            onClick = viewModel::confirm,
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isAnalysing,
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.confirm))
+                        }
+                    }
+                }
+            }
+        },
         topBar = {
             val brand = uiState.item?.brand.orEmpty()
             val model = uiState.item?.model.orEmpty()
@@ -235,35 +283,6 @@ private fun ItemDetailScaffold(
 
                             DetailTab.LIST -> {
                                 ListTab(uiState = uiState, viewModel = viewModel, onNavigateToSummary = onNavigateToListingSummary)
-                            }
-                        }
-                    }
-
-                    // Sticky footer actions — Details tab only
-                    if (uiState.tab == DetailTab.DETAILS) {
-                        HorizontalDivider()
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = viewModel::saveDraft,
-                                modifier = Modifier.weight(1f),
-                                enabled = !uiState.isAnalysing,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ) { Text(stringResource(R.string.save_draft)) }
-                            Button(
-                                onClick = viewModel::confirm,
-                                modifier = Modifier.weight(1f),
-                                enabled = !uiState.isAnalysing,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.confirm))
                             }
                         }
                     }
@@ -709,11 +728,13 @@ private fun ConditionSelector(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
             Condition.entries.forEach { condition ->
                 val color = conditionColor(condition)
                 val active = condition == selected
                 Surface(
+                    selected = active,
+                    onClick = { onSelect(condition) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
                     color =
@@ -723,7 +744,6 @@ private fun ConditionSelector(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                         },
                     border = if (active) BorderStroke(1.dp, color.copy(alpha = 0.5f)) else null,
-                    onClick = { onSelect(condition) },
                 ) {
                     Text(
                         text = condition.name.lowercase().replaceFirstChar { it.uppercase() },

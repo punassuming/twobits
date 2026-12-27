@@ -14,6 +14,11 @@
 
 ### Fixes
 
+**Item save buttons** — Save draft and Confirm now say when they've saved
+* "Saved as a draft" or "Item confirmed and saved" shows above the buttons
+* before, they saved silently, so a tap looked like nothing happened
+* screen readers now hear which condition chip is selected
+
 ## 1.34.14 (2026-12-26)
 
 ### Features
