@@ -9,7 +9,7 @@
 **Price research** — clearer prices and fewer wrong listings:
 * Searches leave out a colour taken from the description, so a listing that doesn't name the colour still turns up
 * Craigslist searches return listings instead of search pages
-* A size or measurement like 32x30, 20V, 128GB or 18-55mm is no longer taken for the model, and a number in the title, like a set number, stays in the search
+* A size or measurement like 32x30, 20V, 128GB or 18-55mm is no longer taken for the model, while models like 5600G stay, and a number in the title, like a set number, stays in the search
 * When no model is saved, items made to fit or copy the brand ("compatible", "fits", "for" before the brand, "inspired", replicas), accessories like cases and chargers (when the title is about the accessory, not a detail of the item), and items sold for parts no longer count as other models
 * "Which one is yours?" also offers the models of listings used in the price, and no longer offers clothing sizes or capacities
 * Each platform's suggested price says how many listings it comes from

@@ -188,7 +188,7 @@ class SearchQueryBuilderTest {
         val camera = Item(brand = "Canon", title = "Canon EOS Rebel T7 DSLR Camera", description = "with 18-55mm lens", category = "Cameras")
         assertEquals("Canon", buildSearchTerms(camera).identity)
         listOf("20V", "128GB", "18-55mm", "32x30", "W32L30", "4K", "1080p", "5qt", "24.1MP").forEach { assertTrue(it, looksLikeSpec(it)) }
-        listOf("WH-1000XM4", "DCD771", "RMF-TX500U", "A2483", "5600X").forEach { assertTrue(it, looksLikeModelNumber(it)) }
+        listOf("WH-1000XM4", "DCD771", "RMF-TX500U", "A2483", "5600X", "5600G", "B550M").forEach { assertTrue(it, looksLikeModelNumber(it)) }
     }
 
     @Test

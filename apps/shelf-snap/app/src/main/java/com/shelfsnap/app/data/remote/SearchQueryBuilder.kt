@@ -287,14 +287,19 @@ internal fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_
  */
 internal fun looksLikeSpec(token: String): Boolean {
     val t = token.uppercase()
-    return SPEC.matches(t) || SIZE_PAIR.matches(t) || WAIST_LENGTH.matches(t)
+    return SPEC.matches(t) || SPEC_ONE_LETTER.matches(t) || SIZE_PAIR.matches(t) || WAIST_LENGTH.matches(t)
 }
 
 private const val NUMBER = """\d+(?:[.,]\d+)?"""
 private val SPEC =
     Regex(
-        """(?:$NUMBER-)?$NUMBER(?:GB|TB|MB|KB|MM|CM|M|IN|INCH|FT|V|W|KW|WH|MAH|AH|A|HZ|KHZ|MHZ|GHZ|MP|K|P|OZ|LB|LBS|KG|G|QT|L|ML|GAL|PC|PCS|CT|PK|PIN|TH|ST|ND|RD|MPH|RPM|DB)""",
+        """(?:$NUMBER-)?$NUMBER(?:GB|TB|MB|KB|MM|CM|IN|INCH|FT|KW|WH|MAH|AH|HZ|KHZ|MHZ|GHZ|MP|OZ|LB|LBS|KG|QT|ML|GAL|PC|PCS|CT|PK|PIN|TH|ST|ND|RD|MPH|RPM|DB)""",
     )
+
+// One-letter units only after a short number: 20V, 5G, 4K, 750W. A longer number with one letter
+// is a model: 5600G, 5600X (Codex on #263). Video resolutions are the exception.
+private val SPEC_ONE_LETTER = Regex("""(?:\d{1,3}-)?\d{1,3}(?:[.,]\d+)?[VWAKPGTLM]|(?:480|720|1080|1440|2160|4320)P""")
+
 private val SIZE_PAIR = Regex("""$NUMBER\s*[X×]\s*$NUMBER(?:\s*[X×]\s*$NUMBER)?""")
 private val WAIST_LENGTH = Regex("""W\d{2}L\d{2}""")
 
