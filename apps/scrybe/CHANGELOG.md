@@ -4,6 +4,18 @@
 
 ### Features
 
+**Speakers** — on-device transcripts now tell speakers apart by their voices, not by guessing from the words:
+* two small voice models (about 33 MB) download the first time speakers are separated on the phone
+* each speaker's turns follow when they actually spoke in the recording
+* stray few-second voices are folded into the closest speaker, so one person isn't split into many
+
+**People** — Scrybe learns people's voices:
+* naming a speaker teaches Scrybe that person's voice, kept on your phone
+* later recordings link speakers who sound like someone you've named, marked "matched by voice" until you confirm or change it
+* Re-identify on People goes back over every recording with the new voice matching
+
+**People tab** — People now has its own tab in the bottom bar, between Tasks and Profiles
+
 **Ask** — follow-up questions now build on the conversation, and Ask can add tasks when you ask it to:
 * each question goes with the last few questions and answers, so "who owns that?" knows what "that" is
 * New conversation, at the top, starts over without the earlier questions
@@ -16,6 +28,12 @@
 * with your own key or Pro, new transcripts go to the embedding model as they're made, even if you never search
 
 ### Improvements
+
+**Transcripts** — easier to read, with the stored text unchanged:
+* sentences are grouped into paragraphs instead of one line each
+* "uh", "um" and words said twice in a row are left out, and repeated short replies like "Okay. Okay." show once
+
+**Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
 
 **Search by meaning** — searching recordings now says when search by meaning isn't set up, with a Set up button that opens AI configuration's Models tab
 

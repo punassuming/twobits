@@ -160,10 +160,11 @@ fun AppNavigation(
                 navController = navController,
                 startDestination = startDestination,
                 modifier = Modifier.fillMaxSize(),
-                enterTransition = { TwoBitsMotion.pushEnter },
-                exitTransition = { TwoBitsMotion.pushExit },
-                popEnterTransition = { TwoBitsMotion.popEnter },
-                popExitTransition = { TwoBitsMotion.popExit },
+                // Tab to tab slides by bar order; opening a screen and Back slide as push and pop.
+                enterTransition = { TwoBitsMotion.enter(ShelfSnapTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = false) },
+                exitTransition = { TwoBitsMotion.exit(ShelfSnapTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = false) },
+                popEnterTransition = { TwoBitsMotion.enter(ShelfSnapTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = true) },
+                popExitTransition = { TwoBitsMotion.exit(ShelfSnapTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = true) },
             ) {
                 composable(Screen.Onboarding.route) {
                     OnboardingScreen(

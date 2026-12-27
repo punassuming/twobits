@@ -82,11 +82,14 @@ class ScrybeScreensTest {
     }
 
     @Test
-    fun bottomBarReachesTasksProfilesAndSettings() {
+    fun bottomBarReachesTasksPeopleProfilesAndSettings() {
         renders("capture", "Start with a confident first recording", "scrybe-capture-bottom-bar")
 
         tapTab("Tasks")
         waitForText("All clear")
+
+        tapTab("People")
+        waitForText("No people yet")
 
         tapTab("Profiles")
         waitForText("No profiles configured")

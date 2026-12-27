@@ -2187,7 +2187,8 @@ private fun formatTranscriptPlainText(
     speakerSegments: List<SpeakerSegment>,
     durationMs: Long,
 ): String {
-    val paragraphed = content.replace(Regex("([.?!])\\s+([A-Z])"), "$1\n\n$2")
+    // Tidied for reading: fillers dropped, sentences grouped into paragraphs (Rich, Dec 27).
+    val paragraphed = TranscriptTidy.format(content)
     if (speakerSegments.isEmpty() || durationMs <= 0L) return paragraphed
     val speakerIds = speakerSegments.map { it.speakerId }.distinct().sorted()
     val len = paragraphed.length
@@ -2232,7 +2233,8 @@ private fun buildSpeakerUtterances(
     speakerSegments: List<SpeakerSegment>,
     durationMs: Long,
 ): List<TranscriptUtterance> {
-    val paragraphed = content.replace(Regex("([.?!])\\s+([A-Z])"), "$1\n\n$2")
+    // Tidied for reading: fillers dropped, sentences grouped into paragraphs (Rich, Dec 27).
+    val paragraphed = TranscriptTidy.format(content)
     if (speakerSegments.isEmpty() || durationMs <= 0L) {
         return listOf(TranscriptUtterance(speakerId = null, speakerLabel = null, speakerIndex = -1, startMs = 0L, text = paragraphed))
     }

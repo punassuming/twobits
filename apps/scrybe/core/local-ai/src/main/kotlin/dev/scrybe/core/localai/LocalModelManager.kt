@@ -355,6 +355,66 @@ class LocalModelManager
             }
         }
 
+        /**
+         * The speaker models, once both are on disk: the segmentation model that finds where voices
+         * change, and the voice model that makes voiceprints. Null until both are downloaded.
+         */
+        fun speakerModelFiles(): Pair<File, File>? {
+            val segmentation = File(modelsDir, SPEAKER_SEGMENTATION_FILE).takeIf { it.isFile && it.length() > 0 } ?: return null
+            val embedding = File(modelsDir, SPEAKER_EMBEDDING_FILE).takeIf { it.isFile && it.length() > 0 } ?: return null
+            return segmentation to embedding
+        }
+
+        /**
+         * Fetches the two speaker models (about 6 MB and 26 MB, from sherpa-onnx's releases) if
+         * they aren't on disk yet, and returns them; null when a download failed, which is logged.
+         * Checksums are pinned, so a changed or tampered file is never loaded.
+         */
+        suspend fun ensureSpeakerModels(): Pair<File, File>? {
+            speakerModelFiles()?.let { return it }
+            return withContext(Dispatchers.IO) {
+                val startedAtMs = System.currentTimeMillis()
+                runCatching {
+                    val embedding = File(modelsDir, SPEAKER_EMBEDDING_FILE)
+                    if (!embedding.isFile) {
+                        ModelDownloader.downloadFile(okHttpClient, SPEAKER_EMBEDDING_URL, embedding, SPEAKER_EMBEDDING_SHA256) { }
+                    }
+                    val segmentation = File(modelsDir, SPEAKER_SEGMENTATION_FILE)
+                    if (!segmentation.isFile) {
+                        val archive = File(modelsDir, SPEAKER_SEGMENTATION_ARCHIVE)
+                        val tempDir = File(modelsDir, ".tmp-speaker-segmentation")
+                        try {
+                            ModelDownloader.downloadFile(okHttpClient, SPEAKER_SEGMENTATION_URL, archive, SPEAKER_SEGMENTATION_SHA256) { }
+                            tempDir.deleteRecursively()
+                            extractTarBz2(archive, tempDir)
+                            val model =
+                                tempDir.walkTopDown().firstOrNull { it.isFile && it.name == "model.onnx" }
+                                    ?: throw IOException("The speaker segmentation archive had no model.onnx")
+                            if (!model.renameTo(segmentation)) throw IOException("Couldn't install the speaker segmentation model")
+                        } finally {
+                            tempDir.deleteRecursively()
+                            archive.delete()
+                        }
+                    }
+                    checkNotNull(speakerModelFiles()) { "Speaker models missing after download" }
+                }.onFailure { e ->
+                    debugLogStore.record(
+                        DebugLogEntry(
+                            timestampMs = System.currentTimeMillis(),
+                            type = DebugLogEntryType.SERVICE_CALL,
+                            op = "model-download",
+                            endpoint = SPEAKER_EMBEDDING_URL,
+                            model = "speaker models",
+                            success = false,
+                            responseSnippet = e.message ?: "Download failed",
+                            durationMs = System.currentTimeMillis() - startedAtMs,
+                            stackTrace = e.stackTraceToString(),
+                        ),
+                    )
+                }.getOrNull()
+            }
+        }
+
         /** Starts [ensureVadModel] without waiting, so the next transcription can use it. */
         fun ensureVadModelInBackground() {
             scope.launch { ensureVadModel() }
@@ -411,6 +471,13 @@ class LocalModelManager
         private fun whisperKnownFileNames(): Set<String> =
             LocalWhisperModel.entries.flatMap { listOf(it.dirName, it.archiveName, "${it.archiveName}.part") }.toSet() +
                 setOf(VAD_FILE_NAME, "$VAD_FILE_NAME.part") +
+                setOf(
+                    SPEAKER_EMBEDDING_FILE,
+                    "$SPEAKER_EMBEDDING_FILE.part",
+                    SPEAKER_SEGMENTATION_FILE,
+                    SPEAKER_SEGMENTATION_ARCHIVE,
+                    "$SPEAKER_SEGMENTATION_ARCHIVE.part",
+                ) +
                 LocalEmbeddingModel.entries.flatMap { listOf(it.fileName, "${it.fileName}.part") }
 
         private fun knownFileNames(): Set<String> = llmCoordinator.knownFileNames() + whisperKnownFileNames()
@@ -490,5 +557,17 @@ class LocalModelManager
             const val VAD_FILE_NAME = "silero_vad.onnx"
             const val VAD_DOWNLOAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
             const val VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+
+            // Speaker separation (pyannote segmentation 3.0, MIT) and voiceprints (WeSpeaker
+            // ResNet34 trained on VoxCeleb, Apache-2.0), as sherpa-onnx publishes them.
+            const val SPEAKER_SEGMENTATION_FILE = "speaker-segmentation-3-0.onnx"
+            const val SPEAKER_SEGMENTATION_ARCHIVE = "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
+            const val SPEAKER_SEGMENTATION_URL =
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/$SPEAKER_SEGMENTATION_ARCHIVE"
+            const val SPEAKER_SEGMENTATION_SHA256 = "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"
+            const val SPEAKER_EMBEDDING_FILE = "wespeaker_en_voxceleb_resnet34_LM.onnx"
+            const val SPEAKER_EMBEDDING_URL =
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SPEAKER_EMBEDDING_FILE"
+            const val SPEAKER_EMBEDDING_SHA256 = "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b"
         }
     }

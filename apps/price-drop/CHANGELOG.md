@@ -6,6 +6,8 @@
 
 ### Improvements
 
+**Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
+
 * the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet
 
 ### Fixes

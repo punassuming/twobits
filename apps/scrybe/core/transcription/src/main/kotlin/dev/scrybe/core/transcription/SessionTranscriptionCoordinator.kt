@@ -1,6 +1,7 @@
 package dev.scrybe.core.transcription
 
 import android.util.Log
+import dev.scrybe.core.database.PersonDao
 import dev.scrybe.core.database.RecordingSessionDao
 import dev.scrybe.core.database.RecordingSessionEntity
 import dev.scrybe.core.database.SpeakerSegmentDao
@@ -9,6 +10,7 @@ import dev.scrybe.core.database.TranscriptEntity
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.model.ProviderType
 import dev.scrybe.core.model.SessionStatus
+import dev.scrybe.core.model.SpeakerSegment
 import dev.scrybe.core.model.TranscriptType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +41,8 @@ class SessionTranscriptionCoordinator
         private val diarizationService: DiarizationService,
         private val insightService: InsightService,
         private val cancellationController: TranscriptionCancellationController,
+        private val personDao: PersonDao,
+        private val voiceStore: SessionVoiceStore,
     ) {
         private val postTranscriptionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -268,34 +272,7 @@ class SessionTranscriptionCoordinator
                         .diarize(sessionId, audioFile, transcriptText, providerType)
                         .getOrThrow()
 
-                // Preserve manual person assignments before wiping speaker rows.
-                val existingPersonIds =
-                    speakerSegmentDao
-                        .getSegmentsOnce(sessionId)
-                        .groupBy { it.speakerId }
-                        .mapValues { (_, segs) -> segs.firstOrNull { it.personId != null }?.personId }
-
-                speakerSegmentDao.deleteForSession(sessionId)
-                speakerSegmentDao.insertSegments(
-                    segments.map { segment ->
-                        dev.scrybe.core.database.SpeakerSegmentEntity(
-                            id = segment.id,
-                            sessionId = segment.sessionId,
-                            speakerId = segment.speakerId,
-                            speakerLabel = segment.speakerLabel,
-                            personId = segment.personId,
-                            startMs = segment.startMs,
-                            endMs = segment.endMs,
-                        )
-                    },
-                )
-
-                // Restore personId links that the user assigned manually.
-                for ((speakerId, personId) in existingPersonIds) {
-                    if (personId != null) {
-                        speakerSegmentDao.updatePersonId(sessionId, speakerId, personId)
-                    }
-                }
+                saveSegments(sessionId, segments)
 
                 segments
                     .map { it.speakerId }
@@ -315,35 +292,70 @@ class SessionTranscriptionCoordinator
                         .diarize(sessionId, audioFile, transcriptText, providerType)
                         .getOrNull()
                         ?: return@launchFollowUp
+                saveSegments(sessionId, segments)
+            }
+        }
 
-                val existingPersonIds =
-                    speakerSegmentDao
-                        .getSegmentsOnce(sessionId)
-                        .groupBy { it.speakerId }
-                        .mapValues { (_, segs) -> segs.firstOrNull { it.personId != null }?.personId }
+        /**
+         * Replaces a recording's speaker rows with [segments]. Each speaker whose voiceprint
+         * matches a person you've named before is linked to them and labelled as matched by voice,
+         * so you can confirm or change it (Rich, Dec 27). Other speakers keep the person you'd
+         * linked to their speaker number, as before.
+         */
+        private suspend fun saveSegments(
+            sessionId: String,
+            segments: List<SpeakerSegment>,
+        ) {
+            val existingPersonIds =
+                speakerSegmentDao
+                    .getSegmentsOnce(sessionId)
+                    .groupBy { it.speakerId }
+                    .mapValues { (_, segs) -> segs.firstOrNull { it.personId != null }?.personId }
+            val voiceMatches = voiceMatches(sessionId, segments)
 
-                speakerSegmentDao.deleteForSession(sessionId)
-                speakerSegmentDao.insertSegments(
-                    segments.map { s ->
-                        dev.scrybe.core.database.SpeakerSegmentEntity(
-                            id = s.id,
-                            sessionId = s.sessionId,
-                            speakerId = s.speakerId,
-                            speakerLabel = s.speakerLabel,
-                            personId = s.personId,
-                            startMs = s.startMs,
-                            endMs = s.endMs,
-                        )
-                    },
-                )
+            speakerSegmentDao.deleteForSession(sessionId)
+            speakerSegmentDao.insertSegments(
+                segments.map { s ->
+                    val matched = voiceMatches[s.speakerId]
+                    dev.scrybe.core.database.SpeakerSegmentEntity(
+                        id = s.id,
+                        sessionId = s.sessionId,
+                        speakerId = s.speakerId,
+                        speakerLabel = if (matched != null) defaultLabel(s.speakerId) + Voiceprints.MATCHED_BY_VOICE_SUFFIX else s.speakerLabel,
+                        personId = matched ?: s.personId,
+                        startMs = s.startMs,
+                        endMs = s.endMs,
+                    )
+                },
+            )
 
-                for ((speakerId, personId) in existingPersonIds) {
-                    if (personId != null) {
-                        speakerSegmentDao.updatePersonId(sessionId, speakerId, personId)
-                    }
+            for ((speakerId, personId) in existingPersonIds) {
+                if (personId != null && speakerId !in voiceMatches) {
+                    speakerSegmentDao.updatePersonId(sessionId, speakerId, personId)
                 }
             }
         }
+
+        /** Speakers whose voiceprint matches a named person's, by speaker id. */
+        private suspend fun voiceMatches(
+            sessionId: String,
+            segments: List<SpeakerSegment>,
+        ): Map<String, String> {
+            val voices = voiceStore.load(sessionId).filterKeys { id -> segments.any { it.speakerId == id } }
+            if (voices.isEmpty()) return emptyMap()
+            val people =
+                personDao
+                    .getAllPersonsOnce()
+                    .mapNotNull { person -> Voiceprints.decode(person.voiceEmbeddingJson)?.let { person.id to it.vector } }
+                    .toMap()
+            if (people.isEmpty()) return emptyMap()
+            val matches = voices.mapNotNull { (speakerId, voice) -> Voiceprints.matchPerson(voice, people)?.let { speakerId to it } }
+            // Two voices in one recording are two people: when both match the same person, keep neither.
+            val taken = matches.groupBy { it.second }.filterValues { it.size == 1 }.keys
+            return matches.filter { it.second in taken }.toMap()
+        }
+
+        private fun defaultLabel(speakerId: String): String = "Speaker " + speakerId.filter { it.isDigit() }.ifEmpty { "1" }
 
         private fun launchInsights(
             sessionId: String,

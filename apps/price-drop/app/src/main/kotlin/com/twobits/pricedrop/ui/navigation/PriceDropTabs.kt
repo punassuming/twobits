@@ -14,7 +14,10 @@ import com.twobits.design.components.TwoBitsBottomBarItem
 
 /** The destinations on PriceDrop's bottom bar; adding a product stays the floating button on Watch. */
 object PriceDropTabs {
-    private val routes = setOf(Screen.Watch.route, Screen.Drops.route, Screen.Ask.route, Screen.Settings.route)
+    /** The tabs' routes, left to right, for slide directions. */
+    val orderedRoutes = listOf(Screen.Watch.route, Screen.Drops.route, Screen.Ask.route, Screen.Settings.route)
+
+    private val routes = orderedRoutes.toSet()
 
     /** The bar's items, with the count of drops not yet dismissed as a badge on Drops. */
     fun items(activeDropCount: Int): List<TwoBitsBottomBarItem> =

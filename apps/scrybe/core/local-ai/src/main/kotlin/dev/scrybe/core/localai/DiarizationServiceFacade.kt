@@ -8,6 +8,7 @@ import dev.scrybe.core.model.ProviderType
 import dev.scrybe.core.model.SpeakerSegment
 import dev.scrybe.core.transcription.DiarizationService
 import dev.scrybe.core.transcription.OpenAiDiarizationService
+import dev.scrybe.core.transcription.SessionVoiceStore
 import kotlinx.coroutines.flow.first
 import java.io.File
 import javax.inject.Inject
@@ -21,6 +22,7 @@ class DiarizationServiceFacade
         private val localService: LocalDiarizationService,
         private val preferencesDataStore: AppPreferencesDataStore,
         private val debugLogStore: DebugLogStore,
+        private val voiceStore: SessionVoiceStore,
     ) : DiarizationService {
         override suspend fun diarize(
             sessionId: String,
@@ -69,6 +71,9 @@ class DiarizationServiceFacade
                     )
                 }
             } else {
+                // Cloud speaker labels come without voiceprints: drop any from an earlier
+                // on-device pass, which would name the wrong speakers.
+                voiceStore.delete(sessionId)
                 openAiService.diarize(sessionId, audioFile, transcriptText, providerType)
             }
     }
