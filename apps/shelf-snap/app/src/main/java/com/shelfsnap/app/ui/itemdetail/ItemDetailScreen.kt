@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -128,15 +129,16 @@ fun ItemDetailScreen(
     val draftSavedMessage = stringResource(R.string.draft_saved)
     val confirmedMessage = stringResource(R.string.item_confirmed)
     // Save draft and Confirm used to save without a word, so a tap looked like it did nothing.
-    LaunchedEffect(uiState.saveResult) {
-        val result = uiState.saveResult ?: return@LaunchedEffect
-        viewModel.clearSaveResult()
+    // Cleared only after the message shows: clearing first would restart this effect and cancel it.
+    LaunchedEffect(uiState.saveNotice) {
+        val notice = uiState.saveNotice ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(
-            when (result) {
+            when (notice.result) {
                 SaveResult.DRAFT_SAVED -> draftSavedMessage
                 SaveResult.CONFIRMED -> confirmedMessage
             },
         )
+        viewModel.clearSaveNotice(notice)
     }
     LaunchedEffect(uiState.message) {
         if (uiState.message != null) {
@@ -195,6 +197,38 @@ private fun ItemDetailScaffold(
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        // The save bar sits in the bottom slot so the "saved" message shows above it, not over it.
+        bottomBar = {
+            if (uiState.item != null && !uiState.isLoading && uiState.tab == DetailTab.DETAILS) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider()
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::saveDraft,
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isAnalysing,
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) { Text(stringResource(R.string.save_draft)) }
+                        Button(
+                            onClick = viewModel::confirm,
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isAnalysing,
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.confirm))
+                        }
+                    }
+                }
+            }
+        },
         topBar = {
             val brand = uiState.item?.brand.orEmpty()
             val model = uiState.item?.model.orEmpty()
@@ -249,35 +283,6 @@ private fun ItemDetailScaffold(
 
                             DetailTab.LIST -> {
                                 ListTab(uiState = uiState, viewModel = viewModel, onNavigateToSummary = onNavigateToListingSummary)
-                            }
-                        }
-                    }
-
-                    // Sticky footer actions — Details tab only
-                    if (uiState.tab == DetailTab.DETAILS) {
-                        HorizontalDivider()
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = viewModel::saveDraft,
-                                modifier = Modifier.weight(1f),
-                                enabled = !uiState.isAnalysing,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ) { Text(stringResource(R.string.save_draft)) }
-                            Button(
-                                onClick = viewModel::confirm,
-                                modifier = Modifier.weight(1f),
-                                enabled = !uiState.isAnalysing,
-                                shape = MaterialTheme.shapes.extraSmall,
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.confirm))
                             }
                         }
                     }

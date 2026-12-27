@@ -46,6 +46,12 @@ enum class DetailTab { DETAILS, MARKET, LIST }
 /** What the last Save draft or Confirm tap did, so the screen can say so. */
 enum class SaveResult { DRAFT_SAVED, CONFIRMED }
 
+/** One finished save; [at] tells two taps of the same button apart so each gets its message. */
+data class SaveNotice(
+    val result: SaveResult,
+    val at: Long,
+)
+
 data class ItemDetailUiState(
     val item: Item? = null,
     val tab: DetailTab = DetailTab.DETAILS,
@@ -55,7 +61,7 @@ data class ItemDetailUiState(
     val isCrossListing: Boolean = false,
     val isSaved: Boolean = false,
     /** Set when Save draft or Confirm finishes; the screen reports it once and clears it. */
-    val saveResult: SaveResult? = null,
+    val saveNotice: SaveNotice? = null,
     val isDeleted: Boolean = false,
     val error: String? = null,
     val message: String? = null,
@@ -437,13 +443,13 @@ class ItemDetailViewModel
                     it.copy(
                         item = updated,
                         isSaved = true,
-                        saveResult = if (asDraft) SaveResult.DRAFT_SAVED else SaveResult.CONFIRMED,
+                        saveNotice = SaveNotice(if (asDraft) SaveResult.DRAFT_SAVED else SaveResult.CONFIRMED, updated.updatedAt),
                     )
                 }
             }
         }
 
-        fun clearSaveResult() = _uiState.update { it.copy(saveResult = null) }
+        fun clearSaveNotice(notice: SaveNotice) = _uiState.update { if (it.saveNotice == notice) it.copy(saveNotice = null) else it }
 
         /** Cross-lists the item on the given platforms, generating DRAFT listings with copy. */
         fun crossList(platforms: Set<Platform>) {
