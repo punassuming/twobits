@@ -96,10 +96,16 @@ class DeepResearchResultTest {
         store.setVerdict("e1", Verdict.NEAR_MATCH, "another model")
         store.setVerdict("e2", Verdict.NEAR_MATCH, "another model")
 
-        val comps = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = false).research.comps
+        val comps = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = false, itemBrand = "Sony").research.comps
         assertEquals(listOf("https://www.ebay.com/itm/1"), comps.map { it.sourceUrl })
-        assertTrue(looksThirdParty("Replacement for Sony RMF-TX500U"))
-        assertFalse(looksThirdParty("Sony replacement Black TV Remote"))
+        assertTrue(looksThirdParty("Replacement for Sony RMF-TX500U", "Sony"))
+        assertFalse(looksThirdParty("Sony replacement Black TV Remote", "Sony"))
+        // Codex on #263: the brand's own "universal" product is still the brand's.
+        assertFalse(looksThirdParty("Logitech Harmony 650 Universal Remote", "Logitech"))
+        assertFalse(looksThirdParty("Universal Audio Apollo Twin", "Universal Audio"))
+        assertFalse(looksThirdParty("Universal remote control", ""))
+        assertFalse(looksThirdParty("Sony OEM Remote Control RMF-TX810U for Select Sony TVs Black", "Sony"))
+        assertTrue(looksThirdParty("Remote Control for Sony TV & Bravia", "Sony"))
     }
 
     @Test

@@ -42,6 +42,8 @@ internal fun buildDeepResearchResult(
     retrievedAt: Long = System.currentTimeMillis(),
     /** False when the item has no model saved: then close models count too (Rich, Dec 26). */
     itemHasModel: Boolean = true,
+    /** The item's brand, to tell another model of it from a third-party item made to fit it. */
+    itemBrand: String = "",
 ): PriceResearchResult {
     val finish = run.finish
     val cited =
@@ -54,7 +56,7 @@ internal fun buildDeepResearchResult(
         if (itemHasModel) {
             matches
         } else {
-            (matches + otherModelComps(run.evidence, retrievedAt)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
+            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
         }
     val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
@@ -197,10 +199,28 @@ private val ANCILLARY_AFTER =
 /** Pages the in-app browser read as gone (sold or removed). */
 private fun EvidenceStore.goneUrls(): Set<String> = all().filter { it.snippet.contains(GONE_LISTING_MARK) }.map { it.url }.toSet()
 
-/** True when a title or verdict reason says the item is made to fit others, not by the brand. */
-internal fun looksThirdParty(text: String): Boolean = THIRD_PARTY_WORDS.containsMatchIn(text)
+/**
+ * True when a listing title says it's made to fit [brand]'s products rather than made by [brand]:
+ * "compatible with", "replacement for" or "aftermarket" anywhere, or "for Sony" or "universal" in
+ * a title that doesn't open with the brand. "Logitech Harmony 650 Universal Remote" is Logitech's own
+ * (Codex on #263).
+ */
+internal fun looksThirdParty(
+    title: String,
+    brand: String = "",
+): Boolean {
+    if (THIRD_PARTY_WORDS.containsMatchIn(title)) return true
+    val name = brand.trim()
+    if (name.isEmpty()) return false
+    val quoted = Regex.escape(name)
+    // A title that opens with the brand is the brand's own: "Sony OEM Remote RMF-TX810U for
+    // Select Sony TVs".
+    if (Regex("""(?i)^\W*$quoted\b""").containsMatchIn(title)) return false
+    return UNIVERSAL.containsMatchIn(title) || Regex("""(?i)\bfor\s+(?:all\s+|any\s+)?$quoted\b""").containsMatchIn(title)
+}
 
-private val THIRD_PARTY_WORDS = Regex("""(?i)\b(universal|compatible with|replacement for|fits all|third[- ]party|aftermarket|generic)\b""")
+private val THIRD_PARTY_WORDS = Regex("""(?i)\b(compatible with|replacement for|fits all|third[- ]party|aftermarket)\b""")
+private val UNIVERSAL = Regex("""(?i)\buniversal\b""")
 
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
@@ -263,6 +283,7 @@ internal fun listingComp(
 internal fun otherModelComps(
     evidence: EvidenceStore,
     observedAt: Long = System.currentTimeMillis(),
+    itemBrand: String = "",
 ): List<MarketComp> {
     val verdicts = evidence.verdicts()
     return evidence
@@ -271,7 +292,7 @@ internal fun otherModelComps(
         .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
         // A universal or "compatible with" item isn't another model of the brand at all: on Dec 27
         // a universal remote "for Sony TV" was counted in a Sony remote's price (Rich's 1.34.14 run).
-        .filterNot { looksThirdParty(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
+        .filterNot { looksThirdParty(it.title, itemBrand) }
         .mapNotNull { record -> listingComp(record, verdicts[record.id]?.statedPrice, observedAt, otherModel = true) }
         .distinctBy { it.sourceUrl }
 }

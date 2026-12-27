@@ -9,7 +9,7 @@
 **Price research** — clearer prices and fewer wrong listings:
 * Searches leave out a colour taken from the description, so a listing that doesn't name the colour still turns up
 * Craigslist searches return listings instead of search pages
-* A universal or "compatible with" remote no longer counts as another model of the brand
+* A universal or "compatible with" item made by another company no longer counts as another model of the brand
 * "Which one is yours?" also offers the models of listings used in the price
 * Each platform's suggested price says how many listings it comes from
 * Under the confidence, a line says what would raise it, such as picking your model when there are models to pick from
