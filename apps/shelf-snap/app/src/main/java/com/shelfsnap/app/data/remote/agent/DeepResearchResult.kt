@@ -236,24 +236,30 @@ internal fun looksThirdParty(
 }
 
 /**
- * True when a listing title names an accessory or part (case, charger, strap, cushion, box only)
+ * True when a listing title is for an accessory or part (case, charger, strap, cushion, box only)
  * that isn't one of the item's own [itemWords]: a phone case isn't another model of a phone.
+ * The accessory has to be what the title is about, its first or last words ("Screen protector
+ * iPhone 13", "iPhone 13 Pro leather case"), not a detail in the middle ("iPhone 13 Battery
+ * Health 92%", Codex on #263), and not named as included or missing.
  */
 internal fun looksLikeAccessory(
     title: String,
     itemWords: Set<String> = emptySet(),
-): Boolean =
-    ACCESSORY
-        .findAll(title)
+): Boolean {
+    val trimmed = title.trim().trimEnd { !it.isLetterOrDigit() }
+    return ACCESSORY
+        .findAll(trimmed)
+        .filter { match -> match.range.first == trimmed.indexOfFirst { it.isLetterOrDigit() } || match.range.last == trimmed.lastIndex }
         // "Remote with batteries" is a remote: an accessory that comes with the item doesn't count.
         .filterNot { match ->
-            COMES_WITH.containsMatchIn(title.substring(0, match.range.first)) ||
-                INCLUDED_AFTER.containsMatchIn(title.substring(match.range.last + 1))
+            COMES_WITH.containsMatchIn(trimmed.substring(0, match.range.first)) ||
+                INCLUDED_AFTER.containsMatchIn(trimmed.substring(match.range.last + 1))
         }.map { it.value.lowercase() }
         .any { phrase ->
             val own = itemWords.map(::singular).toSet()
             phrase.split(' ').none { singular(it) in own }
         }
+}
 
 private val ACCESSORY =
     Regex(

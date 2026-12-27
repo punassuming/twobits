@@ -135,10 +135,12 @@ class DeepResearchResultTest {
         assertFalse(looksLikeAccessory("Sony RMF-TX810U Remote batteries included", setOf("remote", "control")))
         // Codex on #263: an accessory named as missing.
         assertFalse(looksLikeAccessory("DeWalt DCD771 drill no battery", setOf("cordless", "drill")))
+        // Codex on #263: a detail in the middle of the title isn't what's sold.
+        assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB Battery Health 92%", phone))
         assertFalse(looksLikeAccessory("DeWalt DCD771 drill, charger not included", setOf("cordless", "drill")))
         assertFalse(looksLikeAccessory("DeWalt DCD771 drill tool only, battery sold separately", setOf("cordless", "drill")))
         assertFalse(looksLikeAccessory("Coach Tabby shoulder bag with strap", setOf("tabby", "shoulder", "bag")))
-        assertTrue(looksLikeAccessory("Replacement strap for Coach Tabby", setOf("tabby", "shoulder", "bag")))
+        assertTrue(looksThirdParty("Replacement strap for Coach Tabby", "Coach", setOf("tabby", "shoulder", "bag")))
         // A case is the item itself when the item is a case.
         assertFalse(looksLikeAccessory("Pelican 1510 carry-on case", setOf("pelican", "carry-on", "case")))
         // Codex on #263: plurals on either side.
