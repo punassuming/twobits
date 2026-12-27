@@ -22,6 +22,14 @@ class ConfidenceHintTest {
     }
 
     @Test
+    fun withOneModelThereIsNothingToPickSoTheCapIsExplained() {
+        // Codex on #263: the picker needs two models.
+        val one = asking.take(1)
+        val research = MarketResearch(comps = one, confidencePercent = 30, deepResearch = DeepResearchInfo())
+        assertEquals(ConfidenceHint.NoSoldPrices(35), confidenceHint(research, itemHasModel = false))
+    }
+
+    @Test
     fun askingPricesOnlySayWhatCapsIt() {
         val comps = asking.map { it.copy(otherModel = null) }
         val research = MarketResearch(comps = comps, confidencePercent = 40)

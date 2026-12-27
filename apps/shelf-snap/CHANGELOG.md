@@ -12,7 +12,7 @@
 * A universal or "compatible with" remote no longer counts as another model of the brand
 * "Which one is yours?" also offers the models of listings used in the price
 * Each platform's suggested price says how many listings it comes from
-* Under the confidence, a line says what would raise it
+* Under the confidence, a line says what would raise it, such as picking your model when there are models to pick from
 
 ### Fixes
 

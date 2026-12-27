@@ -37,6 +37,7 @@ import com.shelfsnap.app.R
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
+import com.shelfsnap.app.data.remote.MIN_PICKER_MODELS
 import com.shelfsnap.app.data.remote.candidateModels
 
 /**
@@ -80,7 +81,7 @@ internal fun DeepResearchSection(
             }
             if (itemModel.isBlank()) {
                 val candidates = remember(info, compTitles) { candidateModels(info, compTitles) }
-                if (candidates.size >= 2) ModelPicker(candidates, enabled = canPick, onPick = onPickModel)
+                if (candidates.size >= MIN_PICKER_MODELS) ModelPicker(candidates, enabled = canPick, onPick = onPickModel)
             }
             if (info.stoppedAtLimit) DeepResearchNote(stringResource(R.string.deep_research_stopped_at_limit))
             val unusable = info.unusableMatches.orEmpty()

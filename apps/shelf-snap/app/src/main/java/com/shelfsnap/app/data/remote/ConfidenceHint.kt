@@ -23,7 +23,13 @@ internal fun confidenceHint(
 ): ConfidenceHint? {
     if (research.comps.isEmpty() || research.confidencePercent >= HIGH_CONFIDENCE) return null
     val info = research.deepResearch
-    if (!itemHasModel && info != null && info.fallbackReason == null && research.comps.any { it.otherModel == true }) {
+    // Only when "Which one is yours?" shows, which takes two models or more (Codex on #263).
+    if (!itemHasModel &&
+        info != null &&
+        info.fallbackReason == null &&
+        research.comps.any { it.otherModel == true } &&
+        candidateModels(info, research.comps.map { it.title }).size >= MIN_PICKER_MODELS
+    ) {
         return ConfidenceHint.PickModel
     }
     if (research.comps.none { it.sold }) return ConfidenceHint.NoSoldPrices(confidenceCeiling(research.comps))
@@ -31,3 +37,6 @@ internal fun confidenceHint(
 }
 
 private const val HIGH_CONFIDENCE = 70
+
+/** The fewest models "Which one is yours?" shows. */
+internal const val MIN_PICKER_MODELS = 2
