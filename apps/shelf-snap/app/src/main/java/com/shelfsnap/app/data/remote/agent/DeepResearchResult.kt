@@ -209,10 +209,10 @@ private fun EvidenceStore.goneUrls(): Set<String> = all().filter { it.snippet.co
  * - the brand next to "compatible", "inspired", "style" or "type" ("DeWalt compatible battery",
  *   "Coach inspired bag"), or after "compatible with", "fits", "for use with", "replacement for"
  *   or "for" ("Battery for DeWalt", "Replacement bowl fits KitchenAid");
- * - in a title that doesn't open with the brand, "universal", "compatible" or "replacement", or
- *   "for" before one of the item's own words, [productWords] ("Case for iPhone 13 Pro").
- * A title that opens with the brand is otherwise the brand's own: "Logitech Harmony 650 Universal
- * Remote" (Codex on #263), "Sony OEM Remote RMF-TX810U for Select Sony TVs".
+ * - with the brand not named, "universal", "compatible" or "replacement", or "for" before one of
+ *   the item's own words, [productWords] ("Case for iPhone 13 Pro").
+ * A title that names the brand before any "for" or "fits" is otherwise the brand's own:
+ * "Logitech Harmony 650 Universal Remote", "Genuine Sony RMF-TX810U for Sony TV" (Codex on #263).
  */
 internal fun looksThirdParty(
     title: String,
@@ -221,15 +221,14 @@ internal fun looksThirdParty(
 ): Boolean {
     if (ALWAYS_THIRD_PARTY.containsMatchIn(title)) return true
     val name = brand.trim()
+    val connector = FIT_CONNECTOR.find(title)?.range?.first ?: Int.MAX_VALUE
     if (name.isNotEmpty()) {
         val quoted = Regex.escape(name)
         if (Regex("""(?i)\b$quoted[\s-]+(?:compatible|inspired|style|type)\b""").containsMatchIn(title)) return true
-        if (Regex("""(?i)\b(?:compatible\s+with|fits|for\s+use\s+with|replacement\s+for|for)\s+(?:all\s+|any\s+|most\s+)?$quoted\b""").containsMatchIn(title) &&
-            !Regex("""(?i)^\W*$quoted\b""").containsMatchIn(title)
-        ) {
-            return true
-        }
-        if (Regex("""(?i)^\W*$quoted\b""").containsMatchIn(title)) return false
+        val brandAt = Regex("""(?i)\b$quoted\b""").find(title)?.range?.first
+        // The brand named before any "for" or "fits" is the maker: "Genuine Sony remote for Sony
+        // TVs" (Codex on #263). Named only after it, the brand is what the item fits.
+        if (brandAt != null) return brandAt > connector
     }
     if (name.isEmpty() && productWords.isEmpty()) return false
     if (MADE_TO_FIT.containsMatchIn(title)) return true
@@ -251,7 +250,10 @@ internal fun looksLikeAccessory(
             COMES_WITH.containsMatchIn(title.substring(0, match.range.first)) ||
                 INCLUDED_AFTER.containsMatchIn(title.substring(match.range.last + 1))
         }.map { it.value.lowercase() }
-        .any { phrase -> phrase.split(' ').none { it in itemWords || it.removeSuffix("s") in itemWords } }
+        .any { phrase ->
+            val own = itemWords.map(::singular).toSet()
+            phrase.split(' ').none { singular(it) in own }
+        }
 
 private val ACCESSORY =
     Regex(
@@ -259,6 +261,17 @@ private val ACCESSORY =
             """mounts?|holders?|docks?|batter(?:y|ies)|cushions?|slipcovers?|lens caps?|manuals?|box only|empty box|stickers?|decals?|""" +
             """replacement parts?)\b""",
     )
+
+/** A word's singular, so "batteries" and "battery" compare equal (Codex on #263). */
+internal fun singular(word: String): String {
+    val w = word.lowercase()
+    return when {
+        w.endsWith("ies") && w.length > 4 -> w.dropLast(3) + "y"
+        w.endsWith("ches") || w.endsWith("shes") || w.endsWith("sses") || w.endsWith("xes") -> w.dropLast(2)
+        w.endsWith("s") && !w.endsWith("ss") && w.length > 3 -> w.dropLast(1)
+        else -> w
+    }
+}
 
 private val COMES_WITH = Regex("""(?i)(?:\bwith|\bw/|\bincludes?|\bincluding|\bincl\.?|\band|\+|&|,)\s*(?:\S+\s+){0,2}$""")
 
@@ -269,6 +282,10 @@ private val INCLUDED_AFTER = Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:included|incl\
 private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|not working|parts only|broken|as[- ]is)\b""")
 
 private val ALWAYS_THIRD_PARTY = Regex("""(?i)\b(replica|knock[- ]?off|dupe|aftermarket|third[- ]party|non[- ]oem)\b""")
+
+// "for" that says what an item fits, not "for sale" or "for parts".
+private val FIT_CONNECTOR =
+    Regex("""(?i)\b(?:compatible\s+with|fits|for\s+use\s+with|replacement\s+for|for(?!\s+(?:sale|parts|repair|men|women|kids|boys|girls)\b))\b""")
 private val MADE_TO_FIT = Regex("""(?i)\b(universal|compatible|replacement)\b""")
 
 /** True when a title or verdict reason says several items are sold together. */

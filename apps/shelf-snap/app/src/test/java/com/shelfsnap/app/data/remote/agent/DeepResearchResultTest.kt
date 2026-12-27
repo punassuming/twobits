@@ -119,6 +119,10 @@ class DeepResearchResultTest {
         assertTrue(looksThirdParty("Case for iPhone 13 Pro", "Apple", setOf("iphone", "pro")))
         assertFalse(looksThirdParty("DeWalt DCB205 20V MAX battery", "DeWalt"))
         assertFalse(looksThirdParty("Apple iPhone 13 Pro 256GB", "Apple", setOf("iphone", "pro")))
+        // Codex on #263: a prefix before the brand doesn't make it someone else's.
+        assertFalse(looksThirdParty("Genuine Sony RMF-TX810U Remote Control for Sony TV", "Sony"))
+        assertTrue(looksThirdParty("Universal remote for Sony TV", "Sony"))
+        assertFalse(looksThirdParty("For sale: Sony RMF-TX810U remote", "Sony"))
     }
 
     @Test
@@ -133,6 +137,9 @@ class DeepResearchResultTest {
         assertTrue(looksLikeAccessory("Replacement strap for Coach Tabby", setOf("tabby", "shoulder", "bag")))
         // A case is the item itself when the item is a case.
         assertFalse(looksLikeAccessory("Pelican 1510 carry-on case", setOf("pelican", "carry-on", "case")))
+        // Codex on #263: plurals on either side.
+        assertFalse(looksLikeAccessory("DeWalt DCB205 battery", setOf("batteries")))
+        assertFalse(looksLikeAccessory("DeWalt 20V batteries 2-pack", setOf("battery")))
 
         val store = EvidenceStore()
         store.add(NewEvidence("seed", "Apple iPhone 13 256GB", "https://www.ebay.com/itm/1", "ebay", 420.0))
