@@ -491,6 +491,7 @@ fun MarketTab(
             DeepResearchSection(
                 info = it,
                 itemModel = uiState.item?.model.orEmpty(),
+                compTitles = research.comps.map { comp -> comp.title },
                 canPick = !uiState.isResearching,
                 onPickModel = viewModel::pickModel,
             )

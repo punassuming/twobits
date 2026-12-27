@@ -167,4 +167,10 @@ class SearchQueryBuilderTest {
         assertTrue("Black" !in keywords)
         assertTrue("streaming" in keywords)
     }
+
+    @Test
+    fun aColourInTheTitleCanNameTheItem() {
+        // Codex on #263: "Pokémon Gold" is a game, not a gold one.
+        assertTrue("Gold" in buildSearchTerms(Item(title = "Pokémon Gold", category = "Video games")).keywords)
+    }
 }

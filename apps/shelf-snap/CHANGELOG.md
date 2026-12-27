@@ -7,7 +7,7 @@
 ### Improvements
 
 **Price research** — clearer prices and fewer wrong listings:
-* Searches leave colours out, so a listing that doesn't name the colour still turns up
+* Searches leave out a colour taken from the description, so a listing that doesn't name the colour still turns up
 * Craigslist searches return listings instead of search pages
 * A universal or "compatible with" remote no longer counts as another model of the brand
 * "Which one is yours?" also offers the models of listings used in the price

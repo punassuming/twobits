@@ -300,11 +300,14 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
     val used = identityParts.flatMap { tokens(it) }.map { it.lowercase() }.toMutableSet()
     val limit = if (hasModel) MAX_KEYWORDS_WITH_MODEL else MAX_KEYWORDS_WITHOUT_MODEL
     val keywords = mutableListOf<String>()
-    for (source in textSources) {
+    for ((index, source) in textSources.withIndex()) {
+        // A colour in the title can name the item ("Pokémon Gold", a gold ring); one in the
+        // description or tags is the colour of this one (Codex on #263).
+        val skipColors = index > 0
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || lower in COLOR_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
+            if (lower in used || lower in NOISE_WORDS || (skipColors && lower in COLOR_WORDS) || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
             used += lower
             keywords += token
         }
