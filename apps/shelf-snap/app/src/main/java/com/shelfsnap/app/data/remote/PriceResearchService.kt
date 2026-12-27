@@ -1685,10 +1685,14 @@ internal fun confidenceFromComps(
 ): Int {
     val model = modelConfidence.coerceIn(0, MAX_CONFIDENCE_PERCENT)
     if (comps.isEmpty()) return model.coerceAtMost(MAX_AI_ONLY_CONFIDENCE_PERCENT)
+    return model.coerceAtMost(confidenceCeiling(comps))
+}
+
+/** The most confidence these comps allow: sold prices and more platforms raise it. */
+internal fun confidenceCeiling(comps: List<MarketComp>): Int {
     val soldCount = comps.count { it.sold }
     val platformCount = comps.map { it.platformKey }.distinct().size
-    val confidenceCeiling = (30 + soldCount.coerceAtMost(5) * 9 + platformCount.coerceAtMost(3) * 5).coerceAtMost(85)
-    return model.coerceAtMost(confidenceCeiling)
+    return (30 + soldCount.coerceAtMost(5) * 9 + platformCount.coerceAtMost(3) * 5).coerceAtMost(85)
 }
 
 private const val MAX_CONFIDENCE_PERCENT = 100

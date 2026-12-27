@@ -42,7 +42,7 @@ class SearchQueryBuilderTest {
         val terms = buildSearchTerms(item)
 
         assertEquals("Sony", terms.identity)
-        assertEquals(listOf("portable", "radio", "Silver", "AM/FM", "carry"), terms.keywords)
+        assertEquals(listOf("portable", "radio", "AM/FM", "carry", "handle"), terms.keywords)
     }
 
     @Test
@@ -78,7 +78,7 @@ class SearchQueryBuilderTest {
                 "ebay.com/itm sold",
                 "mercari.com/us/item",
                 "offerup.com/item",
-                "craigslist.org",
+                "craigslist.org inurl:/d/",
                 "facebook.com/marketplace/item",
             ),
             plan.core.map { it.substringAfter("site:") },
@@ -99,7 +99,7 @@ class SearchQueryBuilderTest {
             listOf(
                 "\"Sony\" Wireless Noise Cancelling site:mercari.com/us/item",
                 "\"Sony\" Wireless Noise Cancelling site:offerup.com/item",
-                "\"Sony\" Wireless Noise Cancelling site:craigslist.org",
+                "\"Sony\" Wireless Noise Cancelling site:craigslist.org inurl:/d/",
                 "\"Sony\" Wireless Noise Cancelling site:facebook.com/marketplace/item",
                 "\"Sony\" Wireless Noise Cancelling site:poshmark.com/listing",
                 "\"Sony\" Wireless Noise Cancelling site:etsy.com/listing",
@@ -157,5 +157,51 @@ class SearchQueryBuilderTest {
         val item = Item(brand = "Café", title = "Café Espresso CE-2000ü machine")
 
         assertEquals("Café CE-2000ü", buildSearchTerms(item).identity)
+    }
+
+    @Test
+    fun coloursStayOutOfTheSearchWords() {
+        // Rich's Dec 27 run searched "TV Remote Control Black Streaming".
+        val item = Item(brand = "Sony", title = "Sony TV Remote Control", description = "Black remote with streaming buttons")
+        val keywords = buildSearchTerms(item).keywords
+        assertTrue("Black" !in keywords)
+        assertTrue("streaming" in keywords)
+    }
+
+    @Test
+    fun aColourInTheTitleCanNameTheItem() {
+        // Codex on #263: "Pokémon Gold" is a game, not a gold one.
+        assertTrue("Gold" in buildSearchTerms(Item(title = "Pokémon Gold", category = "Video games")).keywords)
+    }
+
+    @Test
+    fun aMeasurementOrSizeIsNotTakenForTheModel() {
+        // Tried across categories: the first letters-and-digits word became the model.
+        val jeans = Item(brand = "Levi's", title = "Levi's 501 Original Fit Jeans", description = "Dark denim, size 32x30, button fly", category = "Clothing")
+        assertEquals("Levi's", buildSearchTerms(jeans).identity)
+        assertTrue("501" in buildSearchTerms(jeans).keywords)
+        val drill = Item(brand = "DeWalt", title = "DeWalt 20V MAX Cordless Drill", description = "DCD771 with battery and charger", category = "Tools")
+        assertEquals("DeWalt DCD771", buildSearchTerms(drill).identity)
+        val phone = Item(brand = "Apple", title = "iPhone 13 Pro 128GB", description = "Unlocked", category = "Phones")
+        assertEquals("Apple", buildSearchTerms(phone).identity)
+        assertEquals(listOf("iPhone", "13", "Pro", "128GB", "Unlocked"), buildSearchTerms(phone).keywords)
+        val camera = Item(brand = "Canon", title = "Canon EOS Rebel T7 DSLR Camera", description = "with 18-55mm lens", category = "Cameras")
+        assertEquals("Canon", buildSearchTerms(camera).identity)
+        listOf("20V", "128GB", "18-55mm", "32x30", "W32L30", "4K", "1080p", "5qt", "24.1MP").forEach { assertTrue(it, looksLikeSpec(it)) }
+        listOf("WH-1000XM4", "DCD771", "RMF-TX500U", "A2483", "5600X", "5600G", "B550M").forEach { assertTrue(it, looksLikeModelNumber(it)) }
+    }
+
+    @Test
+    fun aNumberInTheTitleStaysInTheSearch() {
+        // Lego set numbers and editions are digits only.
+        val lego = Item(brand = "Lego", title = "Lego Star Wars Millennium Falcon 75192", description = "Complete with 2 manuals", category = "Toys")
+        val words = buildSearchTerms(lego).keywords
+        assertTrue("75192" in words)
+        assertTrue("2" !in words)
+    }
+
+    @Test
+    fun productWordsNameTheItem() {
+        assertEquals(setOf("iphone", "pro"), productWords(Item(brand = "Apple", title = "Apple iPhone 13 Pro 128GB Graphite")))
     }
 }

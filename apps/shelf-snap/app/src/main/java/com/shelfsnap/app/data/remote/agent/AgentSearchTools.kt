@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
+import com.shelfsnap.app.data.remote.CRAIGSLIST_LISTINGS
 import com.shelfsnap.app.data.remote.isUnreadablePage
 import com.shelfsnap.app.data.remote.saysWhatItIs
 import com.shelfsnap.app.data.remote.search.PageReaderService
@@ -619,7 +620,7 @@ internal val AGENT_MARKETPLACES: Map<String, String> =
         "mercari" to "mercari.com/us/item",
         "offerup" to "offerup.com/item",
         "fbmarket" to "facebook.com/marketplace/item",
-        "craigslist" to "craigslist.org",
+        "craigslist" to CRAIGSLIST_LISTINGS,
         "poshmark" to "poshmark.com/listing",
         "etsy" to "etsy.com/listing",
         "swappa" to "swappa.com/listing/view",

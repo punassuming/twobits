@@ -13,6 +13,7 @@ import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.ResearchProgress
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.UsageTally
+import com.shelfsnap.app.data.remote.productWords
 import com.shelfsnap.app.data.remote.runSummaryEntry
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.ReaderProvider
@@ -145,7 +146,7 @@ class ShelfSnapPriceAgent
                 }
             val result =
                 if (finalRun.finished) {
-                    buildDeepResearchResult(finalRun, seed, itemHasModel = request.item.model.isNotBlank())
+                    buildDeepResearchResult(finalRun, seed, itemHasModel = request.item.model.isNotBlank(), itemBrand = request.item.brand, itemWords = productWords(request.item))
                 } else {
                     fallback(request, seed, run, usage)
                 }

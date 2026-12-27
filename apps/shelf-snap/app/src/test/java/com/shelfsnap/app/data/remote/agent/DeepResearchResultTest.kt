@@ -88,6 +88,88 @@ class DeepResearchResultTest {
     }
 
     @Test
+    fun aUniversalRemoteIsNotAnotherModelOfTheBrand() {
+        // Rich's Dec 27 run counted a universal remote "for Sony TV" in a Sony remote's price.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony OEM Remote Control RMF-TX810U", "https://www.ebay.com/itm/1", "ebay", 15.39))
+        store.add(NewEvidence("seed", "Remote Control for Sony TV & Bravia Smart LCD LED TV Universal", "https://www.ebay.com/itm/2", "ebay", 18.99))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "another model")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "another model")
+
+        val comps = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = false, itemBrand = "Sony").research.comps
+        assertEquals(listOf("https://www.ebay.com/itm/1"), comps.map { it.sourceUrl })
+        assertTrue(looksThirdParty("Replacement for Sony RMF-TX500U", "Sony"))
+        assertFalse(looksThirdParty("Sony replacement Black TV Remote", "Sony"))
+        // Codex on #263: the brand's own "universal" product is still the brand's.
+        assertFalse(looksThirdParty("Logitech Harmony 650 Universal Remote", "Logitech"))
+        assertFalse(looksThirdParty("Universal Audio Apollo Twin", "Universal Audio"))
+        assertFalse(looksThirdParty("Universal remote control", ""))
+        assertFalse(looksThirdParty("Sony OEM Remote Control RMF-TX810U for Select Sony TVs Black", "Sony"))
+        assertTrue(looksThirdParty("Remote Control for Sony TV & Bravia", "Sony"))
+    }
+
+    @Test
+    fun itemsMadeToFitOrCopyABrandAreSpottedInAnyCategory() {
+        assertTrue(looksThirdParty("Battery for DeWalt 20V MAX DCB205", "DeWalt"))
+        assertTrue(looksThirdParty("DeWalt compatible 20V battery 2-pack", "DeWalt"))
+        assertTrue(looksThirdParty("Replacement bowl fits KitchenAid 5 qt", "KitchenAid"))
+        assertTrue(looksThirdParty("Lego compatible Millennium Falcon building blocks", "Lego"))
+        assertTrue(looksThirdParty("Coach inspired shoulder bag", "Coach"))
+        assertTrue(looksThirdParty("Nike Air Jordan 1 replica", "Nike"))
+        assertTrue(looksThirdParty("Case for iPhone 13 Pro", "Apple", setOf("iphone", "pro")))
+        assertFalse(looksThirdParty("DeWalt DCB205 20V MAX battery", "DeWalt"))
+        assertFalse(looksThirdParty("Apple iPhone 13 Pro 256GB", "Apple", setOf("iphone", "pro")))
+        // Codex on #263: a prefix before the brand doesn't make it someone else's.
+        assertFalse(looksThirdParty("Genuine Sony RMF-TX810U Remote Control for Sony TV", "Sony"))
+        assertTrue(looksThirdParty("Universal remote for Sony TV", "Sony"))
+        assertFalse(looksThirdParty("For sale: Sony RMF-TX810U remote", "Sony"))
+    }
+
+    @Test
+    fun accessoriesAndBrokenItemsAreNotAnotherModel() {
+        val phone = setOf("iphone", "pro")
+        assertTrue(looksLikeAccessory("Apple iPhone 13 Pro case", phone))
+        assertTrue(looksLikeAccessory("Screen protector iPhone 13 Pro", phone))
+        assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB with charger", phone))
+        assertFalse(looksLikeAccessory("Sony remote with 2 AAA batteries", setOf("remote", "control")))
+        assertFalse(looksLikeAccessory("Sony RMF-TX810U Remote batteries included", setOf("remote", "control")))
+        // Codex on #263: an accessory named as missing.
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill no battery", setOf("cordless", "drill")))
+        // Codex on #263: a detail in the middle of the title isn't what's sold.
+        assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB Battery Health 92%", phone))
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill, charger not included", setOf("cordless", "drill")))
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill tool only, battery sold separately", setOf("cordless", "drill")))
+        assertFalse(looksLikeAccessory("Coach Tabby shoulder bag with strap", setOf("tabby", "shoulder", "bag")))
+        assertTrue(looksThirdParty("Replacement strap for Coach Tabby", "Coach", setOf("tabby", "shoulder", "bag")))
+        // A case is the item itself when the item is a case.
+        assertFalse(looksLikeAccessory("Pelican 1510 carry-on case", setOf("pelican", "carry-on", "case")))
+        // Codex on #263: plurals on either side.
+        assertFalse(looksLikeAccessory("DeWalt DCB205 battery", setOf("batteries")))
+        assertFalse(looksLikeAccessory("DeWalt 20V batteries 2-pack", setOf("battery")))
+
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Apple iPhone 13 256GB", "https://www.ebay.com/itm/1", "ebay", 420.0))
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro leather case", "https://www.ebay.com/itm/2", "ebay", 25.0))
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro for parts, cracked", "https://www.ebay.com/itm/3", "ebay", 90.0))
+        listOf("e1", "e2", "e3").forEach { store.setVerdict(it, Verdict.NEAR_MATCH, "another model") }
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro 128GB tested working, sold as-is", "https://www.ebay.com/itm/4", "ebay", 400.0))
+        store.setVerdict("e4", Verdict.NEAR_MATCH, "another model")
+        val comps = otherModelComps(store, itemBrand = "Apple", itemWords = phone)
+        assertEquals(listOf("https://www.ebay.com/itm/1", "https://www.ebay.com/itm/4"), comps.map { it.sourceUrl })
+    }
+
+    @Test
+    fun aMatchWhosePageIsGoneIsNotListedAsWaitingForAPrice() {
+        // Rich's Dec 27 run: a gone Mercari listing showed under "1 match without a usable price".
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony TV Remote Control Bravia Sync RM-YD028", "https://www.mercari.com/us/item/m9", "mercari"))
+        store.update("e1") { it.copy(snippet = it.snippet + "\nThis listing is gone: the site answered HTTP 410 (page not found), so it was sold or removed.") }
+        store.setVerdict("e1", Verdict.MATCH, "same kind")
+
+        assertTrue(unusableMatches(store, listOf("e1"), emptyList()).isEmpty())
+    }
+
+    @Test
     fun onlyAnAmountThatReadsAsTheListingPriceCounts() {
         fun amount(
             title: String,
