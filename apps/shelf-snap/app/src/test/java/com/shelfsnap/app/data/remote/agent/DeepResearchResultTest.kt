@@ -133,6 +133,10 @@ class DeepResearchResultTest {
         assertFalse(looksLikeAccessory("Apple iPhone 13 Pro 256GB with charger", phone))
         assertFalse(looksLikeAccessory("Sony remote with 2 AAA batteries", setOf("remote", "control")))
         assertFalse(looksLikeAccessory("Sony RMF-TX810U Remote batteries included", setOf("remote", "control")))
+        // Codex on #263: an accessory named as missing.
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill no battery", setOf("cordless", "drill")))
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill, charger not included", setOf("cordless", "drill")))
+        assertFalse(looksLikeAccessory("DeWalt DCD771 drill tool only, battery sold separately", setOf("cordless", "drill")))
         assertFalse(looksLikeAccessory("Coach Tabby shoulder bag with strap", setOf("tabby", "shoulder", "bag")))
         assertTrue(looksLikeAccessory("Replacement strap for Coach Tabby", setOf("tabby", "shoulder", "bag")))
         // A case is the item itself when the item is a case.

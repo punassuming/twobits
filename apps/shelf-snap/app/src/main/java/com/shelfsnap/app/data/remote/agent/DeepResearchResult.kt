@@ -273,10 +273,14 @@ internal fun singular(word: String): String {
     }
 }
 
-private val COMES_WITH = Regex("""(?i)(?:\bwith|\bw/|\bincludes?|\bincluding|\bincl\.?|\band|\+|&|,)\s*(?:\S+\s+){0,2}$""")
+// "with batteries", "no battery", "without charger": the accessory is named as present or missing,
+// not sold (Codex on #263).
+private val COMES_WITH =
+    Regex("""(?i)(?:\bwith|\bw/o?|\bincludes?|\bincluding|\bincl\.?|\band|\bno|\bwithout|\bminus|\bmissing|\+|&|,)\s*(?:\S+\s+){0,2}$""")
 
 // "Remote, batteries included" (Codex on #263).
-private val INCLUDED_AFTER = Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:included|incl\.?|inc\.?)(?:\b|$)""")
+private val INCLUDED_AFTER =
+    Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:not\s+)?(?:included|incl\.?|inc\.?|sold\s+separately|missing)(?:\b|$)""")
 
 /** A listing sold broken or for parts, whose price says little about a working one. */
 private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|not working|parts only|broken|as[- ]is)\b""")
