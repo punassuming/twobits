@@ -8,6 +8,8 @@
 
 ### Fixes
 
+**Item condition and save buttons** — tapping a condition (Excellent, Good, Fair, Poor), Save draft or Confirm on an item now visibly takes effect
+
 ## 1.34.14 (2026-12-26)
 
 ### Features

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -109,6 +110,24 @@ class ShelfSnapScreensTest {
     }
 
     @Test
+    fun conditionChipsAndFooterButtonsWorkOnItemDetail() {
+        // Dec 27 phone report: the condition chips and the Save draft / Confirm bar did nothing.
+        seedItem()
+        launch(route = "item_detail/$ITEM_ID")
+        waitForText("Excellent")
+
+        composeRule.onNodeWithText("Excellent").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        screenshot("shelfsnap-item-detail-condition-tapped")
+
+        composeRule.onNodeWithText("Save draft").performClick()
+        waitForItem { it.condition == Condition.EXCELLENT && it.isDraft }
+
+        composeRule.onNodeWithText("Confirm").performClick()
+        waitForItem { it.condition == Condition.EXCELLENT && !it.isDraft }
+    }
+
+    @Test
     fun marketResearchRendersSeededComps() {
         seedItem()
         launch(route = "market_research/$ITEM_ID")
@@ -199,6 +218,13 @@ class ShelfSnapScreensTest {
         } catch (e: ComposeTimeoutException) {
             scenario?.saveScreenshot("failed-wait-${text.take(24).replace(Regex("[^A-Za-z0-9]+"), "-")}")
             throw e
+        }
+    }
+
+    private fun waitForItem(condition: (ItemEntity) -> Boolean) {
+        composeRule.waitUntil(WAIT_MS) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            runBlocking { itemDao.getById(ITEM_ID) }?.let(condition) == true
         }
     }
 
