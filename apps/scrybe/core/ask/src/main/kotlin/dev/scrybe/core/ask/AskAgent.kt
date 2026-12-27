@@ -5,6 +5,7 @@ import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentHarness
 import com.twobits.agent.AgentRunRequest
 import com.twobits.agent.AgentRunResult
+import com.twobits.agent.ChatTurn
 import com.twobits.agent.ModelAdapter
 import com.twobits.agent.ModelHttpException
 import com.twobits.agent.ModelPrice
@@ -27,6 +28,18 @@ data class AskRequest(
     val maxCostUsd: Double,
     val zone: ZoneId = ZoneId.systemDefault(),
     val now: Instant = Instant.now(),
+    /** The conversation so far, oldest first; empty for a new conversation. */
+    val history: List<ChatTurn> = emptyList(),
+)
+
+/** A task Ask added during a run, shown under its answer. */
+data class AskAddedTask(
+    val id: String,
+    val text: String,
+    val recordingId: String,
+    val recordingTitle: String,
+    val assignee: String?,
+    val dueLabel: String?,
 )
 
 /**
@@ -50,6 +63,8 @@ data class AskResult(
     val toolCalls: Int,
     val durationMs: Long,
     val stopReason: StopReason,
+    /** Tasks the run added, whether or not it went on to answer; they're saved either way. */
+    val addedTasks: List<AskAddedTask> = emptyList(),
 )
 
 /**
@@ -72,10 +87,18 @@ class AskAgent(
             AgentRunRequest(
                 systemPrompt = systemPrompt(request.now, request.zone),
                 userMessage = request.question.trim(),
-                tools = listOf(SearchTranscriptsTool(run), ReadTranscriptTool(run), ListRecordingsTool(run), ListTasksTool(run)),
+                tools =
+                    listOf(
+                        SearchTranscriptsTool(run),
+                        ReadTranscriptTool(run),
+                        ListRecordingsTool(run),
+                        ListTasksTool(run),
+                        CreateTaskTool(run),
+                    ),
                 finishSpec = FINISH_SPEC,
                 budget = budget(request.maxCostUsd),
                 modelPrice = request.modelPrice,
+                history = request.history,
             )
         val result = AgentHarness(adapter, clock).run(agentRequest, onProgress = onProgress)
         val answer = if (result.finished) result.finish?.let { checkedAnswer(it, result, run) } else null
@@ -88,6 +111,7 @@ class AskAgent(
             toolCalls = result.toolCalls,
             durationMs = result.durationMs,
             stopReason = result.stopReason,
+            addedTasks = run.addedTasks(),
         )
     }
 
@@ -183,6 +207,15 @@ class AskAgent(
                 - Use read_transcript to see what was said around a passage, for example who decided something.
                 - Use list_recordings for "when" and "which day" questions, and list_tasks for to-dos.
                 - Stop searching once you can answer, and call finish within a few steps.
+                - Earlier questions and answers in this conversation may come before the new message. Use them to
+                  understand follow-ups ("that meeting", "who owns it"), but find what you state with the tools again.
+
+                Adding tasks:
+                - Call create_task only when the user asks you to add, create or note tasks or to-dos. Never add one
+                  just because a recording mentions something to do.
+                - Each task belongs to the recording it came from: use that recording's ref. Check list_tasks first
+                  and don't add a task that's already there.
+                - Say in your answer which tasks you added; the user sees them listed under it.
 
                 Rules for the answer:
                 - Put the evidence ids each claim rests on in square brackets right after it, like [e3] or [e3, e5].

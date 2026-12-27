@@ -4,6 +4,12 @@
 
 ### Features
 
+**Ask** — follow-up questions now build on the conversation, and Ask can add tasks when you ask it to:
+* each question goes with the last few questions and answers, so "who owns that?" knows what "that" is
+* New conversation, at the top, starts over without the earlier questions
+* ask it to add or note to-dos and it adds them as tasks to the recording they came from, listed under the answer
+* it won't add a task that's already open on that recording, or more than 5 in one answer
+
 **Search by meaning** — recordings are now embedded ahead of time, so searches and Ask don't wait for it:
 * new and changed recordings are embedded a few seconds after they're transcribed, and the rest catch up when the app starts
 * AI configuration › Search by meaning shows how many recordings are embedded, with an Embed all now button and progress

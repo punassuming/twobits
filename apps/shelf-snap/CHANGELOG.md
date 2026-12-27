@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet
+
 * shared design gains a helper that lets a screen resize with the keyboard; Shelf Snap doesn't use it yet
 
 ### Fixes

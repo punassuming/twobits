@@ -12,6 +12,7 @@ import dev.scrybe.core.database.PersonDao
 import dev.scrybe.core.database.RecordingSessionDao
 import dev.scrybe.core.database.RecordingSessionEntity
 import dev.scrybe.core.database.SessionTaskDao
+import dev.scrybe.core.database.SessionTaskEntity
 import dev.scrybe.core.database.SpeakerSegmentDao
 import dev.scrybe.core.database.TranscriptDao
 import dev.scrybe.core.localai.SearchByMeaning
@@ -24,10 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.inject.Inject
 
 /**
- * The Scrybe database and search by meaning as Ask's tools see them. Reads only.
+ * The Scrybe database and search by meaning as Ask's tools see them. Reads, and adds a task when asked.
  *
  * Passages come from the same vectors (and on-phone cache) as the Capture screen's search by
  * meaning, so the library is described to it exactly as Capture describes it: every recording,
@@ -149,6 +151,27 @@ class RoomAskLibrary
                         isDone = task.isDone,
                     )
                 }
+            }
+
+        override suspend fun addTask(
+            recordingId: String,
+            text: String,
+            assignee: String?,
+            dueLabel: String?,
+        ): AskTask? =
+            withContext(Dispatchers.IO) {
+                if (sessionDao.getSessionByIdOnce(recordingId) == null) return@withContext null
+                val entity =
+                    SessionTaskEntity(
+                        id = UUID.randomUUID().toString(),
+                        sessionId = recordingId,
+                        text = text,
+                        assignee = assignee,
+                        dueLabel = dueLabel,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                taskDao.insertTasks(listOf(entity))
+                AskTask(entity.id, recordingId, text, assignee, dueLabel, isDone = false)
             }
 
         private suspend fun transcriptTexts(): Map<String, String> =

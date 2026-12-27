@@ -2,6 +2,7 @@ package dev.scrybe.feature.ask
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.agent.ChatTurn
 import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
@@ -69,11 +70,14 @@ class AskViewModel
             val trimmed = question.trim()
             if (trimmed.length < MIN_QUESTION_CHARS || _uiState.value.isRunning) return
             val exchange = AskExchange(UUID.randomUUID().toString(), trimmed, progress = "Getting started")
+            // The conversation so far goes with the question, so a follow-up reads in context
+            // (Rich, Dec 27). New conversation clears it.
+            val history = historyOf(_uiState.value.exchanges)
             _uiState.update { it.copy(exchanges = it.exchanges + exchange) }
             job =
                 viewModelScope.launch {
                     try {
-                        run(exchange.id, trimmed)
+                        run(exchange.id, trimmed, history)
                     } catch (e: CancellationException) {
                         update(exchange.id) { it.copy(failure = "Stopped.") }
                         throw e
@@ -89,9 +93,17 @@ class AskViewModel
             job?.cancel()
         }
 
+        /** Starts over: the earlier questions and answers are cleared and no longer sent. */
+        fun newConversation() {
+            job?.cancel()
+            job = null
+            _uiState.update { it.copy(exchanges = emptyList()) }
+        }
+
         private suspend fun run(
             id: String,
             question: String,
+            history: List<ChatTurn>,
         ) {
             val route = routeResolver.resolve()
             _uiState.update { it.copy(routeLabel = route.label, canAsk = route !is AskRoute.Unavailable) }
@@ -121,7 +133,7 @@ class AskViewModel
                 }
             val result =
                 agent.ask(
-                    AskRequest(question, library, setup.price, setup.maxCostUsd),
+                    AskRequest(question, library, setup.price, setup.maxCostUsd, history = history),
                     OpenAiResponsesAdapter(setup.config, client),
                     onProgress = { label -> update(id) { it.copy(progress = label) } },
                 )

@@ -18,6 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -48,6 +49,13 @@ internal class AskRunContext(
     private val recordingsMutex = Mutex()
     private var recordingsCache: List<AskRecording>? = null
     private val transcriptCache = ConcurrentHashMap<String, List<AskPassage>>()
+    private val added = Collections.synchronizedList(ArrayList<AskAddedTask>())
+
+    fun recordAdded(task: AskAddedTask) {
+        added += task
+    }
+
+    fun addedTasks(): List<AskAddedTask> = synchronized(added) { added.toList() }
 
     fun refFor(recordingId: String): String =
         synchronized(refLock) {
@@ -439,6 +447,75 @@ internal class ListTasksTool(
     companion object {
         const val NAME = "list_tasks"
         const val MAX_RESULTS = 25
+    }
+}
+
+/**
+ * Adds a task to a recording when you ask Ask to (Rich, Dec 27: the harness should be able to make
+ * tasks from its reasoning). The task is saved straight away, like one added by hand, and listed
+ * under the answer so you can see what was added.
+ */
+internal class CreateTaskTool(
+    private val run: AskRunContext,
+) : AgentTool {
+    override val spec =
+        ToolSpec(
+            name = NAME,
+            description =
+                "Add an open task (to-do) to a recording, only when the user asks for tasks to be added. " +
+                    "Returns an evidence id for the new task.",
+            parameters =
+                Schema.obj(
+                    mapOf(
+                        "recording" to Schema.string("The recording ref the task comes from, such as r2"),
+                        "task" to Schema.string("The task, as a short instruction"),
+                        "assignee" to Schema.string("Optional: who should do it"),
+                        "due" to Schema.string("Optional: when it's due, as said, e.g. Friday"),
+                    ),
+                    listOf("recording", "task"),
+                ),
+        )
+
+    override fun progressLabel(args: JsonObject): String = "Adding a task"
+
+    override suspend fun call(
+        args: JsonObject,
+        context: ToolContext,
+    ): ToolOutcome {
+        val ref = args.stringArg("recording")
+        val recordingId = run.idForRef(ref) ?: return ToolOutcome.Failed("Unknown recording ref $ref; use a ref a tool returned", retryable = true)
+        val text =
+            args
+                .stringArg("task")
+                ?.trim()
+                ?.take(MAX_TASK_CHARS)
+                ?.takeIf { it.isNotEmpty() } ?: return ToolOutcome.Failed("task is required", retryable = true)
+        if (run.addedTasks().size >= MAX_TASKS_PER_RUN) {
+            return ToolOutcome.Failed("At most $MAX_TASKS_PER_RUN tasks can be added in one answer", retryable = false)
+        }
+        val existing = run.library.tasks().firstOrNull { it.recordingId == recordingId && !it.isDone && it.text.equals(text, ignoreCase = true) }
+        if (existing != null) return ToolOutcome.Failed("That task is already open on this recording", retryable = false)
+        val recording = run.recording(recordingId) ?: return ToolOutcome.Failed("Unknown recording ref $ref", retryable = true)
+        val assignee = args.stringArg("assignee")?.trim()?.takeIf { it.isNotEmpty() }
+        val due = args.stringArg("due")?.trim()?.takeIf { it.isNotEmpty() }
+        val task =
+            run.library.addTask(recordingId, text, assignee, due)
+                ?: return ToolOutcome.Failed("Tasks can't be added here", retryable = false)
+        run.recordAdded(AskAddedTask(task.id, task.text, recording.id, recording.title, task.assignee, task.dueLabel))
+        val record = run.addTask(context.evidence, NAME, task, recording)
+        val result =
+            JsonObject().apply {
+                addProperty("id", record.id)
+                addProperty("added", task.text)
+                addProperty("recording", run.refFor(recording.id))
+            }
+        return ToolOutcome.Ok(result, "Added a task to ${recording.title}")
+    }
+
+    companion object {
+        const val NAME = "create_task"
+        const val MAX_TASKS_PER_RUN = 5
+        const val MAX_TASK_CHARS = 200
     }
 }
 

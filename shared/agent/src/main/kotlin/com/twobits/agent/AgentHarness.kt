@@ -28,7 +28,7 @@ class AgentHarness(
     ): AgentRunResult {
         val state = RunState(request, clock, onEvent)
         val specs = request.tools.map { it.spec } + RECORD_EVIDENCE_SPEC + request.finishSpec
-        val conversation = adapter.start(request.systemPrompt, request.userMessage, specs)
+        val conversation = adapter.start(request.systemPrompt, userMessageWithHistory(request.userMessage, request.history), specs)
         return try {
             loop(state, conversation, ToolContext(request.evidence, onProgress))
         } catch (e: CancellationException) {
