@@ -6,9 +6,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +22,8 @@ import dev.scrybe.android.MainActivity
 import dev.scrybe.android.testing.saveScreenshot
 import dev.scrybe.core.database.RecordingSessionDao
 import dev.scrybe.core.database.RecordingSessionEntity
+import dev.scrybe.core.database.SessionTaskDao
+import dev.scrybe.core.database.SessionTaskEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -47,6 +52,8 @@ class ScrybeScreensTest {
     val composeRule = createEmptyComposeRule()
 
     @Inject lateinit var recordingSessionDao: RecordingSessionDao
+
+    @Inject lateinit var sessionTaskDao: SessionTaskDao
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -89,6 +96,33 @@ class ScrybeScreensTest {
 
         tapTab("Capture")
         waitForText("Start with a confident first recording")
+    }
+
+    @Test
+    fun openTaskBannerOpensTasks() {
+        seedSession()
+        runBlocking {
+            sessionTaskDao.insertTasks(
+                listOf(SessionTaskEntity(id = "ui-fixture-task", sessionId = SESSION_ID, text = TASK_TEXT, createdAt = FIXED_TIME)),
+            )
+        }
+        renders("capture", "1 open task across your sessions", "scrybe-task-banner")
+
+        composeRule.onNode(hasText("1 open task across your sessions")).performClick()
+        waitForText(TASK_TEXT)
+    }
+
+    @Test
+    fun searchShowsHowToTurnOnSearchByMeaning() {
+        seedSession()
+        renders("capture", SESSION_TITLE, "scrybe-search-meaning-off")
+
+        composeRule.onNode(hasContentDescription("Search sessions")).performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("roadmap")
+        waitForText("Only word matches")
+
+        composeRule.onNode(hasText("Set up")).performClick()
+        waitForText("not only the words you type")
     }
 
     @Test
@@ -191,6 +225,7 @@ class ScrybeScreensTest {
         const val WAIT_MS = 10_000L
         const val SESSION_ID = "ui-fixture-session"
         const val SESSION_TITLE = "Product planning interview"
+        const val TASK_TEXT = "Send the roadmap draft to the design team"
         const val FIXED_TIME = 1_735_689_600_000L
     }
 }

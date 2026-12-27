@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.repository.AddResult
+import com.twobits.pricedrop.data.repository.SearchProblem
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
@@ -26,6 +27,8 @@ sealed interface SearchUiState {
 
     data class Results(
         val items: List<SearchResult>,
+        /** True when nothing matched closely and [items] are the nearest results instead. */
+        val closeMatchesOnly: Boolean = false,
     ) : SearchUiState
 
     data class UrlConfirm(
@@ -75,9 +78,12 @@ class SearchViewModel
             if (q.isBlank()) return
             searchJob?.cancel()
             uiState.value = SearchUiState.Loading
+            // A link shared from another app often comes with its title in front ("Garmin fēnix
+            // 8 Pro | Garmin https://…"), or without https://; either way it's a link, not a name.
+            val url = productUrlIn(q)
             searchJob =
-                if (q.startsWith("http://") || q.startsWith("https://")) {
-                    viewModelScope.launch { readUrl(q) }
+                if (url != null) {
+                    viewModelScope.launch { readUrl(url) }
                 } else {
                     viewModelScope.launch { searchByName(q) }
                 }
@@ -95,15 +101,16 @@ class SearchViewModel
             // can't, and makes the watch follow that page whatever site it is on (Rich, Dec 26).
             val page = runCatching { pageReader.read(url) }.getOrNull()
             currentCoroutineContext().ensureActive()
+            val pageTitle =
+                page
+                    ?.data
+                    ?.title
+                    ?.substringBefore(" | ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
             val pagePrice = page?.usdPrice()
             if (pagePrice != null) {
-                val title =
-                    page.data
-                        ?.title
-                        ?.substringBefore(" | ")
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() } ?: url
-                uiState.value = SearchUiState.UrlConfirm(url = url, title = title, price = pagePrice, followsPage = true)
+                uiState.value = SearchUiState.UrlConfirm(url = url, title = pageTitle ?: url, price = pagePrice, followsPage = true)
                 return
             }
             val pageContent = runCatching { api.readPage(url) }.getOrDefault("")
@@ -116,34 +123,50 @@ class SearchViewModel
                 }
             currentCoroutineContext().ensureActive()
             uiState.value =
-                if (extracted == null || extracted.first == PriceDropApiClient.URL_FALLBACK_TITLE) {
-                    // Don't offer to track a nameless, priceless placeholder.
-                    SearchUiState.Error(URL_READ_FAILED_MESSAGE)
-                } else {
-                    SearchUiState.UrlConfirm(url = url, title = extracted.first, price = extracted.second)
+                when {
+                    extracted != null && extracted.first != PriceDropApiClient.URL_FALLBACK_TITLE ->
+                        SearchUiState.UrlConfirm(url = url, title = extracted.first, price = extracted.second)
+
+                    // The page opened on the phone but showed no price it could read: still
+                    // trackable, and each check reads the page again (Rich: watch any page).
+                    pageTitle != null && page.botCheck == null && !page.gone ->
+                        SearchUiState.UrlConfirm(url = url, title = pageTitle, price = null, followsPage = true)
+
+                    // Don't offer to track a nameless, priceless placeholder; say what went wrong.
+                    page?.botCheck != null -> SearchUiState.Error(URL_BOT_CHECK_MESSAGE)
+                    page?.gone == true -> SearchUiState.Error(URL_GONE_MESSAGE)
+                    else -> SearchUiState.Error(URL_READ_FAILED_MESSAGE)
                 }
         }
 
         private suspend fun searchByName(q: String) {
-            val outcome = runCatching { watchlistRepo.searchProducts(q) }
+            val outcome = runCatching { watchlistRepo.searchProductsWithStatus(q) }
             currentCoroutineContext().ensureActive()
             outcome
-                .onSuccess { hits ->
+                .onSuccess { found ->
+                    val problem = found.problem
+                    if (problem != null) {
+                        uiState.value = SearchUiState.Error(messageFor(problem))
+                        return@onSuccess
+                    }
+                    val hits = found.hits
                     uiState.value =
                         SearchUiState.Results(
-                            hits.map {
-                                SearchResult(
-                                    title = it.title,
-                                    price = it.price,
-                                    source = it.source,
-                                    url = it.url,
-                                    canonicalProductId = it.canonicalProductId,
-                                    identity = it.identity,
-                                    imageUrl = it.imageUrl,
-                                    confidence = it.confidence,
-                                    offers = it.offers,
-                                )
-                            },
+                            closeMatchesOnly = found.closeMatchesOnly,
+                            items =
+                                hits.map {
+                                    SearchResult(
+                                        title = it.title,
+                                        price = it.price,
+                                        source = it.source,
+                                        url = it.url,
+                                        canonicalProductId = it.canonicalProductId,
+                                        identity = it.identity,
+                                        imageUrl = it.imageUrl,
+                                        confidence = it.confidence,
+                                        offers = it.offers,
+                                    )
+                                },
                         )
                 }.onFailure { e ->
                     uiState.value = SearchUiState.Error(e.message ?: "Search failed. Please try again.")
@@ -232,6 +255,51 @@ class SearchViewModel
         companion object {
             const val URL_READ_FAILED_MESSAGE =
                 "Couldn't read that page. Try a different link, or search by product name."
+
+            const val URL_BOT_CHECK_MESSAGE =
+                "That site showed a robot check instead of the product, so PriceDrop couldn't read it. " +
+                    "Try the product's page on another store, or search by name."
+
+            const val URL_GONE_MESSAGE = "That page says the product is gone. Try a different link, or search by name."
+
+            const val NO_SEARCH_SERVICE_MESSAGE =
+                "Search by name needs a shopping search service. Add a Serper.dev or SearchAPI.io key " +
+                    "in Settings › Services, or paste the product's link here instead."
+
+            const val PRO_SEARCH_UNAVAILABLE_MESSAGE =
+                "PriceDrop Pro's search service isn't available yet, so search by name can't run. " +
+                    "Paste the product's link here instead, or add your own search key in Settings › Services."
+
+            /** What to tell you when a search by name couldn't run, as plainly as the cause allows. */
+            fun messageFor(problem: SearchProblem): String =
+                when (problem) {
+                    SearchProblem.NoService -> NO_SEARCH_SERVICE_MESSAGE
+                    SearchProblem.ProUnavailable -> PRO_SEARCH_UNAVAILABLE_MESSAGE
+                    is SearchProblem.ServicesFailed -> {
+                        val said = problem.messages.take(2).joinToString(" · ")
+                        "The search services didn't answer" + (if (said.isBlank()) "." else ": $said.") +
+                            " Check your keys in Settings › Services, or paste the product's link instead."
+                    }
+                }
+
+            private val URL_IN_TEXT = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+
+            // "www.example.com/p/123" or "example.com/item/123": a host with a dot, then a path.
+            private val SCHEMELESS_URL = Regex("""^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S*$""", RegexOption.IGNORE_CASE)
+
+            /**
+             * The product link in what was typed or pasted, or null when it's a name to search:
+             * the first http(s) address anywhere in the text (shares put a title in front), or the
+             * whole text when it is a bare address like www.example.com/p/123.
+             */
+            fun productUrlIn(text: String): String? {
+                val trimmed = text.trim()
+                URL_IN_TEXT.find(trimmed)?.let { match ->
+                    return match.value.trimEnd('.', ',', ';', ')', ']', '!', '?')
+                }
+                if (' ' !in trimmed && SCHEMELESS_URL.matches(trimmed)) return "https://$trimmed"
+                return null
+            }
 
             const val LIMIT_MESSAGE =
                 "Free plan tracks up to 3 active products. Remove one or upgrade to " +

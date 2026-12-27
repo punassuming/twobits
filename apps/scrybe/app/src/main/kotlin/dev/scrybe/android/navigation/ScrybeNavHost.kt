@@ -20,6 +20,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.twobits.debuglogui.DebugLogScreen
 import com.twobits.design.TwoBitsMotion
 import com.twobits.design.components.TwoBitsBottomBarItem
@@ -54,7 +55,13 @@ sealed class Screen(
 
     object Tasks : Screen("tasks")
 
-    object AiConfig : Screen("ai_config")
+    object AiConfig : Screen("ai_config?tab={tab}") {
+        /** AI configuration as Settings opens it, on its Configuration tab. */
+        const val PLAIN_ROUTE = "ai_config"
+
+        /** AI configuration on its Models tab, where search by meaning's model is downloaded. */
+        const val MODELS_ROUTE = "ai_config?tab=models"
+    }
 
     object DebugLog : Screen("debug_log")
 
@@ -147,6 +154,8 @@ fun ScrybeNavHost(
                     navController.navigate(Screen.SessionDetail.createRoute(sessionId))
                 },
                 onNavigateToAsk = { navController.navigate(Screen.Ask.route) },
+                onNavigateToTasks = { navController.navigateToTab(Screen.Tasks.route) },
+                onSetUpSearchByMeaning = { navController.navigate(Screen.AiConfig.MODELS_ROUTE) },
                 onRecordingViewShownChange = onRecordingViewShownChange,
             )
         }
@@ -181,7 +190,7 @@ fun ScrybeNavHost(
                 onNavigateBack = null,
                 onNavigateToFileManager = { navController.navigate(Screen.FileManager.route) },
                 onNavigateToProfiles = { navController.navigateToTab(Screen.Profiles.route) },
-                onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.route) },
+                onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.PLAIN_ROUTE) },
                 onNavigateToWhatsNew = { navController.navigate(Screen.WhatsNew.route) },
                 onNavigateToPeople = { navController.navigate(Screen.People.route) },
                 onNavigateToPro = { navController.navigate(Screen.Pro.route) },
@@ -190,8 +199,18 @@ fun ScrybeNavHost(
                 onNavigateToDebugLog = { navController.navigate(Screen.DebugLog.route) },
             )
         }
-        composable(Screen.AiConfig.route) {
+        composable(
+            Screen.AiConfig.route,
+            arguments =
+                listOf(
+                    navArgument("tab") {
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+        ) { backStackEntry ->
             AIConfigScreen(
+                initialTab = if (backStackEntry.arguments?.getString("tab") == "models") 1 else 0,
                 onBack = { navController.popBackStack() },
                 onNavigateToFileManager = { navController.navigate(Screen.FileManager.route) },
             )
@@ -216,7 +235,7 @@ fun ScrybeNavHost(
                     when (target) {
                         "settings" -> navController.navigateToTab(Screen.Settings.route)
                         "profiles" -> navController.navigateToTab(Screen.Profiles.route)
-                        "ai_config" -> navController.navigate(Screen.AiConfig.route)
+                        "ai_config" -> navController.navigate(Screen.AiConfig.PLAIN_ROUTE)
                         else -> Unit
                     }
                 },

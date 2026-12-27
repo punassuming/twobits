@@ -82,14 +82,14 @@ class CaptureViewModel
             meaningSearchJob?.cancel()
             val trimmed = query.trim()
             if (trimmed.length < MIN_MEANING_QUERY_CHARS) {
-                _uiState.value = _uiState.value.copy(meaningMatchIds = emptyList())
+                _uiState.value = _uiState.value.copy(meaningMatchIds = emptyList(), meaningSearchOff = false)
                 return
             }
             meaningSearchJob =
                 viewModelScope.launch {
                     delay(MEANING_SEARCH_DEBOUNCE_MS)
                     if (!meaningSearch.isAvailable()) {
-                        _uiState.value = _uiState.value.copy(meaningMatchIds = emptyList())
+                        _uiState.value = _uiState.value.copy(meaningMatchIds = emptyList(), meaningSearchOff = true)
                         return@launch
                     }
                     val recordings =
@@ -102,7 +102,7 @@ class CaptureViewModel
                             )
                         }
                     val matches = meaningSearch.rank(trimmed, recordings).orEmpty()
-                    _uiState.value = _uiState.value.copy(meaningMatchIds = matches)
+                    _uiState.value = _uiState.value.copy(meaningMatchIds = matches, meaningSearchOff = false)
                 }
         }
 

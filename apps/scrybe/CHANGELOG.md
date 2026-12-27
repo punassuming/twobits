@@ -6,7 +6,11 @@
 
 ### Improvements
 
+**Search by meaning** — searching recordings now says when search by meaning isn't set up, with a Set up button that opens AI configuration's Models tab
+
 ### Fixes
+
+**Tasks banner** — tapping "open tasks across your sessions" on the recordings list now opens Tasks
 
 ## 1.55.7 (2026-12-26)
 

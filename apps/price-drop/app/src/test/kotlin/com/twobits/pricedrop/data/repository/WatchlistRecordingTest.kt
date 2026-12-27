@@ -25,7 +25,9 @@ import com.twobits.pricedrop.domain.product.ProductCandidate
 import com.twobits.pricedrop.domain.product.ProductDiscoveryResult
 import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
+import com.twobits.pricedrop.domain.product.ProviderDiagnostic
 import com.twobits.pricedrop.domain.product.ProviderRef
+import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
@@ -321,6 +323,46 @@ class WatchlistRecordingTest {
         }
         helper.close()
     }
+
+    @Test
+    fun `search with no service says so`() =
+        runTest {
+            discoveryReturns()
+
+            assertEquals(SearchProblem.NoService, repo.searchProductsWithStatus("fenix 9 pro").problem)
+        }
+
+    @Test
+    fun `search through Pro that fails says Pro is unavailable`() =
+        runTest {
+            coEvery { discovery.discover(any()) } returns
+                ProductDiscoveryResult(
+                    query = "q",
+                    target = ProductIdentity(),
+                    products = emptyList(),
+                    providerDiagnostics = listOf(ProviderDiagnostic(PRO_GATEWAY_ID, ProviderStatus.ERROR, 10, 0, "HTTP 404")),
+                )
+
+            assertEquals(SearchProblem.ProUnavailable, repo.searchProductsWithStatus("fenix 9 pro").problem)
+        }
+
+    @Test
+    fun `search with only close matches returns them, marked`() =
+        runTest {
+            coEvery { discovery.discover(any()) } returns
+                ProductDiscoveryResult(
+                    query = "q",
+                    target = ProductIdentity(),
+                    products = emptyList(),
+                    providerDiagnostics = listOf(ProviderDiagnostic("serper", ProviderStatus.SUCCESS, 10, 1)),
+                    looseMatches = listOf(resolved("Garmin fenix 8 Pro", MatchClassification.UNRELATED)),
+                )
+
+            val outcome = repo.searchProductsWithStatus("fenix 9 pro")
+
+            assertTrue(outcome.closeMatchesOnly)
+            assertEquals(listOf("Garmin fenix 8 Pro"), outcome.hits.map { it.title })
+        }
 
     private fun discoveryReturns(vararg products: ResolvedProduct) {
         coEvery { discovery.discover(any()) } returns

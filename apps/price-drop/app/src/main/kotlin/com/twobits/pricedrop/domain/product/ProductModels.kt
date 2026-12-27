@@ -156,4 +156,10 @@ data class ProductDiscoveryResult(
     val target: ProductIdentity,
     val products: List<ResolvedProduct>,
     val providerDiagnostics: List<ProviderDiagnostic>,
+    /**
+     * Results the match check set aside as too far from the query, though nothing in them
+     * contradicts it (no other capacity, colour or identifier). Search shows these as close
+     * matches when nothing else came back, so you can pick or skip them yourself.
+     */
+    val looseMatches: List<ResolvedProduct> = emptyList(),
 )

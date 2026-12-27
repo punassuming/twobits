@@ -13,6 +13,22 @@ class ProductResolverTest {
     private val resolver = ProductResolver()
 
     @Test
+    fun `accents in a title don't hide a match`() {
+        val result = resolver.assess(ProductSearchRequest("garmin fenix 8 pro"), candidate("Garmin fēnix® 8 Pro Solar 47mm"))
+
+        assertTrue(result.classification != MatchClassification.UNRELATED)
+    }
+
+    @Test
+    fun `a lone model number counts toward the match`() {
+        val right = resolver.assess(ProductSearchRequest("fenix 9 pro"), candidate("Garmin fēnix 9 Pro"))
+        val wrong = resolver.assess(ProductSearchRequest("fenix 9 pro"), candidate("Garmin fēnix 8 Pro"))
+
+        assertTrue(right.score > wrong.score)
+        assertEquals(MatchClassification.UNRELATED, wrong.classification)
+    }
+
+    @Test
     fun `exact identifier is explainable`() {
         val result =
             resolver.assess(

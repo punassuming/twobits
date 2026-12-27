@@ -64,6 +64,11 @@ class AskViewModel
             val text = input.value.trim()
             if (text.isBlank() || _uiState.value.isLoading) return
             input.value = ""
+            // The chat so far plus this question, built here rather than read back from the
+            // screen's list once the question is saved: that list updates from the database a
+            // moment later, so reading it then sent the model the chat without this question, and
+            // it answered the one before (Rich, Dec 27).
+            val history = chatHistoryFor(_uiState.value.messages, text)
             _uiState.value = _uiState.value.copy(isLoading = true)
             viewModelScope.launch {
                 val isLocal = providerSettings.getFeatureSource(AiFeature.ASK) == ExecutionMode.LOCAL
@@ -78,7 +83,7 @@ class AskViewModel
                             chatMessageDao.insert(ChatMessageEntity(role = "user", content = text))
                             val reply =
                                 runCatching {
-                                    if (isLocal) sendLocal(text) else api.chat(SYSTEM_PROMPT, _uiState.value.messages)
+                                    if (isLocal) sendLocal(text) else api.chat(SYSTEM_PROMPT, history)
                                 }.getOrElse { e ->
                                     "Sorry — I couldn't reach the shopping assistant. ${e.message.orEmpty()}".trim()
                                 }
@@ -124,7 +129,11 @@ class AskViewModel
             const val SYSTEM_PROMPT =
                 "You are PriceDrop's shopping assistant. Help the user find products, compare prices, " +
                     "judge whether a deal is good, and decide what to track. Be concise and factual. " +
-                    "Never claim a coupon works unless it is verified. Indicate when provider coverage is " +
-                    "limited and prefer actionable product suggestions over long prose."
+                    "Always answer the user's latest message; earlier messages are only context, and a " +
+                    "new product question starts a new topic. You can't browse: give only links that " +
+                    "appear in this chat or in live web context below, and never invent links, prices " +
+                    "or stock. When asked for links or live prices you weren't given, say so and suggest " +
+                    "PriceDrop's Search or pasting the product's link there. Never claim a coupon works " +
+                    "unless it is verified. Prefer actionable product suggestions over long prose."
         }
     }

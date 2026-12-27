@@ -111,6 +111,7 @@ private fun LocalBackendUiState.toInfo(
 @Composable
 fun AIConfigScreen(
     onBack: () -> Unit,
+    initialTab: Int = 0,
     onNavigateToFileManager: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     byokViewModel: ByokVendorViewModel = hiltViewModel(),
@@ -138,7 +139,7 @@ fun AIConfigScreen(
     val selectedTransformModel = OpenAiTransformModel.fromApiName(uiState.transformModel)
     val selectedTranscriptionModel = OpenAiTranscriptionModel.fromApiName(uiState.transcriptionModel)
     var showTransformModelPicker by remember { mutableStateOf(false) }
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 1) {
