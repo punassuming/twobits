@@ -288,8 +288,11 @@ private val COMES_WITH =
 private val INCLUDED_AFTER =
     Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:not\s+)?(?:included|incl\.?|inc\.?|sold\s+separately|missing)(?:\b|$)""")
 
-/** A listing sold broken or for parts, whose price says little about a working one. */
-private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|not working|parts only|broken|as[- ]is)\b""")
+/**
+ * A listing sold broken or for parts, whose price says little about a working one. "As-is" and
+ * "broken" alone are left out: "tested working, sold as-is" is a sale term (Codex on #263).
+ */
+private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|parts only|for repair|not working|doesn'?t work|does not work)\b""")
 
 private val ALWAYS_THIRD_PARTY = Regex("""(?i)\b(replica|knock[- ]?off|dupe|aftermarket|third[- ]party|non[- ]oem)\b""")
 

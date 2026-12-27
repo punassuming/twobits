@@ -152,8 +152,10 @@ class DeepResearchResultTest {
         store.add(NewEvidence("seed", "Apple iPhone 13 Pro leather case", "https://www.ebay.com/itm/2", "ebay", 25.0))
         store.add(NewEvidence("seed", "Apple iPhone 13 Pro for parts, cracked", "https://www.ebay.com/itm/3", "ebay", 90.0))
         listOf("e1", "e2", "e3").forEach { store.setVerdict(it, Verdict.NEAR_MATCH, "another model") }
+        store.add(NewEvidence("seed", "Apple iPhone 13 Pro 128GB tested working, sold as-is", "https://www.ebay.com/itm/4", "ebay", 400.0))
+        store.setVerdict("e4", Verdict.NEAR_MATCH, "another model")
         val comps = otherModelComps(store, itemBrand = "Apple", itemWords = phone)
-        assertEquals(listOf("https://www.ebay.com/itm/1"), comps.map { it.sourceUrl })
+        assertEquals(listOf("https://www.ebay.com/itm/1", "https://www.ebay.com/itm/4"), comps.map { it.sourceUrl })
     }
 
     @Test
