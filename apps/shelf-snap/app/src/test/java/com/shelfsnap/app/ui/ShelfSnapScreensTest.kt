@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -116,15 +118,19 @@ class ShelfSnapScreensTest {
         launch(route = "item_detail/$ITEM_ID")
         waitForText("Excellent")
 
-        composeRule.onNodeWithText("Excellent").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.onNode(conditionChip("Good")).assertIsSelected()
+        composeRule.onNode(conditionChip("Excellent")).performScrollTo().performClick()
+        composeRule.onNode(conditionChip("Excellent")).assertIsSelected()
+        composeRule.onNode(conditionChip("Good")).assertIsNotSelected()
         screenshot("shelfsnap-item-detail-condition-tapped")
 
         composeRule.onNodeWithText("Save draft").performClick()
         waitForItem { it.condition == Condition.EXCELLENT && it.isDraft }
+        waitForText("Saved as a draft")
 
         composeRule.onNodeWithText("Confirm").performClick()
         waitForItem { it.condition == Condition.EXCELLENT && !it.isDraft }
+        waitForText("Item confirmed and saved")
     }
 
     @Test
@@ -220,6 +226,9 @@ class ShelfSnapScreensTest {
             throw e
         }
     }
+
+    /** A condition chip: selectable, unlike the same word elsewhere on the page. */
+    private fun conditionChip(label: String) = hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
 
     private fun waitForItem(condition: (ItemEntity) -> Boolean) {
         composeRule.waitUntil(WAIT_MS) {

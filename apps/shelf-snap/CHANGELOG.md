@@ -8,7 +8,7 @@
 
 ### Fixes
 
-**Item condition and save buttons** — tapping a condition (Excellent, Good, Fair, Poor), Save draft or Confirm on an item now visibly takes effect
+**Save draft and Confirm** — on an item's Details tab, both now say "Saved as a draft" or "Item confirmed and saved" when they finish; before, they saved without a word, so a tap looked like it did nothing. The chosen condition chip is also announced as selected to screen readers
 
 ## 1.34.14 (2026-12-26)
 

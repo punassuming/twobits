@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -124,6 +125,19 @@ fun ItemDetailScreen(
         }
     }
     val listedMessage = stringResource(R.string.listings_created)
+    val draftSavedMessage = stringResource(R.string.draft_saved)
+    val confirmedMessage = stringResource(R.string.item_confirmed)
+    // Save draft and Confirm used to save without a word, so a tap looked like it did nothing.
+    LaunchedEffect(uiState.saveResult) {
+        val result = uiState.saveResult ?: return@LaunchedEffect
+        viewModel.clearSaveResult()
+        snackbarHostState.showSnackbar(
+            when (result) {
+                SaveResult.DRAFT_SAVED -> draftSavedMessage
+                SaveResult.CONFIRMED -> confirmedMessage
+            },
+        )
+    }
     LaunchedEffect(uiState.message) {
         if (uiState.message != null) {
             snackbarHostState.showSnackbar(listedMessage)
@@ -709,11 +723,13 @@ private fun ConditionSelector(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
             Condition.entries.forEach { condition ->
                 val color = conditionColor(condition)
                 val active = condition == selected
                 Surface(
+                    selected = active,
+                    onClick = { onSelect(condition) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
                     color =
@@ -723,7 +739,6 @@ private fun ConditionSelector(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                         },
                     border = if (active) BorderStroke(1.dp, color.copy(alpha = 0.5f)) else null,
-                    onClick = { onSelect(condition) },
                 ) {
                     Text(
                         text = condition.name.lowercase().replaceFirstChar { it.uppercase() },

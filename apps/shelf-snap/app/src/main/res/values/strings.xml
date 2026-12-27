@@ -85,6 +85,8 @@
     <string name="tab_market">Market</string>
     <string name="tab_list">List</string>
     <string name="save_draft">Save draft</string>
+    <string name="draft_saved">Saved as a draft</string>
+    <string name="item_confirmed">Item confirmed and saved</string>
 
     <!-- v2: extended item fields -->
     <string name="brand">Brand</string>

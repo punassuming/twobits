@@ -43,6 +43,9 @@ import javax.inject.Inject
 /** Tabs in the v2 item-detail screen. */
 enum class DetailTab { DETAILS, MARKET, LIST }
 
+/** What the last Save draft or Confirm tap did, so the screen can say so. */
+enum class SaveResult { DRAFT_SAVED, CONFIRMED }
+
 data class ItemDetailUiState(
     val item: Item? = null,
     val tab: DetailTab = DetailTab.DETAILS,
@@ -51,6 +54,8 @@ data class ItemDetailUiState(
     val isResearching: Boolean = false,
     val isCrossListing: Boolean = false,
     val isSaved: Boolean = false,
+    /** Set when Save draft or Confirm finishes; the screen reports it once and clears it. */
+    val saveResult: SaveResult? = null,
     val isDeleted: Boolean = false,
     val error: String? = null,
     val message: String? = null,
@@ -428,9 +433,17 @@ class ItemDetailViewModel
             viewModelScope.launch {
                 val updated = edited.copy(isDraft = asDraft, updatedAt = System.currentTimeMillis())
                 repository.update(updated)
-                _uiState.update { it.copy(item = updated, isSaved = true) }
+                _uiState.update {
+                    it.copy(
+                        item = updated,
+                        isSaved = true,
+                        saveResult = if (asDraft) SaveResult.DRAFT_SAVED else SaveResult.CONFIRMED,
+                    )
+                }
             }
         }
+
+        fun clearSaveResult() = _uiState.update { it.copy(saveResult = null) }
 
         /** Cross-lists the item on the given platforms, generating DRAFT listings with copy. */
         fun crossList(platforms: Set<Platform>) {
