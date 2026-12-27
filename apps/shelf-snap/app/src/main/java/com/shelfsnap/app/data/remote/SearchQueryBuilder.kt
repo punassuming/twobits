@@ -189,6 +189,35 @@ private val NOISE_WORDS =
     )
 
 /**
+ * Colours. A listing title often leaves the colour out, so one in the query hides matches: Rich's
+ * Dec 27 run searched `TV Remote Control Black Streaming` for a Sony remote.
+ */
+private val COLOR_WORDS =
+    setOf(
+        "black",
+        "white",
+        "silver",
+        "gray",
+        "grey",
+        "gold",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "pink",
+        "purple",
+        "orange",
+        "brown",
+        "beige",
+        "tan",
+        "navy",
+        "charcoal",
+        "graphite",
+        "titanium",
+        "ivory",
+    )
+
+/**
  * Category words too broad to say what an item is. Rich, Dec 25: "Sony electric is way too
  * generic". They never make up a search's what-it-is words.
  */
@@ -275,7 +304,7 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
+            if (lower in used || lower in NOISE_WORDS || lower in COLOR_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
             used += lower
             keywords += token
         }
@@ -306,7 +335,7 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
             "$descriptor site:ebay.com/itm sold",
             "$descriptor site:mercari.com/us/item",
             "$descriptor site:offerup.com/item",
-            "$descriptor site:craigslist.org",
+            "$descriptor site:$CRAIGSLIST_LISTINGS",
             "$descriptor site:facebook.com/marketplace/item",
         ).map { it.trim() }
     val extraSites = SEARCH_ONLY_SITES.map { "$descriptor site:$it".trim() }
@@ -330,6 +359,12 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
     return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic, extraSites = extraSites)
 }
 
+/**
+ * Craigslist's listing pages: its paths have no fixed prefix, but every listing has `/d/` in it.
+ * A bare `site:craigslist.org` returned 5 search pages out of 8 results (Rich's Dec 27 run).
+ */
+internal const val CRAIGSLIST_LISTINGS = "craigslist.org inurl:/d/"
+
 /** `site:` scopes for the search-only marketplaces' listing pages. */
 private val SEARCH_ONLY_SITES = listOf("poshmark.com/listing", "etsy.com/listing", "swappa.com/listing/view")
 
@@ -338,7 +373,7 @@ private val GENERIC_SITES =
     listOf(
         "mercari.com/us/item",
         "offerup.com/item",
-        "craigslist.org",
+        CRAIGSLIST_LISTINGS,
         "facebook.com/marketplace/item",
         "poshmark.com/listing",
         "etsy.com/listing",

@@ -49,6 +49,8 @@ internal fun DeepResearchSection(
     info: DeepResearchInfo,
     /** The item's model, when it has one: then there's nothing to pick. */
     itemModel: String = "",
+    /** Titles of the listings the price used, whose models are offered too. */
+    compTitles: List<String> = emptyList(),
     canPick: Boolean = false,
     onPickModel: (String) -> Unit = {},
 ) {
@@ -77,7 +79,7 @@ internal fun DeepResearchSection(
                 DeepResearchNote(stringResource(R.string.deep_research_missing_detail, it))
             }
             if (itemModel.isBlank()) {
-                val candidates = remember(info) { candidateModels(info) }
+                val candidates = remember(info, compTitles) { candidateModels(info, compTitles) }
                 if (candidates.size >= 2) ModelPicker(candidates, enabled = canPick, onPick = onPickModel)
             }
             if (info.stoppedAtLimit) DeepResearchNote(stringResource(R.string.deep_research_stopped_at_limit))
@@ -107,7 +109,15 @@ internal fun DeepResearchSection(
                 Text(
                     // toolCalls counts page reads too; the phone test showed "8 extra searches" for
                     // 4 searches and 4 page reads.
-                    text = stringResource(R.string.deep_research_usage, (info.toolCalls - info.pageReads).coerceAtLeast(0), info.pageReads, info.costUsd),
+                    text =
+                        (info.toolCalls - info.pageReads).coerceAtLeast(0).let { searches ->
+                            stringResource(
+                                R.string.deep_research_usage,
+                                pluralStringResource(R.plurals.deep_research_searches, searches, searches),
+                                pluralStringResource(R.plurals.deep_research_pages, info.pageReads, info.pageReads),
+                                info.costUsd,
+                            )
+                        },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

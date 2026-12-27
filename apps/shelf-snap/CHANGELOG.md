@@ -6,7 +6,21 @@
 
 ### Improvements
 
+**Price research** — clearer prices and fewer wrong listings:
+* Searches leave colours out, so a listing that doesn't name the colour still turns up
+* Craigslist searches return listings instead of search pages
+* A universal or "compatible with" remote no longer counts as another model of the brand
+* "Which one is yours?" also offers the models of listings used in the price
+* Each platform's suggested price says how many listings it comes from
+* Under the confidence, a line says what would raise it
+
 ### Fixes
+
+**Market tab** — wording and layout fixes:
+* The Apply buttons beside each platform's price no longer wrap one letter a line
+* A listing whose page is gone no longer also shows as a match without a price
+* The price bar's circle is labelled as the suggested price, and listings in other conditions say they weren't counted
+* Counts read "1 more search" and "1 comparable listing" instead of plural forms
 
 ## 1.34.14 (2026-12-26)
 

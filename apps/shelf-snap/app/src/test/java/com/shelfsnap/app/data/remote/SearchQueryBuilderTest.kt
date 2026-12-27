@@ -42,7 +42,7 @@ class SearchQueryBuilderTest {
         val terms = buildSearchTerms(item)
 
         assertEquals("Sony", terms.identity)
-        assertEquals(listOf("portable", "radio", "Silver", "AM/FM", "carry"), terms.keywords)
+        assertEquals(listOf("portable", "radio", "AM/FM", "carry", "handle"), terms.keywords)
     }
 
     @Test
@@ -78,7 +78,7 @@ class SearchQueryBuilderTest {
                 "ebay.com/itm sold",
                 "mercari.com/us/item",
                 "offerup.com/item",
-                "craigslist.org",
+                "craigslist.org inurl:/d/",
                 "facebook.com/marketplace/item",
             ),
             plan.core.map { it.substringAfter("site:") },
@@ -99,7 +99,7 @@ class SearchQueryBuilderTest {
             listOf(
                 "\"Sony\" Wireless Noise Cancelling site:mercari.com/us/item",
                 "\"Sony\" Wireless Noise Cancelling site:offerup.com/item",
-                "\"Sony\" Wireless Noise Cancelling site:craigslist.org",
+                "\"Sony\" Wireless Noise Cancelling site:craigslist.org inurl:/d/",
                 "\"Sony\" Wireless Noise Cancelling site:facebook.com/marketplace/item",
                 "\"Sony\" Wireless Noise Cancelling site:poshmark.com/listing",
                 "\"Sony\" Wireless Noise Cancelling site:etsy.com/listing",
@@ -157,5 +157,14 @@ class SearchQueryBuilderTest {
         val item = Item(brand = "Café", title = "Café Espresso CE-2000ü machine")
 
         assertEquals("Café CE-2000ü", buildSearchTerms(item).identity)
+    }
+
+    @Test
+    fun coloursStayOutOfTheSearchWords() {
+        // Rich's Dec 27 run searched "TV Remote Control Black Streaming".
+        val item = Item(brand = "Sony", title = "Sony TV Remote Control", description = "Black remote with streaming buttons")
+        val keywords = buildSearchTerms(item).keywords
+        assertTrue("Black" !in keywords)
+        assertTrue("streaming" in keywords)
     }
 }

@@ -14,6 +14,12 @@ import com.shelfsnap.app.data.model.DeepResearchInfo
  */
 internal fun candidateModels(
     info: DeepResearchInfo,
+    /**
+     * Titles of the listings the price used. With no model saved, other models count in the price,
+     * so they belong in the picker too: Rich's Dec 27 run used an RMF-TX810U listing that the
+     * picker left out.
+     */
+    compTitles: List<String> = emptyList(),
     max: Int = MAX_CANDIDATE_MODELS,
 ): List<String> {
     val counts = linkedMapOf<String, Int>()
@@ -24,6 +30,7 @@ internal fun candidateModels(
     // The answer's own candidates first, so a tie keeps its order.
     info.missingDetail?.let(::addFrom)
     (info.rejected + info.unusableMatches.orEmpty()).distinctBy { it.url.ifBlank { it.title } }.forEach { addFrom(it.title) }
+    compTitles.forEach(::addFrom)
     return counts.entries
         .sortedByDescending { it.value }
         .map { it.key }
@@ -38,5 +45,5 @@ private fun modelTokens(text: String): Set<String> =
         .toSet()
 
 private val SIZE_OR_YEAR = Regex("\\d+(GB|TB|MB|MM|CM|IN|K|P|HZ|W|V|MAH|OZ|LB|FT|PCS|PC|X)?")
-private const val MAX_CANDIDATE_MODELS = 4
+private const val MAX_CANDIDATE_MODELS = 6
 private const val MIN_CANDIDATE_LENGTH = 5

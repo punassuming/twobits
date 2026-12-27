@@ -88,6 +88,32 @@ class DeepResearchResultTest {
     }
 
     @Test
+    fun aUniversalRemoteIsNotAnotherModelOfTheBrand() {
+        // Rich's Dec 27 run counted a universal remote "for Sony TV" in a Sony remote's price.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony OEM Remote Control RMF-TX810U", "https://www.ebay.com/itm/1", "ebay", 15.39))
+        store.add(NewEvidence("seed", "Remote Control for Sony TV & Bravia Smart LCD LED TV Universal", "https://www.ebay.com/itm/2", "ebay", 18.99))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "another model")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "another model")
+
+        val comps = buildDeepResearchResult(run(store, matches = emptyList()), seed(), itemHasModel = false).research.comps
+        assertEquals(listOf("https://www.ebay.com/itm/1"), comps.map { it.sourceUrl })
+        assertTrue(looksThirdParty("Replacement for Sony RMF-TX500U"))
+        assertFalse(looksThirdParty("Sony replacement Black TV Remote"))
+    }
+
+    @Test
+    fun aMatchWhosePageIsGoneIsNotListedAsWaitingForAPrice() {
+        // Rich's Dec 27 run: a gone Mercari listing showed under "1 match without a usable price".
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Sony TV Remote Control Bravia Sync RM-YD028", "https://www.mercari.com/us/item/m9", "mercari"))
+        store.update("e1") { it.copy(snippet = it.snippet + "\nThis listing is gone: the site answered HTTP 410 (page not found), so it was sold or removed.") }
+        store.setVerdict("e1", Verdict.MATCH, "same kind")
+
+        assertTrue(unusableMatches(store, listOf("e1"), emptyList()).isEmpty())
+    }
+
+    @Test
     fun onlyAnAmountThatReadsAsTheListingPriceCounts() {
         fun amount(
             title: String,

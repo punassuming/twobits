@@ -59,6 +59,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -73,6 +74,8 @@ import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.PlatformFees
 import com.shelfsnap.app.data.model.PriceBasis
+import com.shelfsnap.app.data.remote.ConfidenceHint
+import com.shelfsnap.app.data.remote.confidenceHint
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.trayTabsFor
 import com.shelfsnap.app.data.remote.usageLine
@@ -222,6 +225,7 @@ fun MarketTab(
                     DeepResearchSection(
                         info = it,
                         itemModel = uiState.item?.model.orEmpty(),
+                        compTitles = research.comps.map { comp -> comp.title },
                         canPick = !uiState.isResearching,
                         onPickModel = viewModel::pickModel,
                     )
@@ -254,10 +258,11 @@ fun MarketTab(
                         if (research.comps.isEmpty()) {
                             stringResource(R.string.price_analysis_no_comps)
                         } else {
-                            stringResource(
-                                R.string.price_analysis_subtitle,
-                                research.comps.size,
+                            pluralStringResource(
+                                R.plurals.price_analysis_platforms,
                                 platformCount,
+                                platformCount,
+                                pluralStringResource(R.plurals.price_analysis_listings, research.comps.size, research.comps.size),
                             )
                         },
                     style = MaterialTheme.typography.bodySmall,
@@ -326,6 +331,25 @@ fun MarketTab(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    // What would raise it, so a low figure says what to do (Rich's Dec 27 run: 37%).
+                    confidenceHint(
+                        research,
+                        itemHasModel =
+                            uiState.item
+                                ?.model
+                                .orEmpty()
+                                .isNotBlank(),
+                    )?.let { hint ->
+                        Text(
+                            text =
+                                when (hint) {
+                                    is ConfidenceHint.PickModel -> stringResource(R.string.confidence_hint_model)
+                                    is ConfidenceHint.NoSoldPrices -> stringResource(R.string.confidence_hint_no_sold, hint.ceiling)
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -343,12 +367,14 @@ fun MarketTab(
                         },
                     ),
             )
+            val countsByPlatform = research.comps.groupingBy { it.platformKey }.eachCount()
             research.suggestedPrices.entries
                 .mapNotNull { (key, price) -> Platform.fromKey(key)?.let { it to price } }
                 .forEach { (platform, price) ->
                     PlatformPriceRow(
                         platform = platform,
                         price = price,
+                        listingCount = countsByPlatform[platform.key] ?: 0,
                         onApply = { viewModel.applySuggestedPrice(price) },
                     )
                 }
@@ -1295,6 +1321,7 @@ private fun SectionTitle(
 private fun PlatformPriceRow(
     platform: Platform,
     price: Double,
+    listingCount: Int,
     onApply: () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
@@ -1307,8 +1334,9 @@ private fun PlatformPriceRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PlatformBadge(platform = platform)
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
+            // The price column takes the room left, so Apply keeps its width: a wide fee line
+            // squeezed it to one letter a line (Rich's Dec 27 run).
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text(
                     text = "$" + "%.2f".format(price),
                     style = MaterialTheme.typography.titleMedium,
@@ -1316,9 +1344,15 @@ private fun PlatformPriceRow(
                     color = platform.brandColor(),
                 )
                 Text(
-                    text = stringResource(R.string.suggested),
+                    text =
+                        if (listingCount > 0) {
+                            stringResource(R.string.suggested) + " " + pluralStringResource(R.plurals.platform_price_count, listingCount, listingCount)
+                        } else {
+                            stringResource(R.string.suggested)
+                        },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
                 )
                 PlatformFees.netProceeds(platform.key, price)?.let { net ->
                     Text(
@@ -1330,10 +1364,11 @@ private fun PlatformPriceRow(
                             },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
                     )
                 }
             }
-            TextButton(onClick = onApply) { Text(stringResource(R.string.apply_suggested_price)) }
+            TextButton(onClick = onApply) { Text(stringResource(R.string.apply_suggested_price), maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -1454,7 +1489,7 @@ private fun PriceSummaryNotes(
         }
         summary.otherBands.forEach { band ->
             Text(
-                text = stringResource(R.string.price_band_other, conditionLabel(band.condition), band.median, band.count),
+                text = pluralStringResource(R.plurals.price_band_other, band.count, conditionLabel(band.condition), band.median, band.count),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

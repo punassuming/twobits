@@ -11,6 +11,7 @@ import com.shelfsnap.app.data.model.VariantPriceRange
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.confidenceFromComps
+import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.twobits.agent.AgentRunResult
@@ -103,7 +104,9 @@ internal fun unusableMatches(
     comps: List<MarketComp>,
     observedAt: Long = System.currentTimeMillis(),
 ): List<RejectedListing> {
-    val used = comps.map { it.sourceUrl }.toSet()
+    // A listing its page says is gone isn't a match waiting for a price: the tray shows it as gone
+    // (Rich's 1.34.14 run listed a gone Mercari remote under both).
+    val used = comps.map { it.sourceUrl }.toSet() + evidence.goneUrls()
     val citedIds = cited.map { it.trim() }.toSet()
     val verdicts = evidence.verdicts()
     val candidates = (evidence.validMatches(cited) + evidence.all().filter { verdicts[it.id]?.verdict == Verdict.MATCH }).distinctBy { it.id }
@@ -191,6 +194,14 @@ private val ANCILLARY_AMOUNT =
 private val ANCILLARY_AFTER =
     Regex(AMOUNT + """\s*(?:for\s+|in\s+)?(?:shipping|ship|delivery|postage|fee|fees|tax|off)\b""", RegexOption.IGNORE_CASE)
 
+/** Pages the in-app browser read as gone (sold or removed). */
+private fun EvidenceStore.goneUrls(): Set<String> = all().filter { it.snippet.contains(GONE_LISTING_MARK) }.map { it.url }.toSet()
+
+/** True when a title or verdict reason says the item is made to fit others, not by the brand. */
+internal fun looksThirdParty(text: String): Boolean = THIRD_PARTY_WORDS.containsMatchIn(text)
+
+private val THIRD_PARTY_WORDS = Regex("""(?i)\b(universal|compatible with|replacement for|fits all|third[- ]party|aftermarket|generic)\b""")
+
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
 
@@ -258,6 +269,9 @@ internal fun otherModelComps(
         .all()
         .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH }
         .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
+        // A universal or "compatible with" item isn't another model of the brand at all: on Dec 27
+        // a universal remote "for Sony TV" was counted in a Sony remote's price (Rich's 1.34.14 run).
+        .filterNot { looksThirdParty(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
         .mapNotNull { record -> listingComp(record, verdicts[record.id]?.statedPrice, observedAt, otherModel = true) }
         .distinctBy { it.sourceUrl }
 }
