@@ -34,6 +34,8 @@ import dev.scrybe.core.database.TransformProfileDao
 import dev.scrybe.core.database.TransformRunDao
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.localai.DetectedImportTarget
+import dev.scrybe.core.localai.LibraryEmbedding
+import dev.scrybe.core.localai.LibraryEmbeddingStatus
 import dev.scrybe.core.localai.LocalModelManager
 import dev.scrybe.core.localai.ModelFileDetector
 import dev.scrybe.core.model.AudioFormat
@@ -167,8 +169,15 @@ class SettingsViewModel
         private val billingManager: BillingManager,
         private val credentialClient: SharedCredentialClient,
         private val coordinator: SessionTranscriptionCoordinator,
+        private val libraryEmbedding: LibraryEmbedding,
         debugLogStore: DebugLogStore,
     ) : ViewModel() {
+        /** Where embedding every recording ahead of time stands, for search by meaning. */
+        val libraryEmbeddingStatus: StateFlow<LibraryEmbeddingStatus> = libraryEmbedding.status
+
+        /** Embeds every recording that isn't embedded yet, now. */
+        fun embedAllRecordings() = libraryEmbedding.embedNow()
+
         val persons: StateFlow<List<PersonEntity>> =
             personDao
                 .getAllPersons()

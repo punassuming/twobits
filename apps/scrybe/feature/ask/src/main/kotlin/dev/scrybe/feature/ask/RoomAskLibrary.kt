@@ -15,11 +15,14 @@ import dev.scrybe.core.database.SessionTaskDao
 import dev.scrybe.core.database.SpeakerSegmentDao
 import dev.scrybe.core.database.TranscriptDao
 import dev.scrybe.core.localai.SearchByMeaning
+import dev.scrybe.core.localai.SearchableLibrarySource
 import dev.scrybe.core.localai.SearchableRecording
 import dev.scrybe.core.localai.TranscriptPiece
 import dev.scrybe.core.localai.searchTranscriptOf
 import dev.scrybe.core.localai.transcriptPiecesOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -40,7 +43,23 @@ class RoomAskLibrary
         private val personDao: PersonDao,
         private val taskDao: SessionTaskDao,
         private val searchByMeaning: SearchByMeaning,
-    ) : AskLibrary {
+    ) : AskLibrary,
+        SearchableLibrarySource {
+        override suspend fun searchableRecordings(): List<SearchableRecording> =
+            withContext(Dispatchers.IO) {
+                val texts = transcriptTexts()
+                sessionDao.getAllSessionsOnce().map { session ->
+                    SearchableRecording(
+                        id = session.id,
+                        title = session.title,
+                        tags = TagsCodec.decode(session.tags),
+                        transcript = texts[session.id].orEmpty(),
+                    )
+                }
+            }
+
+        override fun changes(): Flow<Unit> = combine(sessionDao.getAllSessions(), transcriptDao.getAllTranscripts()) { _, _ -> }
+
         override suspend fun recordings(): List<AskRecording> =
             withContext(Dispatchers.IO) {
                 val sessions = sessionDao.getAllSessionsOnce()

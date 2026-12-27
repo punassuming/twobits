@@ -4,6 +4,11 @@
 
 ### Features
 
+**Search by meaning** — recordings are now embedded ahead of time, so searches and Ask don't wait for it:
+* new and changed recordings are embedded a few seconds after they're transcribed, and the rest catch up when the app starts
+* AI configuration › Search by meaning shows how many recordings are embedded, with an Embed all now button and progress
+* with your own key or Pro, new transcripts go to the embedding model as they're made, even if you never search
+
 ### Improvements
 
 **Search by meaning** — searching recordings now says when search by meaning isn't set up, with a Set up button that opens AI configuration's Models tab

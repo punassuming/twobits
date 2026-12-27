@@ -144,6 +144,73 @@ class SearchByMeaning
             return cloudIndex.passages(query, recordings, CloudEmbedder(route, scope), limit)
         }
 
+        /**
+         * Embeds every recording in [recordings] (the whole library) that isn't cached yet, a few
+         * at a time, so searches can run between batches instead of waiting for the whole library.
+         * [onProgress] gets how many recordings are done, of all. Null when the chosen source can't
+         * run (no model, no key) or failed; otherwise how many recordings were newly embedded.
+         */
+        suspend fun embedAll(
+            recordings: List<SearchableRecording>,
+            onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        ): Int? {
+            if (!isAvailable()) return null
+            if (recordings.isEmpty()) return 0
+            var embedded = 0
+            val chunks = recordings.chunked(EMBED_ALL_CHUNK)
+            onProgress(0, recordings.size)
+            chunks.forEachIndexed { index, chunk ->
+                val count =
+                    withContext(Dispatchers.IO) {
+                        mutex.withLock {
+                            try {
+                                val pruneWith = if (index == 0) recordings else null
+                                when (source()) {
+                                    Source.LOCAL -> fillOnPhone(chunk, pruneWith)
+                                    Source.CLOUD -> fillInCloud(chunk, pruneWith)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Embedding the library failed", e)
+                                null
+                            } catch (e: UnsatisfiedLinkError) {
+                                Log.w(TAG, "Embedding the library couldn't load its native library", e)
+                                null
+                            }
+                        }
+                    } ?: return null
+                embedded += count
+                onProgress(minOf(recordings.size, (index + 1) * EMBED_ALL_CHUNK), recordings.size)
+            }
+            return embedded
+        }
+
+        private suspend fun fillOnPhone(
+            recordings: List<SearchableRecording>,
+            pruneWith: List<SearchableRecording>?,
+        ): Int? {
+            val (modelFile, model) = modelManager.activeEmbeddingModel() ?: return null
+            return LocalInferenceGate.withGate {
+                LiteRtEmbedder(modelFile, modelManager.embeddingEngineCacheDir(), model.outputSize).use { embedder ->
+                    localIndex.fill(recordings, PhoneEmbedder(embedder, model), pruneWith)
+                }
+            }
+        }
+
+        private suspend fun fillInCloud(
+            recordings: List<SearchableRecording>,
+            pruneWith: List<SearchableRecording>?,
+        ): Int? {
+            val route = cloudEmbeddings.routeOrNull() ?: return null
+            val scope =
+                when (route) {
+                    is CloudEmbeddingRoute.Pro -> "pro"
+                    is CloudEmbeddingRoute.OwnKey -> "own:${route.model.apiName}"
+                }
+            return cloudIndex.fill(recordings, CloudEmbedder(route, scope), pruneWith)
+        }
+
         private suspend fun source(): Source = if (preferences.searchByMeaningSource.first() == CLOUD) Source.CLOUD else Source.LOCAL
 
         private suspend fun rankOnPhone(
@@ -226,5 +293,8 @@ class SearchByMeaning
             const val TAG = "SearchByMeaning"
             const val CLOUD = "CLOUD"
             const val QUERY_CACHE_SIZE = 32
+
+            /** Recordings embedded under one hold of the lock, so a search can run in between. */
+            const val EMBED_ALL_CHUNK = 8
         }
     }
