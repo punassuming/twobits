@@ -56,7 +56,7 @@ sealed interface LibraryEmbeddingStatus {
  * Keeps every recording embedded ahead of time (Rich, Dec 27: "we need to pre-embed"), so search
  * by meaning and Ask don't embed the library while you wait. A run starts when the app starts,
  * a little after recordings or transcripts change, when the search-by-meaning source or model
- * changes, and when you tap Embed all now. Each run embeds only recordings that are new or
+ * changes, when a cloud key is saved or Pro starts, and when you tap Embed all now. Each run embeds only recordings that are new or
  * changed since their vectors were made; runs never overlap, and a request during a run starts
  * one more run after it.
  *
@@ -96,6 +96,8 @@ class LibraryEmbedding
                         .distinctUntilChanged()
                         .drop(1)
                         .map { },
+                    // A key saved after picking a cloud source, or Pro starting, makes it available.
+                    searchByMeaning.cloudRouteChanges(),
                 ).collect { requests.trySend(Unit) }
             }
             scope.launch { requests.receiveAsFlow().collect { runOnce() } }

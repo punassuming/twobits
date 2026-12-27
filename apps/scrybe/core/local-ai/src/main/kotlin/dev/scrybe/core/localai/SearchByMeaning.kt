@@ -10,6 +10,7 @@ import dev.scrybe.core.transcription.CloudEmbeddingRoute
 import dev.scrybe.core.transcription.CloudEmbeddings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +48,9 @@ class SearchByMeaning
             object : LinkedHashMap<String, EmbeddedTexts>(QUERY_CACHE_SIZE, 0.75f, true) {
                 override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, EmbeddedTexts>?) = size > QUERY_CACHE_SIZE
             }
+
+        /** Emits when the cloud route may have started or stopped working, such as a key saved. */
+        fun cloudRouteChanges(): Flow<Unit> = cloudEmbeddings.routeChanges()
 
         /** True when the chosen source can run: the model is downloaded, or a cloud route exists. */
         suspend fun isAvailable(): Boolean =

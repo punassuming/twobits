@@ -796,7 +796,7 @@ private fun LibraryEmbeddingRow(
         }
         OutlinedButton(
             onClick = onEmbedAll,
-            enabled = running == null && status != LibraryEmbeddingStatus.Unavailable,
+            enabled = running == null,
         ) { Text("Embed all now") }
     }
 }

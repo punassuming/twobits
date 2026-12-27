@@ -17,13 +17,14 @@ internal object TranscriptTidy {
     private const val SHORT_SENTENCE_CHARS = 24
 
     private val FILLER = Regex("""(?i)(?:^|,?\s+)(?:uh+|um+|uhm+|erm+|er|ah|hmm+|mm+)(?=[\s,.?!]|$),?""")
-    private val REPEATED_WORD = Regex("""(?i)\b([a-z']+)(\s+\1\b)+""")
+    private val REPEATED_WORD = Regex("""(?iu)(?<![\p{L}'])([\p{L}']+)(\s+\1(?![\p{L}']))+""")
     private val SPACE_BEFORE_PUNCT = Regex("""\s+([,.?!;:])""")
     private val DOUBLE_COMMA = Regex(""",\s*,""")
     private val LEADING_COMMA = Regex("""^[\s,]+""")
     private val SPACES = Regex("""[ \t]+""")
+    private val NOT_WORD = Regex("""[^\p{L}\p{N}' ]""")
     private val MEANT_TWICE = setOf("had", "that", "is")
-    private val SENTENCE_END = Regex("""(?<=[.?!])\s+(?=["'(\[]?[A-Z0-9])""")
+    private val SENTENCE_END = Regex("""(?<=[.?!])\s+(?=["'(\[]?[\p{Lu}\p{N}])""")
 
     /** The transcript, tidied, with an empty line between paragraphs. */
     fun format(text: String): String = paragraphs(text).joinToString("\n\n")
@@ -75,5 +76,6 @@ internal object TranscriptTidy {
         b: String,
     ): Boolean = words(a) == words(b)
 
-    private fun words(s: String) = s.lowercase().replace(Regex("[^a-z0-9' ]"), "").trim()
+    // Letters and digits in any script, so "Привет." and "Спасибо." aren't the same reply.
+    private fun words(s: String) = s.lowercase().replace(NOT_WORD, "").trim()
 }

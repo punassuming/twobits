@@ -17,6 +17,15 @@ class TranscriptTidyTest {
     }
 
     @Test
+    fun `short replies in other scripts aren't taken for repeats`() {
+        val paragraphs = TranscriptTidy.paragraphs("Привет.\n\nСпасибо.")
+
+        assertTrue(paragraphs.joinToString(" ").contains("Привет."))
+        assertTrue(paragraphs.joinToString(" ").contains("Спасибо."))
+        assertEquals("Мы пойдём.", TranscriptTidy.tidySentence("Мы мы пойдём."))
+    }
+
+    @Test
     fun `words meant twice are kept`() {
         assertEquals("I had had enough.", TranscriptTidy.tidySentence("I had had enough."))
     }

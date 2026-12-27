@@ -6,7 +6,12 @@ import com.twobits.network.llm.CloudEmbeddingClient
 import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.network.llm.EmbeddingResult
 import dev.scrybe.core.datastore.AppPreferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,6 +56,20 @@ class CloudEmbeddings
             val key = apiKeyProvider.getVendorKey(model.vendor)?.takeIf { it.isNotBlank() } ?: return null
             return CloudEmbeddingRoute.OwnKey(model, key)
         }
+
+        /**
+         * Emits when something [routeOrNull] reads changes after collection starts: Pro starting
+         * or ending, the embedding model, or a saved key.
+         */
+        fun routeChanges(): Flow<Unit> =
+            merge(
+                subscriptionRepository.subscriptionTier.drop(1).map { },
+                preferences.cloudEmbeddingModel
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map { },
+                apiKeyProvider.changes(),
+            )
 
         suspend fun embed(
             route: CloudEmbeddingRoute,

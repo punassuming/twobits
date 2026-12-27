@@ -20,18 +20,19 @@
 * each question goes with the last few questions and answers, so "who owns that?" knows what "that" is
 * New conversation, at the top, starts over without the earlier questions
 * ask it to add or note to-dos and it adds them as tasks to the recording they came from, listed under the answer
-* it won't add a task that's already open on that recording, or more than 5 in one answer
+* it won't add a task that's already open on that recording, even when it asks to add the same one twice at once, or more than 5 in one answer
 
 **Search by meaning** — recordings are now embedded ahead of time, so searches and Ask don't wait for it:
 * new and changed recordings are embedded a few seconds after they're transcribed, and the rest catch up when the app starts
 * AI configuration › Search by meaning shows how many recordings are embedded, with an Embed all now button and progress
 * with your own key or Pro, new transcripts go to the embedding model as they're made, even if you never search
+* saving your key or starting Pro starts embedding right away, without restarting the app
 
 ### Improvements
 
 **Transcripts** — easier to read, with the stored text unchanged:
 * sentences are grouped into paragraphs instead of one line each
-* "uh", "um" and words said twice in a row are left out, and repeated short replies like "Okay. Okay." show once
+* "uh", "um" and words said twice in a row are left out, and repeated short replies like "Okay. Okay." show once, in any language
 
 **Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
 

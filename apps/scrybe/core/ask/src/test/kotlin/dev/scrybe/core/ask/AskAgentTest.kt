@@ -12,6 +12,7 @@ import com.twobits.agent.StopReason
 import com.twobits.agent.ToolCall
 import com.twobits.agent.ToolChoice
 import com.twobits.agent.ToolSpec
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -284,6 +285,25 @@ class AskAgentTest {
         }
 
     @Test
+    fun twoIdenticalCreateTaskCallsOnOneTurnAddOneTask() =
+        runTest {
+            val model =
+                ScriptedModel(
+                    reply(call("list_recordings", "{}")),
+                    reply(
+                        call("create_task", """{"recording":"r1","task":"Book the caterer"}"""),
+                        call("create_task", """{"recording":"r1","task":"Book the caterer"}"""),
+                    ),
+                    reply(call("finish", """{"answer":"I added a task to book the caterer.","found":true}""")),
+                )
+
+            val result = AskAgent().ask(request("Add a task to book the caterer"), model)
+
+            assertEquals(1, library.added.size)
+            assertEquals(1, result.addedTasks.size)
+        }
+
+    @Test
     fun resolveCitationsDropsUnknownGroupsAndKeepsNumbering() {
         val known = mapOf("e2" to citation("a"), "e5" to citation("b"))
 
@@ -337,7 +357,11 @@ private class FakeLibrary(
         text: String,
         assignee: String?,
         dueLabel: String?,
-    ): AskTask = AskTask("new-${added.size + 1}", recordingId, text, assignee, dueLabel, false).also { added += it }
+    ): AskTask {
+        // Like a database write, so calls running side by side interleave here.
+        delay(10)
+        return AskTask("new-${added.size + 1}", recordingId, text, assignee, dueLabel, false).also { added += it }
+    }
 }
 
 /** Plays back scripted turns and records what the harness sent. */

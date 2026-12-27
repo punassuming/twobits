@@ -51,6 +51,12 @@ internal class AskRunContext(
     private val transcriptCache = ConcurrentHashMap<String, List<AskPassage>>()
     private val added = Collections.synchronizedList(ArrayList<AskAddedTask>())
 
+    /**
+     * Held while a create_task call checks the cap and duplicates and adds its task, because the
+     * harness runs batched calls side by side and two identical calls must not both add one.
+     */
+    val taskMutex = Mutex()
+
     fun recordAdded(task: AskAddedTask) {
         added += task
     }
@@ -490,18 +496,23 @@ internal class CreateTaskTool(
                 ?.trim()
                 ?.take(MAX_TASK_CHARS)
                 ?.takeIf { it.isNotEmpty() } ?: return ToolOutcome.Failed("task is required", retryable = true)
-        if (run.addedTasks().size >= MAX_TASKS_PER_RUN) {
-            return ToolOutcome.Failed("At most $MAX_TASKS_PER_RUN tasks can be added in one answer", retryable = false)
-        }
-        val existing = run.library.tasks().firstOrNull { it.recordingId == recordingId && !it.isDone && it.text.equals(text, ignoreCase = true) }
-        if (existing != null) return ToolOutcome.Failed("That task is already open on this recording", retryable = false)
-        val recording = run.recording(recordingId) ?: return ToolOutcome.Failed("Unknown recording ref $ref", retryable = true)
         val assignee = args.stringArg("assignee")?.trim()?.takeIf { it.isNotEmpty() }
         val due = args.stringArg("due")?.trim()?.takeIf { it.isNotEmpty() }
+        val recording = run.recording(recordingId) ?: return ToolOutcome.Failed("Unknown recording ref $ref", retryable = true)
         val task =
-            run.library.addTask(recordingId, text, assignee, due)
-                ?: return ToolOutcome.Failed("Tasks can't be added here", retryable = false)
-        run.recordAdded(AskAddedTask(task.id, task.text, recording.id, recording.title, task.assignee, task.dueLabel))
+            run.taskMutex.withLock {
+                if (run.addedTasks().size >= MAX_TASKS_PER_RUN) {
+                    return ToolOutcome.Failed("At most $MAX_TASKS_PER_RUN tasks can be added in one answer", retryable = false)
+                }
+                val existing =
+                    run.library.tasks().firstOrNull { it.recordingId == recordingId && !it.isDone && it.text.equals(text, ignoreCase = true) }
+                if (existing != null) return ToolOutcome.Failed("That task is already open on this recording", retryable = false)
+                val added =
+                    run.library.addTask(recordingId, text, assignee, due)
+                        ?: return ToolOutcome.Failed("Tasks can't be added here", retryable = false)
+                run.recordAdded(AskAddedTask(added.id, added.text, recording.id, recording.title, added.assignee, added.dueLabel))
+                added
+            }
         val record = run.addTask(context.evidence, NAME, task, recording)
         val result =
             JsonObject().apply {
