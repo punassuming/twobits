@@ -42,6 +42,8 @@
 
 ### Fixes
 
+**Light mode** — session cards and other cards use darker text, so titles and details are easier to read
+
 **Ask** — with the keyboard open, the question box now sits right above the keyboard instead of halfway up the screen, and the conversation fills the rest
 
 **Tasks banner** — tapping "open tasks across your sessions" on the recordings list now opens Tasks

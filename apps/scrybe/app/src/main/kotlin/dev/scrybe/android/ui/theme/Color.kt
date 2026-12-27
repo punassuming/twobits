@@ -71,7 +71,10 @@ val LightOnError = Color(0xFFFFFFFF)
 val LightErrorContainer = Color(0xFFFFDAD6)
 val LightOnErrorContainer = Color(0xFF410002)
 
-// Light surface hierarchy — highest elevation step above Mist200
+// Light surface hierarchy. Cards (surfaceContainerHigh) use the mockups' light "high" value.
+// It must differ from surfaceVariant (Mist200): contentColorFor() matches surfaceVariant first,
+// so a card filled with Mist200 got onSurfaceVariant text at 4.31:1 instead of onSurface.
+val LightSurfHigh = Color(0xFFDBE4EF)
 val LightSurfHighest = Color(0xFFDBE4EF)
 
 // Light outline — subtle border between Mist100 and Mist200

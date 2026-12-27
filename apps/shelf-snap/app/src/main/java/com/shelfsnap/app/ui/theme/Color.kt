@@ -5,7 +5,9 @@ import androidx.compose.ui.graphics.Color
 // ── Light palette — TwoBits DS: primary=Glow(teal), secondary=Green, tertiary=Ember ──
 // Surfaces are teal-tinted (CC-08) — this app's own identity, not the shared Mist/Ink neutrals
 // Scrybe/PriceDrop use.
-val Primary = Color(0xFF0C7A87) // Glow teal
+// Glow teal, one step darker than the mockups' #0C7A87 so primary text and icons reach 4.5:1 on
+// every light surface, primaryContainer included (CC-08: #0C7A87 was 4.29:1 on Surface).
+val Primary = Color(0xFF096C78)
 val OnPrimary = Color(0xFFFFFFFF)
 val PrimaryContainer = Color(0xFFB8E8ED)
 val OnPrimaryContainer = Color(0xFF002022)

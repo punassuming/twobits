@@ -25,6 +25,8 @@
 
 ### Fixes
 
+**Light mode** — the teal used for buttons, links and icons is a shade darker, so it is easier to read on every light background
+
 **Market tab** — wording and layout fixes:
 * The Apply buttons beside each platform's price no longer wrap one letter a line
 * A listing whose page is gone no longer also shows as a match without a price
