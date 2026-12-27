@@ -160,6 +160,10 @@
         <item quantity="one">Not counted: %3$d listing in %1$s condition, $%2$.0f</item>
         <item quantity="other">Not counted: %3$d listings in %1$s condition, $%2$.0f middle price</item>
     </plurals>
+    <plurals name="price_band_other_counted">
+        <item quantity="one">%3$d listing in %1$s condition, $%2$.0f</item>
+        <item quantity="other">%3$d listings in %1$s condition, $%2$.0f middle price</item>
+    </plurals>
     <string name="condition_excellent">Excellent</string>
     <string name="condition_good">Good</string>
     <string name="condition_fair">Fair</string>

@@ -19,7 +19,7 @@
 **Market tab** — wording and layout fixes:
 * The Apply buttons beside each platform's price no longer wrap one letter a line
 * A listing whose page is gone no longer also shows as a match without a price
-* The price bar's circle is labelled as the suggested price, and listings in other conditions say they weren't counted
+* The price bar's circle is labelled as the suggested price, and listings in other conditions say they weren't counted when the price left them out
 * Counts read "1 more search" and "1 comparable listing" instead of plural forms
 
 ## 1.34.14 (2026-12-26)

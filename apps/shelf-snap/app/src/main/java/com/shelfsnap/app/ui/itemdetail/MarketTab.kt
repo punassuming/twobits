@@ -367,7 +367,12 @@ fun MarketTab(
                         },
                     ),
             )
-            val countsByPlatform = research.comps.groupingBy { it.platformKey }.eachCount()
+            // The listings each platform's price comes from: its sold ones when it has any, as in
+            // perPlatformPrices (Codex on #263).
+            val countsByPlatform =
+                research.comps
+                    .groupBy { it.platformKey }
+                    .mapValues { (_, list) -> list.count { it.sold }.takeIf { it > 0 } ?: list.size }
             research.suggestedPrices.entries
                 .mapNotNull { (key, price) -> Platform.fromKey(key)?.let { it to price } }
                 .forEach { (platform, price) ->
@@ -1489,7 +1494,15 @@ private fun PriceSummaryNotes(
         }
         summary.otherBands.forEach { band ->
             Text(
-                text = pluralStringResource(R.plurals.price_band_other, band.count, conditionLabel(band.condition), band.median, band.count),
+                // "Not counted" only when the price used the item's own condition (Codex on #263).
+                text =
+                    pluralStringResource(
+                        if (summary.band != null) R.plurals.price_band_other else R.plurals.price_band_other_counted,
+                        band.count,
+                        conditionLabel(band.condition),
+                        band.median,
+                        band.count,
+                    ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
