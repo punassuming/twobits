@@ -37,7 +37,7 @@
 
 **Transcripts** — easier to read, with the stored text unchanged:
 * sentences are grouped into paragraphs instead of one line each
-* "uh", "um" and words said twice in a row are left out, and repeated short replies like "Okay. Okay." show once, in any language
+* "uh", "um" and words said twice in a row are left out (units like "10 mm" or "5 Ah" stay), and repeated short replies like "Okay. Okay." show once, in any language
 
 **Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
 

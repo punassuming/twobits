@@ -26,6 +26,13 @@ class TranscriptTidyTest {
     }
 
     @Test
+    fun `units after a number are kept`() {
+        assertEquals("The part is 10 mm wide.", TranscriptTidy.tidySentence("The part is 10 mm wide."))
+        assertEquals("This is a 5 Ah battery.", TranscriptTidy.tidySentence("This is a 5 Ah battery."))
+        assertEquals("It's 10 about that.", TranscriptTidy.tidySentence("It's 10, um, about that."))
+    }
+
+    @Test
     fun `words meant twice are kept`() {
         assertEquals("I had had enough.", TranscriptTidy.tidySentence("I had had enough."))
     }

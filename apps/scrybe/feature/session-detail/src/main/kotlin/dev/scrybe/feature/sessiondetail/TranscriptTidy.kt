@@ -60,7 +60,12 @@ internal object TranscriptTidy {
 
     /** One sentence without fillers or stutters, starting with a capital. */
     fun tidySentence(sentence: String): String {
-        var s = sentence.replace(FILLER, " ")
+        // A "filler" straight after a number is a unit, as in "10 mm" or "5 Ah", so it stays.
+        var s =
+            sentence.replace(FILLER) { m ->
+                val afterNumber = !m.value.startsWith(",") && sentence.getOrNull(m.range.first - 1)?.isDigit() == true
+                if (afterNumber) m.value else " "
+            }
         // "we we" is a stutter; "had had" and "that that" can be meant.
         s = s.replace(REPEATED_WORD) { m -> if (m.groupValues[1].lowercase() in MEANT_TWICE) m.value else m.groupValues[1] }
         s = s.replace(DOUBLE_COMMA, ",").replace(SPACE_BEFORE_PUNCT, "$1").replace(SPACES, " ")
