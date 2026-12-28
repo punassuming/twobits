@@ -29,7 +29,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -78,6 +80,7 @@ import com.twobits.localai.LocalBackendUiState
 import com.twobits.network.llm.CloudEmbeddingModel
 import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.common.ScrybeLayoutDefaults
+import dev.scrybe.core.localai.LibraryEmbeddingStatus
 import dev.scrybe.core.localai.ModelFileDetector
 import dev.scrybe.core.model.LocalEmbeddingModel
 import dev.scrybe.core.model.LocalWhisperModel
@@ -111,6 +114,7 @@ private fun LocalBackendUiState.toInfo(
 @Composable
 fun AIConfigScreen(
     onBack: () -> Unit,
+    initialTab: Int = 0,
     onNavigateToFileManager: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     byokViewModel: ByokVendorViewModel = hiltViewModel(),
@@ -127,6 +131,7 @@ fun AIConfigScreen(
     val llmBackends by viewModel.llmBackends.collectAsState()
     val embeddingStates by viewModel.embeddingStates.collectAsState()
     val searchByMeaningSource by viewModel.searchByMeaningSource.collectAsState()
+    val libraryEmbeddingStatus by viewModel.libraryEmbeddingStatus.collectAsState()
     val cloudEmbeddingModel by viewModel.cloudEmbeddingModel.collectAsState()
     val cloudEmbeddingKeyMissing by viewModel.cloudEmbeddingKeyMissing.collectAsState()
     val selectedLlmModel by viewModel.selectedLlmModel.collectAsState()
@@ -138,7 +143,7 @@ fun AIConfigScreen(
     val selectedTransformModel = OpenAiTransformModel.fromApiName(uiState.transformModel)
     val selectedTranscriptionModel = OpenAiTranscriptionModel.fromApiName(uiState.transcriptionModel)
     var showTransformModelPicker by remember { mutableStateOf(false) }
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 1) {
@@ -548,6 +553,12 @@ fun AIConfigScreen(
                                 )
                             }
                         }
+                        HorizontalDivider()
+                        LibraryEmbeddingRow(
+                            status = libraryEmbeddingStatus,
+                            sendsToCloud = searchMode != ExecutionMode.LOCAL,
+                            onEmbedAll = viewModel::embedAllRecordings,
+                        )
                     }
 
                     AiSectionCard(icon = Icons.Default.Insights, title = "Analysis") {
@@ -760,4 +771,53 @@ private fun <T> ModelPickerDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * Search by meaning's library index: every recording is embedded ahead of time, new ones a little
+ * after they're transcribed, and Embed all now catches up the rest at once (Rich, Dec 27).
+ */
+@Composable
+private fun LibraryEmbeddingRow(
+    status: LibraryEmbeddingStatus,
+    sendsToCloud: Boolean,
+    onEmbedAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Recordings embedded ahead of time", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            libraryEmbeddingText(status, sendsToCloud),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val running = status as? LibraryEmbeddingStatus.Running
+        if (running != null && running.total > 0) {
+            LinearProgressIndicator(progress = { running.done.toFloat() / running.total }, modifier = Modifier.fillMaxWidth())
+        }
+        OutlinedButton(
+            onClick = onEmbedAll,
+            enabled = running == null,
+        ) { Text("Embed all now") }
+    }
+}
+
+internal fun libraryEmbeddingText(
+    status: LibraryEmbeddingStatus,
+    sendsToCloud: Boolean,
+): String {
+    val where =
+        if (sendsToCloud) {
+            " New transcripts go to the embedding model as they're made, even if you never search."
+        } else {
+            " This runs on the phone."
+        }
+    return when (status) {
+        LibraryEmbeddingStatus.NotRun -> "New recordings are embedded a few seconds after they're transcribed.$where"
+        LibraryEmbeddingStatus.Unavailable -> "Set up search by meaning above to embed your recordings."
+        is LibraryEmbeddingStatus.Running -> "Embedding recordings: ${status.done} of ${status.total} done."
+        is LibraryEmbeddingStatus.UpToDate ->
+            "All ${status.total} recording${if (status.total == 1) " is" else "s are"} embedded." +
+                (if (status.newlyEmbedded > 0) " ${status.newlyEmbedded} were added just now." else "") + where
+        LibraryEmbeddingStatus.Failed -> "Embedding stopped partway: the model or service failed. Try Embed all now again."
+    }
 }

@@ -4,9 +4,54 @@
 
 ### Features
 
+**Speakers** — on-device transcripts now tell speakers apart by their voices, not by guessing from the words:
+* two small voice models (about 33 MB) download the first time speakers are separated on the phone
+* each speaker's turns follow when they actually spoke in the recording
+* stray few-second voices are folded into the closest speaker, so one person isn't split into many
+
+**People** — Scrybe learns people's voices:
+* naming a speaker teaches Scrybe that person's voice, kept on your phone
+* later recordings link speakers who sound like someone you've named, marked "matched by voice" until you confirm or change it
+* Re-identify on People goes back over every recording with the new voice matching
+
+**People tab** — People now has its own tab in the bottom bar, between Tasks and Profiles
+
+**Ask** — follow-up questions now build on the conversation, and Ask can add tasks when you ask it to:
+* each question goes with the last few questions and answers, so "who owns that?" knows what "that" is
+* New conversation, at the top, starts over without the earlier questions
+* ask it to add or note to-dos and it adds them as tasks to the recording they came from, listed under the answer
+* it won't add a task that's already open on that recording, even when it asks to add the same one twice at once, or more than 5 in one answer
+
+**Search by meaning** — recordings are now embedded ahead of time, so searches and Ask don't wait for it:
+* new and changed recordings are embedded a few seconds after they're transcribed, and the rest catch up when the app starts
+* AI configuration › Search by meaning shows how many recordings are embedded, with an Embed all now button and progress
+* with your own key or Pro, new transcripts go to the embedding model as they're made, even if you never search
+* saving your key or starting Pro starts embedding right away, without restarting the app
+
 ### Improvements
 
+**Recording page** — more room for the title and less clutter:
+* the title shows more of itself, because Favorite moved into the More menu and the top bar keeps three buttons
+* tags show once, in the Tags card, instead of also under the title
+* Analyze shows one sparkle, and the empty AI notes text points to Analyze
+
+**Transcripts** — easier to read, with the stored text unchanged:
+* sentences are grouped into paragraphs instead of one line each
+* "uh", "um" and words said twice in a row are left out (units like "10 mm" or "5 Ah" stay), and repeated short replies like "Okay. Okay." show once, in any language
+
+**Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
+
+**Search by meaning** — searching recordings now says when search by meaning isn't set up, with a Set up button that opens AI configuration's Models tab
+
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
+
+**Light mode** — session cards and other cards use darker text, so titles and details are easier to read
+
+**Ask** — with the keyboard open, the question box now sits right above the keyboard instead of halfway up the screen, and the conversation fills the rest
+
+**Tasks banner** — tapping "open tasks across your sessions" on the recordings list now opens Tasks
 
 ## 1.55.7 (2026-12-26)
 

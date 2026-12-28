@@ -49,6 +49,45 @@ class ProductDiscoveryCoordinatorTest {
             assertEquals(ProviderStatus.ERROR, result.providerDiagnostics.single { it.provider == "broken" }.status)
         }
 
+    @Test
+    fun `results too far from the query are kept apart as loose matches`() =
+        runTest {
+            val coordinator = coordinatorWith(fakeProvider("serper", mutableListOf(), listOf(candidate("serper", "Garmin fēnix 8 Pro"))))
+
+            val result = coordinator.discover(ProductSearchRequest("fenix 9 pro"))
+
+            assertTrue(result.products.isEmpty())
+            assertEquals(
+                "Garmin fēnix 8 Pro",
+                result.looseMatches
+                    .single()
+                    .candidate.title,
+            )
+        }
+
+    @Test
+    fun `no search service gives no diagnostics`() =
+        runTest {
+            val result = coordinatorWith().discover(ProductSearchRequest("fenix 9 pro"))
+
+            assertTrue(result.products.isEmpty())
+            assertTrue(result.providerDiagnostics.isEmpty())
+        }
+
+    private fun coordinatorWith(vararg providers: ProductSearchProvider) =
+        ProductDiscoveryCoordinator(
+            registry =
+                object : ProviderRegistry {
+                    override suspend fun searchProviders(): List<ProductSearchProvider> = providers.toList()
+
+                    override suspend fun detailProviders(): List<ProductDetailsProvider> = emptyList()
+
+                    override suspend fun offerProviders(): List<OfferProvider> = emptyList()
+                },
+            resolver = ProductResolver(),
+            offerAggregator = OfferAggregator(),
+        )
+
     private fun fakeProvider(
         id: String,
         calls: MutableList<String>,
@@ -63,10 +102,12 @@ class ProductDiscoveryCoordinatorTest {
         }
     }
 
-    private fun candidate(provider: String) =
-        ProductCandidate(
-            provider = ProviderRef(provider, "BYOK"),
-            title = "Sony WH-1000XM6 headphones",
-            sourceUrl = "https://example.test/$provider",
-        )
+    private fun candidate(
+        provider: String,
+        title: String = "Sony WH-1000XM6 headphones",
+    ) = ProductCandidate(
+        provider = ProviderRef(provider, "BYOK"),
+        title = title,
+        sourceUrl = "https://example.test/$provider",
+    )
 }

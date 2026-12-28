@@ -173,4 +173,30 @@ class RecordingVectorIndexTest {
 
             assertEquals(batches, embedder.calls.size)
         }
+
+    @Test
+    fun `fill embeds the library ahead of a search, which then embeds only its query`() =
+        runBlocking {
+            val embedder = TopicEmbedder()
+            val embedded = index().fill(library, embedder, pruneWith = library)
+            assertEquals(3, embedded)
+            embedder.calls.clear()
+
+            val matches = index().rank("garden", library, embedder)
+
+            assertEquals(listOf("2"), matches)
+            assertTrue(embedder.calls.isEmpty())
+        }
+
+    @Test
+    fun `fill of part of the library leaves the rest of the cache alone`() =
+        runBlocking {
+            val embedder = TopicEmbedder()
+            index().fill(library, embedder, pruneWith = library)
+
+            val again = index().fill(library.take(1), embedder, pruneWith = null)
+
+            assertEquals(0, again)
+            assertEquals(3, File(temp.root, "fake-model-3").listFiles()!!.size)
+        }
 }

@@ -78,7 +78,37 @@ data class AgentRunRequest(
     val seedTrace: List<TraceStep> = emptyList(),
     /** Cost already spent before the loop (seed searches), counted against the cap. */
     val seedCostUsd: Double = 0.0,
+    /**
+     * Earlier turns of the same conversation, oldest first, so a follow-up ("and who owns that?")
+     * reads in context. A new conversation passes none.
+     */
+    val history: List<ChatTurn> = emptyList(),
 )
+
+/** One earlier turn of a conversation: what the user asked, or what the agent answered. */
+data class ChatTurn(
+    val role: Role,
+    val text: String,
+) {
+    enum class Role { USER, ASSISTANT }
+}
+
+/**
+ * The first user message of a run: [message] alone, or the earlier [history] and then it, so the
+ * model sees the conversation so far without each adapter having to replay it.
+ */
+fun userMessageWithHistory(
+    message: String,
+    history: List<ChatTurn>,
+): String {
+    if (history.isEmpty()) return message
+    val earlier =
+        history.joinToString("\n\n") { turn ->
+            val who = if (turn.role == ChatTurn.Role.USER) "User" else "You answered"
+            "$who: ${turn.text.trim()}"
+        }
+    return "Earlier in this conversation:\n\n$earlier\n\nThe user's new message, which is the one to answer:\n\n$message"
+}
 
 /**
  * Something that happened during a run, for callers that log each call (the Shelf Snap debug

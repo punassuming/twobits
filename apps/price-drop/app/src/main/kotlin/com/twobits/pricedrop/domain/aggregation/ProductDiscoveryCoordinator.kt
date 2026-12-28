@@ -7,6 +7,7 @@ import com.twobits.pricedrop.data.provider.contracts.ProductSearchRequest
 import com.twobits.pricedrop.data.provider.contracts.ProviderResult
 import com.twobits.pricedrop.data.provider.registry.ProviderRegistry
 import com.twobits.pricedrop.domain.matching.ProductResolver
+import com.twobits.pricedrop.domain.product.MatchAssessment
 import com.twobits.pricedrop.domain.product.MatchClassification
 import com.twobits.pricedrop.domain.product.ProductCandidate
 import com.twobits.pricedrop.domain.product.ProductDiscoveryResult
@@ -136,22 +137,19 @@ class ProductDiscoveryCoordinator
                                 }
                             }
                         }.awaitAll()
-                val resolved = resolveAndCluster(request, outcomes.flatMap { it.candidates })
+                val assessed = outcomes.flatMap { it.candidates }.map { it to resolver.assess(request, it) }
+                val (kept, setAside) = assessed.partition { (_, assessment) -> assessment.classification != MatchClassification.UNRELATED }
                 ProductDiscoveryResult(
                     query = request.query,
                     target = resolver.targetFor(request),
-                    products = resolved,
+                    products = cluster(kept),
                     providerDiagnostics = outcomes.flatMap { it.diagnostics },
+                    looseMatches = cluster(setAside.filter { (_, assessment) -> assessment.conflicts.isEmpty() && assessment.score > 0.0 }),
                 )
             }
 
-        private fun resolveAndCluster(
-            request: ProductSearchRequest,
-            candidates: List<ProductCandidate>,
-        ): List<ResolvedProduct> =
-            candidates
-                .map { it to resolver.assess(request, it) }
-                .filter { (_, assessment) -> assessment.classification != MatchClassification.UNRELATED }
+        private fun cluster(assessed: List<Pair<ProductCandidate, MatchAssessment>>): List<ResolvedProduct> =
+            assessed
                 .groupBy { (candidate, _) -> canonicalKey(candidate) }
                 .map { (key, cluster) ->
                     val best = cluster.maxBy { (_, assessment) -> assessment.score }

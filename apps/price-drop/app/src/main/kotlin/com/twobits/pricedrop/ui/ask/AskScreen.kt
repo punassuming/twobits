@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,6 +51,7 @@ import com.twobits.design.components.AppChipRow
 import com.twobits.design.components.AppEmptyState
 import com.twobits.design.components.ConfirmDialog
 import com.twobits.design.components.InferenceSourceBadge
+import com.twobits.design.components.ResizeWindowForKeyboard
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
 
@@ -77,6 +80,7 @@ fun AskScreen(
         if (uiState.messages.isNotEmpty()) listState.animateScrollToItem(uiState.messages.size - 1)
     }
 
+    ResizeWindowForKeyboard()
     Scaffold(
         topBar = {
             TwoBitsTopAppBar(
@@ -95,6 +99,8 @@ fun AskScreen(
         Column(
             Modifier
                 .padding(padding)
+                // The bar insets are in padding already; without this, imePadding adds the nav bar again.
+                .consumeWindowInsets(padding)
                 .fillMaxSize()
                 .imePadding()
                 .wrapContentWidth(Alignment.CenterHorizontally)
@@ -194,8 +200,10 @@ private fun ChatBubble(message: ChatMessage) {
                 ),
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Replies come back in Markdown; show it styled, with links you can tap.
+                val shown = remember(message.content, isUser) { if (isUser) AnnotatedString(message.content) else chatMarkdown(message.content) }
                 Text(
-                    text = message.content,
+                    text = shown,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )

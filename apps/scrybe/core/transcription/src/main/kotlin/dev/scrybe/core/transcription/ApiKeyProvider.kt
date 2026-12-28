@@ -2,6 +2,8 @@ package dev.scrybe.core.transcription
 
 import com.twobits.network.llm.CloudLlmVendor
 import dev.scrybe.core.model.ProviderType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface ApiKeyProvider {
     suspend fun getApiKey(providerType: ProviderType): String?
@@ -22,4 +24,7 @@ interface ApiKeyProvider {
     )
 
     suspend fun clearVendorKey(vendor: CloudLlmVendor)
+
+    /** Emits whenever a key is saved or cleared. */
+    fun changes(): Flow<Unit> = emptyFlow()
 }

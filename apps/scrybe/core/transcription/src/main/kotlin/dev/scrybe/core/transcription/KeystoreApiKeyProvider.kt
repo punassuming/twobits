@@ -10,7 +10,10 @@ import com.twobits.network.llm.CloudLlmVendor
 import com.twobits.securestore.CredentialCrypto
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.scrybe.core.model.ProviderType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -61,4 +64,9 @@ class KeystoreApiKeyProvider
         override suspend fun clearVendorKey(vendor: CloudLlmVendor) {
             context.apiKeyDataStore.edit { prefs -> prefs.remove(stringPreferencesKey(vendor.name)) }
         }
+
+        override fun changes(): Flow<Unit> =
+            context.apiKeyDataStore.data
+                .drop(1)
+                .map { }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -52,7 +53,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.twobits.design.components.ResizeWindowForKeyboard
 import com.twobits.design.components.TwoBitsTopAppBar
+import dev.scrybe.core.ask.AskAddedTask
 import dev.scrybe.core.ask.AskAnswer
 import dev.scrybe.core.ask.AskCitation
 import dev.scrybe.core.ask.AskResult
@@ -87,12 +90,19 @@ fun AskScreen(
         }
     }
 
+    ResizeWindowForKeyboard()
     Scaffold(
         topBar = {
             TwoBitsTopAppBar(
                 title = "Ask your recordings",
                 subtitle = "Answers come with the recordings they're from",
                 onNavigateBack = onNavigateBack,
+                actions = {
+                    // Follow-ups carry the conversation so far; this starts over without it.
+                    if (state.exchanges.isNotEmpty()) {
+                        TextButton(onClick = viewModel::newConversation) { Text("New conversation") }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -101,6 +111,8 @@ fun AskScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    // The bar insets are in padding already; without this, imePadding adds the nav bar again.
+                    .consumeWindowInsets(padding)
                     .imePadding(),
         ) {
             if (state.exchanges.isEmpty()) {
@@ -246,6 +258,7 @@ private fun AnswerCard(
                 Text(answer.text, style = MaterialTheme.typography.bodyLarge)
                 if (answer.citations.isNotEmpty()) Citations(answer, onOpenRecording)
             }
+            if (result.addedTasks.isNotEmpty()) AddedTasks(result.addedTasks, onOpenRecording)
             TextButton(onClick = { showSteps = !showSteps }, contentPadding = PaddingValues(0.dp)) {
                 Text("How I checked")
                 Icon(if (showSteps) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
@@ -265,6 +278,38 @@ private fun AnswerCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** The tasks this answer added, so every change Ask made is in plain view. */
+@Composable
+private fun AddedTasks(
+    tasks: List<AskAddedTask>,
+    onOpenRecording: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            if (tasks.size == 1) "Added 1 task" else "Added ${tasks.size} tasks",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        tasks.forEach { task ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().clickable { onOpenRecording(task.recordingId) },
+            ) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(task.text, style = MaterialTheme.typography.bodyMedium)
+                        val details = listOfNotNull(task.assignee, task.dueLabel, "from ${task.recordingTitle}").joinToString(" \u00b7 ")
+                        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }

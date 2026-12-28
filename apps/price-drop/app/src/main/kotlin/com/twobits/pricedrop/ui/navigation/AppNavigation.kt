@@ -171,16 +171,18 @@ fun AppNavigation(
                 navController = navController,
                 startDestination = startDestination,
                 modifier = Modifier.fillMaxSize(),
-                enterTransition = { TwoBitsMotion.pushEnter },
-                exitTransition = { TwoBitsMotion.pushExit },
-                popEnterTransition = { TwoBitsMotion.popEnter },
-                popExitTransition = { TwoBitsMotion.popExit },
+                // Tab to tab slides by bar order; opening a screen and Back slide as push and pop.
+                enterTransition = { TwoBitsMotion.enter(PriceDropTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = false) },
+                exitTransition = { TwoBitsMotion.exit(PriceDropTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = false) },
+                popEnterTransition = { TwoBitsMotion.enter(PriceDropTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = true) },
+                popExitTransition = { TwoBitsMotion.exit(PriceDropTabs.orderedRoutes, initialState.destination.route, targetState.destination.route, isPop = true) },
             ) {
                 composable(Screen.Watch.route) {
                     WatchScreen(
                         onNavigateToProduct = { id -> navController.navigate(Screen.ProductDetail.createRoute(id)) },
                         onNavigateToSearch = { navController.navigate(Screen.Search.route) },
                         onNavigateToBarcode = { navController.navigate(Screen.BarcodeScan.route) },
+                        onNavigateToDrops = { navController.navigateToTab(Screen.Drops.route) },
                     )
                 }
                 composable(Screen.Drops.route) {

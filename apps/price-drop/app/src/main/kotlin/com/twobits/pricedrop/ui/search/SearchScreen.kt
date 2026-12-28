@@ -115,6 +115,16 @@ fun SearchScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            if (state.closeMatchesOnly) {
+                                item(key = "close-matches") {
+                                    Text(
+                                        "Nothing matched \"${query.trim()}\" exactly. These are the closest results; tap one to watch it.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                    )
+                                }
+                            }
                             items(state.items) { result ->
                                 var showConfirm by remember { mutableStateOf(false) }
                                 Card(
@@ -155,9 +165,14 @@ fun SearchScreen(
                     var showConfirm by remember { mutableStateOf(true) }
                     if (showConfirm) {
                         TargetPriceDialog(
-                            title = "Track this URL",
+                            title = state.title,
                             currentPrice = state.price,
-                            onDismiss = { showConfirm = false },
+                            note = if (state.price == null) "No price on this page yet. Each check reads the page again." else null,
+                            // Back to the empty search screen rather than a blank one.
+                            onDismiss = {
+                                showConfirm = false
+                                viewModel.cancelSearch()
+                            },
                             onConfirm = { target, alertType ->
                                 viewModel.confirmUrl(state.url, state.title, state.price, target, alertType, state.followsPage) { id ->
                                     onNavigateToProduct(id)
@@ -184,6 +199,7 @@ fun SearchScreen(
 private fun TargetPriceDialog(
     title: String,
     currentPrice: Double?,
+    note: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (Double?, String) -> Unit,
 ) {
@@ -202,6 +218,9 @@ private fun TargetPriceDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (note != null) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedTextField(
                     value = targetInput,

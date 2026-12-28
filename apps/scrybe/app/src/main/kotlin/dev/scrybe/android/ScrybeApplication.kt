@@ -14,6 +14,7 @@ import dev.scrybe.core.database.RecordingSessionDao
 import dev.scrybe.core.database.TransformProfileDao
 import dev.scrybe.core.database.TransformProfileEntity
 import dev.scrybe.core.datastore.AppPreferencesDataStore
+import dev.scrybe.core.localai.LibraryEmbedding
 import dev.scrybe.core.model.SessionStatus
 import dev.scrybe.core.transforms.DefaultProfiles
 import dev.scrybe.service.recording.WaveformBackfiller
@@ -37,6 +38,8 @@ class ScrybeApplication : Application() {
     @Inject lateinit var debugLogStore: DebugLogStore
 
     @Inject lateinit var breadcrumbStore: BreadcrumbStore
+
+    @Inject lateinit var libraryEmbedding: LibraryEmbedding
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -74,6 +77,8 @@ class ScrybeApplication : Application() {
         applicationScope.launch {
             waveformBackfiller.backfillMissingWaveforms()
         }
+        // Search by meaning: embed new and changed recordings ahead of any search.
+        libraryEmbedding.start()
         applicationScope.launch {
             reconcileOrphanedTranscribingSessions(appStartTimeMs)
         }

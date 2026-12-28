@@ -6,7 +6,36 @@
 
 ### Improvements
 
+**Watch and product pages** — laid out like the design:
+* the Watch list says how many items you track and how many are below target, with a strip that opens your price drops
+* Watch cards show a product tile, brand and store, the target next to the price, how far the price has fallen and where the price comes from
+* a product's page opens with the price, your target and the all-time low together, with Buy now and Watching right below, and the date you added it under the title
+
+**Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
+
+* the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet
+
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
+
+**Ask** — with the keyboard open, the message box now sits right above the keyboard, with no gap and no screen sliding up
+
+**Search** — a search that finds nothing now says why:
+* with no search service set up, it says to add a Serper.dev or SearchAPI.io key in Settings › Services, or paste a link
+* with Pro, it says Pro's search service isn't available yet instead of showing no results
+* when a service fails, it shows what the service said
+* names with accents, like Garmin fēnix, now match a search typed without them, and a lone number like the 9 in "fenix 9 pro" counts
+
+**Search** — when nothing matches exactly, the closest results show, marked as close matches, so you can pick one yourself
+
+**Pasted links** — a link shared with its title in front, or without https://, is now read as a link and not searched as a name:
+* a page that opens but shows no price can still be watched, and each check reads it again
+* a page behind a robot check, or one the site says is gone, says so
+
+**Ask** — answers your latest question instead of the one before it, and shows bold text, lists and links instead of raw Markdown marks:
+* Ask no longer makes up links; it says when it can't look something up and suggests Search
+* a long chat sends only its latest 20 messages, to keep each answer's cost down
 
 ## 0.25.9 (2026-12-26)
 

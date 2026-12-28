@@ -30,6 +30,11 @@ data class CaptureUiState(
      * Empty when the embedding model isn't installed or the search is too short.
      */
     val meaningMatchIds: List<String> = emptyList(),
+    /**
+     * True when a search ran but search by meaning isn't set up (no model downloaded, no key, or
+     * Pro without its service), so the screen can say how to turn it on instead of showing nothing.
+     */
+    val meaningSearchOff: Boolean = false,
 ) {
     val isSelecting: Boolean get() = selectedSessionIds.isNotEmpty()
 }

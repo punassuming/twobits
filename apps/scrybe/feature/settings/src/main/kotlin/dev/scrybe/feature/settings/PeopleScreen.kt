@@ -78,7 +78,8 @@ private fun personAvatarColor(id: String): Color = PERSON_AVATAR_COLORS[Math.abs
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeopleScreen(
-    onNavigateBack: () -> Unit,
+    /** Null when People is a bottom-bar tab, which has no back arrow. */
+    onNavigateBack: (() -> Unit)?,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val persons by viewModel.persons.collectAsState()

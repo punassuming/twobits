@@ -20,6 +20,15 @@ interface PersonDao {
     @Query("UPDATE speaker_segments SET personId = NULL WHERE personId = :id")
     suspend fun clearPersonFromSegments(id: String)
 
+    @Query("UPDATE persons SET voiceEmbeddingJson = :voiceprint WHERE id = :id")
+    suspend fun updateVoiceprint(
+        id: String,
+        voiceprint: String?,
+    )
+
+    @Query("SELECT * FROM persons WHERE id = :id")
+    suspend fun getPersonOnce(id: String): PersonEntity?
+
     @Query("DELETE FROM persons WHERE id = :id")
     suspend fun deletePerson(id: String)
 

@@ -3,10 +3,12 @@ package dev.scrybe.android.navigation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Tune
@@ -20,6 +22,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.twobits.debuglogui.DebugLogScreen
 import com.twobits.design.TwoBitsMotion
 import com.twobits.design.components.TwoBitsBottomBarItem
@@ -54,7 +57,13 @@ sealed class Screen(
 
     object Tasks : Screen("tasks")
 
-    object AiConfig : Screen("ai_config")
+    object AiConfig : Screen("ai_config?tab={tab}") {
+        /** AI configuration as Settings opens it, on its Configuration tab. */
+        const val PLAIN_ROUTE = "ai_config"
+
+        /** AI configuration on its Models tab, where search by meaning's model is downloaded. */
+        const val MODELS_ROUTE = "ai_config?tab=models"
+    }
 
     object DebugLog : Screen("debug_log")
 
@@ -71,17 +80,19 @@ sealed class Screen(
     object Ask : Screen("ask")
 }
 
-/** The four destinations on Scrybe's bottom bar; every other route is pushed on top of these. */
+/** The five destinations on Scrybe's bottom bar; every other route is pushed on top of these. */
 object ScrybeTabs {
     val items =
         listOf(
             TwoBitsBottomBarItem(Screen.Capture.route, "Capture", Icons.Outlined.Mic, Icons.Filled.Mic),
             TwoBitsBottomBarItem(Screen.Tasks.route, "Tasks", Icons.Outlined.TaskAlt, Icons.Filled.TaskAlt),
+            TwoBitsBottomBarItem(Screen.People.route, "People", Icons.Outlined.People, Icons.Filled.People),
             TwoBitsBottomBarItem(Screen.Profiles.route, "Profiles", Icons.Outlined.Tune, Icons.Filled.Tune),
             TwoBitsBottomBarItem(Screen.Settings.route, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
         )
 
-    private val routes = items.map { it.route }.toSet()
+    /** The tabs' routes, left to right, for slide directions. */
+    val routes = items.map { it.route }
 
     fun isTab(route: String?): Boolean = route in routes
 }
@@ -131,10 +142,11 @@ fun ScrybeNavHost(
         navController = navController,
         startDestination = startDestination,
         modifier = Modifier.fillMaxSize(),
-        enterTransition = { TwoBitsMotion.pushEnter },
-        exitTransition = { TwoBitsMotion.pushExit },
-        popEnterTransition = { TwoBitsMotion.popEnter },
-        popExitTransition = { TwoBitsMotion.popExit },
+        // Tab to tab slides by bar order; opening a screen and Back slide as push and pop.
+        enterTransition = { TwoBitsMotion.enter(ScrybeTabs.routes, initialState.destination.route, targetState.destination.route, isPop = false) },
+        exitTransition = { TwoBitsMotion.exit(ScrybeTabs.routes, initialState.destination.route, targetState.destination.route, isPop = false) },
+        popEnterTransition = { TwoBitsMotion.enter(ScrybeTabs.routes, initialState.destination.route, targetState.destination.route, isPop = true) },
+        popExitTransition = { TwoBitsMotion.exit(ScrybeTabs.routes, initialState.destination.route, targetState.destination.route, isPop = true) },
     ) {
         composable(Screen.Capture.route) { backStackEntry ->
             val unminimizeRequested by backStackEntry.savedStateHandle
@@ -147,6 +159,8 @@ fun ScrybeNavHost(
                     navController.navigate(Screen.SessionDetail.createRoute(sessionId))
                 },
                 onNavigateToAsk = { navController.navigate(Screen.Ask.route) },
+                onNavigateToTasks = { navController.navigateToTab(Screen.Tasks.route) },
+                onSetUpSearchByMeaning = { navController.navigate(Screen.AiConfig.MODELS_ROUTE) },
                 onRecordingViewShownChange = onRecordingViewShownChange,
             )
         }
@@ -181,17 +195,27 @@ fun ScrybeNavHost(
                 onNavigateBack = null,
                 onNavigateToFileManager = { navController.navigate(Screen.FileManager.route) },
                 onNavigateToProfiles = { navController.navigateToTab(Screen.Profiles.route) },
-                onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.route) },
+                onNavigateToAiConfig = { navController.navigate(Screen.AiConfig.PLAIN_ROUTE) },
                 onNavigateToWhatsNew = { navController.navigate(Screen.WhatsNew.route) },
-                onNavigateToPeople = { navController.navigate(Screen.People.route) },
+                onNavigateToPeople = { navController.navigateToTab(Screen.People.route) },
                 onNavigateToPro = { navController.navigate(Screen.Pro.route) },
                 onNavigateToRecordingTypes = { navController.navigate(Screen.RecordingTypes.route) },
                 onNavigateToBackup = { navController.navigate(Screen.Backup.route) },
                 onNavigateToDebugLog = { navController.navigate(Screen.DebugLog.route) },
             )
         }
-        composable(Screen.AiConfig.route) {
+        composable(
+            Screen.AiConfig.route,
+            arguments =
+                listOf(
+                    navArgument("tab") {
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+        ) { backStackEntry ->
             AIConfigScreen(
+                initialTab = if (backStackEntry.arguments?.getString("tab") == "models") 1 else 0,
                 onBack = { navController.popBackStack() },
                 onNavigateToFileManager = { navController.navigate(Screen.FileManager.route) },
             )
@@ -207,7 +231,7 @@ fun ScrybeNavHost(
             BackupScreen(onBack = { navController.popBackStack() })
         }
         composable(Screen.People.route) {
-            PeopleScreen(onNavigateBack = { navController.popBackStack() })
+            PeopleScreen(onNavigateBack = null)
         }
         composable(Screen.WhatsNew.route) {
             ScrybeWhatsNewScreen(
@@ -216,7 +240,7 @@ fun ScrybeNavHost(
                     when (target) {
                         "settings" -> navController.navigateToTab(Screen.Settings.route)
                         "profiles" -> navController.navigateToTab(Screen.Profiles.route)
-                        "ai_config" -> navController.navigate(Screen.AiConfig.route)
+                        "ai_config" -> navController.navigate(Screen.AiConfig.PLAIN_ROUTE)
                         else -> Unit
                     }
                 },

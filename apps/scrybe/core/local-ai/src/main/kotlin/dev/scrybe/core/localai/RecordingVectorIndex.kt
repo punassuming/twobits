@@ -85,11 +85,30 @@ internal class RecordingVectorIndex(
         return best.sortedByDescending { it.score }.take(limit)
     }
 
+    /**
+     * Embeds every recording in [recordings] that isn't in the cache yet, ahead of any search, so
+     * the first search after a transcript is made doesn't have to (Rich: pre-embed, Dec 27).
+     * Returns how many recordings were newly embedded. Cached vectors of recordings not in
+     * [pruneWith] are deleted, as a search would; pass null to leave the cache as it is, when
+     * [recordings] is only part of the library.
+     */
+    suspend fun fill(
+        recordings: List<SearchableRecording>,
+        embedder: PassageEmbedder,
+        pruneWith: List<SearchableRecording>?,
+    ): Int {
+        var embedded = 0
+        forEachRecording(PROBE_QUERY, recordings, embedder, pruneWith, onEmbedded = { embedded++ }) { _, _, _ -> }
+        return embedded
+    }
+
     /** Embeds [query], then hands each recording's passage vectors to [consumer], from the cache or newly made. */
     private suspend fun forEachRecording(
         query: String,
         recordings: List<SearchableRecording>,
         embedder: PassageEmbedder,
+        pruneWith: List<SearchableRecording>? = recordings,
+        onEmbedded: () -> Unit = {},
         consumer: (id: String, queryVector: FloatArray, vectors: List<FloatArray>) -> Unit,
     ) {
         val style = embedder.promptStyle
@@ -97,7 +116,7 @@ internal class RecordingVectorIndex(
         val queryVector = queryResult.vectors.single()
         val vectorId = queryResult.vectorId
         val cacheDir = cacheDirFor(vectorId).apply { mkdirs() }
-        prune(cacheDir, recordings)
+        if (pruneWith != null) prune(cacheDir, pruneWith)
 
         val pending = ArrayList<PendingRecording>()
         for (recording in recordings) {
@@ -121,6 +140,7 @@ internal class RecordingVectorIndex(
                 val vectors = result.vectors.subList(start, start + item.passages.size)
                 start += item.passages.size
                 write(cacheDir, item, vectors)
+                onEmbedded()
                 consumer(item.id, queryVector, vectors)
             }
         }
@@ -155,6 +175,9 @@ internal class RecordingVectorIndex(
     private companion object {
         /** How far past the limit the running list may grow before it is cut back. */
         const val PRUNE_FACTOR = 4
+
+        /** A short query [fill] embeds only to learn which model and size the vectors come from. */
+        const val PROBE_QUERY = "recording"
 
         /** Whole recordings, in order, until the next would pass [batchSize] passages. */
         fun groups(

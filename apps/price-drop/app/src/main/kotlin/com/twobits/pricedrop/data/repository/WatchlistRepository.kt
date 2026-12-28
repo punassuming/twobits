@@ -24,6 +24,8 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
+import com.twobits.pricedrop.domain.product.ProviderStatus
+import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -249,27 +251,54 @@ class WatchlistRepository
         // ── Remote ────────────────────────────────────────────────────────────────
 
         /** Aggregated product search through every enabled provider for the selected mode. */
-        suspend fun searchProducts(query: String): List<SearchHit> =
-            discoveryCoordinator.discover(ProductSearchRequest(query, retailerEngines = RetailerEngine.entries.toSet())).products.map { product ->
-                val candidate = product.candidate
-                val bestOffer = product.offers.firstOrNull() ?: candidate.offer
-                SearchHit(
-                    title = candidate.title,
-                    price = bestOffer?.totalPrice?.amountMinor?.div(100.0),
-                    source =
-                        product.offers
-                            .map { it.provider.id }
-                            .distinct()
-                            .joinToString()
-                            .ifBlank { candidate.provider.id },
-                    url = bestOffer?.productUrl ?: candidate.sourceUrl,
-                    confidence = (product.assessment.score * 100).toInt(),
-                    canonicalProductId = product.canonicalProductId,
-                    identity = candidate.identity,
-                    imageUrl = candidate.imageUrls.firstOrNull().orEmpty(),
-                    offers = product.offers,
-                )
-            }
+        suspend fun searchProducts(query: String): List<SearchHit> = searchProductsWithStatus(query).hits
+
+        /**
+         * Searches by name and says why nothing came back when that's the case, so Search can
+         * tell "no service set up" or "the service failed" apart from "nothing matched" instead
+         * of showing an empty list for all three (Rich, Dec 27). When nothing passed the match
+         * check, the close matches it set aside are returned, marked as such.
+         */
+        suspend fun searchProductsWithStatus(query: String): ProductSearchOutcome {
+            val result = discoveryCoordinator.discover(ProductSearchRequest(query, retailerEngines = RetailerEngine.entries.toSet()))
+            val hits = result.products.map { it.toSearchHit() }
+            if (hits.isNotEmpty()) return ProductSearchOutcome(hits)
+            val diagnostics = result.providerDiagnostics
+            val problem =
+                when {
+                    diagnostics.isEmpty() -> SearchProblem.NoService
+                    diagnostics.none { it.status == ProviderStatus.SUCCESS || it.status == ProviderStatus.PARTIAL } ->
+                        if (diagnostics.any { it.provider == PRO_GATEWAY_ID }) {
+                            SearchProblem.ProUnavailable
+                        } else {
+                            SearchProblem.ServicesFailed(diagnostics.mapNotNull { it.message?.takeIf(String::isNotBlank) }.distinct())
+                        }
+                    else -> null
+                }
+            if (problem != null) return ProductSearchOutcome(emptyList(), problem = problem)
+            val close = result.looseMatches.map { it.toSearchHit() }
+            return ProductSearchOutcome(close, closeMatchesOnly = close.isNotEmpty())
+        }
+
+        private fun ResolvedProduct.toSearchHit(): SearchHit {
+            val bestOffer = offers.firstOrNull() ?: candidate.offer
+            return SearchHit(
+                title = candidate.title,
+                price = bestOffer?.totalPrice?.amountMinor?.div(100.0),
+                source =
+                    offers
+                        .map { it.provider.id }
+                        .distinct()
+                        .joinToString()
+                        .ifBlank { candidate.provider.id },
+                url = bestOffer?.productUrl ?: candidate.sourceUrl,
+                confidence = (assessment.score * 100).toInt(),
+                canonicalProductId = canonicalProductId,
+                identity = candidate.identity,
+                imageUrl = candidate.imageUrls.firstOrNull().orEmpty(),
+                offers = offers,
+            )
+        }
 
         suspend fun recordDiscoveredOffers(
             productId: Long,
@@ -668,3 +697,28 @@ internal fun equivalentPartNumbersOf(product: WatchedProduct): Set<String> =
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .toSet()
+
+/** What a search by name found, and why it found nothing when that's the case. */
+data class ProductSearchOutcome(
+    val hits: List<SearchHit>,
+    /** True when nothing matched closely and [hits] are the nearest results instead. */
+    val closeMatchesOnly: Boolean = false,
+    val problem: SearchProblem? = null,
+)
+
+/** Why a search by name came back empty, other than nothing matching. */
+sealed interface SearchProblem {
+    /** No search service is on: no key in Services and not on Pro. */
+    data object NoService : SearchProblem
+
+    /** Search runs through PriceDrop Pro, and Pro's service didn't answer. */
+    data object ProUnavailable : SearchProblem
+
+    /** Every search service that is on failed; [messages] are what they said. */
+    data class ServicesFailed(
+        val messages: List<String>,
+    ) : SearchProblem
+}
+
+/** The id of PriceDrop Pro's search service in search diagnostics. */
+internal const val PRO_GATEWAY_ID = "pro_gateway"

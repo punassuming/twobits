@@ -43,8 +43,8 @@ data class PassageSearchResult(
 )
 
 /**
- * The person's library as Ask's tools read it. Read-only: nothing an Ask run does can change a
- * recording, a task or a person.
+ * The person's library as Ask's tools read it. The one change an Ask run can make is adding a
+ * task, when you ask for one; it can't change or delete a recording, a task or a person.
  */
 interface AskLibrary {
     /** Every recording, newest first. */
@@ -61,4 +61,12 @@ interface AskLibrary {
 
     /** Every task, open and done. */
     suspend fun tasks(): List<AskTask>
+
+    /** Adds an open task to a recording; null when this library can't add tasks. */
+    suspend fun addTask(
+        recordingId: String,
+        text: String,
+        assignee: String?,
+        dueLabel: String?,
+    ): AskTask? = null
 }

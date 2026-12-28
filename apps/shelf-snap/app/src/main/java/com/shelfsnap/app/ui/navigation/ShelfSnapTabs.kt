@@ -19,7 +19,10 @@ object ShelfSnapTabs {
             TwoBitsBottomBarItem(Screen.Settings.route, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
         )
 
-    private val routes = items.map { it.route }.toSet()
+    /** The tabs' routes, left to right, for slide directions. */
+    val orderedRoutes = items.map { it.route }
+
+    private val routes = orderedRoutes.toSet()
 
     fun isTab(route: String?): Boolean = route in routes
 }

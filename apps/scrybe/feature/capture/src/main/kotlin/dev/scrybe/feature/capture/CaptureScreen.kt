@@ -147,6 +147,8 @@ fun CaptureScreen(
     onNavigateToSessionDetail: (String) -> Unit,
     onNavigateToSettings: (() -> Unit)? = null,
     onNavigateToAsk: (() -> Unit)? = null,
+    onNavigateToTasks: () -> Unit = {},
+    onSetUpSearchByMeaning: () -> Unit = {},
     onRecordingViewShownChange: (Boolean) -> Unit = {},
     unminimizeRequested: Boolean = false,
     onUnminimizeConsumed: () -> Unit = {},
@@ -377,6 +379,7 @@ fun CaptureScreen(
                             item(key = "task-nudge") {
                                 TaskNudgeBanner(
                                     openTaskTotal = uiState.openTaskTotal,
+                                    onClick = onNavigateToTasks,
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
@@ -407,6 +410,17 @@ fun CaptureScreen(
                             filterMode == null
                         ) {
                             item(key = "intro") { IntroGuidanceSection() }
+                        }
+                        if (searchQuery.isNotBlank() && uiState.meaningSearchOff) {
+                            item(key = "meaning-off") {
+                                MeaningSearchOffHint(
+                                    onSetUp = onSetUpSearchByMeaning,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .scrybeContentWidth(),
+                                )
+                            }
                         }
                         if (filteredSessions.isEmpty() && meaningSessions.isEmpty() && searchQuery.isNotBlank()) {
                             item(key = "no-results") {
@@ -1819,12 +1833,15 @@ private fun IntroGuidanceRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskNudgeBanner(
     openTaskTotal: Int,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
+        onClick = onClick,
         modifier = modifier,
         colors =
             CardDefaults.cardColors(
@@ -1855,6 +1872,30 @@ private fun TaskNudgeBanner(
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
+    }
+}
+
+/**
+ * Shown under a search when search by meaning isn't set up, so the feature can be found: without a
+ * model, a key or Pro it runs nothing and the search shows word matches only (Rich, Dec 27).
+ */
+@Composable
+private fun MeaningSearchOffHint(
+    onSetUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Only word matches. Search by meaning finds recordings by what they're about.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onSetUp) { Text("Set up") }
     }
 }
 

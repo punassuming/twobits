@@ -1,6 +1,7 @@
 package dev.scrybe.core.ask
 
 import com.google.gson.JsonParser
+import com.twobits.agent.ChatTurn
 import com.twobits.agent.ModelAdapter
 import com.twobits.agent.ModelConversation
 import com.twobits.agent.ModelHttpException
@@ -11,6 +12,7 @@ import com.twobits.agent.StopReason
 import com.twobits.agent.ToolCall
 import com.twobits.agent.ToolChoice
 import com.twobits.agent.ToolSpec
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -220,6 +222,88 @@ class AskAgentTest {
         }
 
     @Test
+    fun earlierTurnsGoBeforeTheNewQuestion() =
+        runTest {
+            val model = ScriptedModel(reply(call("finish", """{"answer":"x","found":true}""")))
+            val history =
+                listOf(
+                    ChatTurn(ChatTurn.Role.USER, "Which venue did we pick?"),
+                    ChatTurn(ChatTurn.Role.ASSISTANT, "The lakeside hall [1]."),
+                )
+
+            AskAgent().ask(request("Who's paying the deposit for it?").copy(history = history), model)
+
+            val sent = model.userMessage
+            assertTrue(sent.contains("Which venue did we pick?"))
+            assertTrue(sent.contains("The lakeside hall"))
+            assertTrue(sent.indexOf("Who's paying the deposit for it?") > sent.indexOf("The lakeside hall"))
+        }
+
+    @Test
+    fun aNewConversationSendsOnlyTheQuestion() =
+        runTest {
+            val model = ScriptedModel(reply(call("finish", """{"answer":"x","found":true}""")))
+
+            AskAgent().ask(request("Which venue did we pick?"), model)
+
+            assertEquals("Which venue did we pick?", model.userMessage)
+        }
+
+    @Test
+    fun createTaskAddsATaskAndListsItOnTheResult() =
+        runTest {
+            val model =
+                ScriptedModel(
+                    reply(call("list_recordings", "{}")),
+                    reply(call("create_task", """{"recording":"r1","task":"Book the caterer","assignee":"Dana","due":"Monday"}""")),
+                    reply(call("finish", """{"answer":"I added a task to book the caterer.","found":true}""")),
+                )
+
+            val result = AskAgent().ask(request("Add a task to book the caterer"), model)
+
+            val added = result.addedTasks.single()
+            assertEquals("Book the caterer", added.text)
+            assertEquals("Dana", added.assignee)
+            assertEquals(library.added.single().text, "Book the caterer")
+            assertTrue(model.tools.any { it.name == "create_task" })
+        }
+
+    @Test
+    fun createTaskRefusesADuplicateOfAnOpenTask() =
+        runTest {
+            val model =
+                ScriptedModel(
+                    reply(call("list_tasks", "{}")),
+                    reply(call("create_task", """{"recording":"r1","task":"pay the hall deposit"}""")),
+                    reply(call("finish", """{"answer":"That task is already there.","found":true}""")),
+                )
+
+            val result = AskAgent().ask(request("Add a task to pay the deposit"), model)
+
+            assertTrue(result.addedTasks.isEmpty())
+            assertTrue(library.added.isEmpty())
+        }
+
+    @Test
+    fun twoIdenticalCreateTaskCallsOnOneTurnAddOneTask() =
+        runTest {
+            val model =
+                ScriptedModel(
+                    reply(call("list_recordings", "{}")),
+                    reply(
+                        call("create_task", """{"recording":"r1","task":"Book the caterer"}"""),
+                        call("create_task", """{"recording":"r1","task":"Book the caterer"}"""),
+                    ),
+                    reply(call("finish", """{"answer":"I added a task to book the caterer.","found":true}""")),
+                )
+
+            val result = AskAgent().ask(request("Add a task to book the caterer"), model)
+
+            assertEquals(1, library.added.size)
+            assertEquals(1, result.addedTasks.size)
+        }
+
+    @Test
     fun resolveCitationsDropsUnknownGroupsAndKeepsNumbering() {
         val known = mapOf("e2" to citation("a"), "e5" to citation("b"))
 
@@ -264,7 +348,20 @@ private class FakeLibrary(
 
     override suspend fun transcript(recordingId: String) = transcripts[recordingId].orEmpty()
 
-    override suspend fun tasks() = tasks
+    override suspend fun tasks() = tasks + added
+
+    val added = mutableListOf<AskTask>()
+
+    override suspend fun addTask(
+        recordingId: String,
+        text: String,
+        assignee: String?,
+        dueLabel: String?,
+    ): AskTask {
+        // Like a database write, so calls running side by side interleave here.
+        delay(10)
+        return AskTask("new-${added.size + 1}", recordingId, text, assignee, dueLabel, false).also { added += it }
+    }
 }
 
 /** Plays back scripted turns and records what the harness sent. */
@@ -275,6 +372,7 @@ private class ScriptedModel(
     val toolResults = mutableListOf<String>()
     var tools: List<ToolSpec> = emptyList()
     var systemPrompt = ""
+    var userMessage = ""
 
     override fun start(
         systemPrompt: String,
@@ -283,6 +381,7 @@ private class ScriptedModel(
     ): ModelConversation {
         this.tools = tools
         this.systemPrompt = systemPrompt
+        this.userMessage = userMessage
         return object : ModelConversation {
             override suspend fun next(choice: ToolChoice): ModelReply = queue.removeFirstOrNull() ?: ModelReply("", emptyList())
 

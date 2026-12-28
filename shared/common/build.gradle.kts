@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.library") version "9.5.1"
+    id("com.android.library") version "9.5.3"
     id("org.jetbrains.kotlin.android") version "2.4.21"
     id("com.google.dagger.hilt.android") version "2.60.1"
     id("com.google.devtools.ksp") version "2.3.13"

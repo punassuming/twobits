@@ -6,7 +6,37 @@
 
 ### Improvements
 
+**Price research** — clearer prices and fewer wrong listings:
+* Searches leave out a colour taken from the description, so a listing that doesn't name the colour still turns up
+* Craigslist searches return listings instead of search pages
+* A size or measurement like 32x30, 20V, 128GB or 18-55mm is no longer taken for the model, while models like 5600G stay, and a number in the title, like a set number, stays in the search
+* When no model is saved, items made to fit or copy the brand ("compatible", "fits", "for" before the brand, "inspired", replicas), accessories like cases and chargers (when the title is about the accessory, not a detail of the item), and items sold for parts or not working no longer count as other models
+* "Which one is yours?" also offers the models of listings used in the price, and no longer offers clothing sizes or capacities
+* Each platform's suggested price says how many listings it comes from
+* Under the confidence, a line says what would raise it, such as picking your model when there are models to pick from
+
+**Screen slides** — switching tabs slides left or right by where the tab sits on the bar, and screens you open slide in from the right and back out the same way
+
+* the shared agent can carry earlier turns of a conversation into a new run; nothing in this app uses it yet
+
+* shared design gains a helper that lets a screen resize with the keyboard; Shelf Snap doesn't use it yet
+
+* build tools: Android Gradle plugin 9.5.1 → 9.5.3, a patch update with no change in the app
+
 ### Fixes
+
+**Light mode** — the teal used for buttons, links and icons is a shade darker, so it is easier to read on every light background
+
+**Market tab** — wording and layout fixes:
+* The Apply buttons beside each platform's price no longer wrap one letter a line
+* A listing whose page is gone no longer also shows as a match without a price
+* The price bar's circle is labelled as the suggested price, and listings in other conditions say they weren't counted when the price left them out
+* Counts read "1 more search" and "1 comparable listing" instead of plural forms
+
+**Item save buttons** — Save draft and Confirm now say when they've saved
+* "Saved as a draft" or "Item confirmed and saved" shows above the buttons
+* before, they saved silently, so a tap looked like nothing happened
+* screen readers now hear which condition chip is selected
 
 ## 1.34.14 (2026-12-26)
 

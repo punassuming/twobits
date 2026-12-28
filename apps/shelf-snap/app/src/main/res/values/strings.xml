@@ -85,6 +85,8 @@
     <string name="tab_market">Market</string>
     <string name="tab_list">List</string>
     <string name="save_draft">Save draft</string>
+    <string name="draft_saved">Saved as a draft</string>
+    <string name="item_confirmed">Item confirmed and saved</string>
 
     <!-- v2: extended item fields -->
     <string name="brand">Brand</string>
@@ -101,7 +103,14 @@
 
     <!-- v2: market research -->
     <string name="price_analysis">Price analysis</string>
-    <string name="price_analysis_subtitle">Based on %1$d comparable listing(s) across %2$d platform(s)</string>
+    <plurals name="price_analysis_listings">
+        <item quantity="one">%1$d comparable listing</item>
+        <item quantity="other">%1$d comparable listings</item>
+    </plurals>
+    <plurals name="price_analysis_platforms">
+        <item quantity="one">Based on %2$s on %1$d platform</item>
+        <item quantity="other">Based on %2$s across %1$d platforms</item>
+    </plurals>
     <string name="price_analysis_no_comps">No verified sold listings were available for this estimate.</string>
     <string name="avg_sold_price">Avg sold price</string>
     <string name="median_sold_price">Median sold price</string>
@@ -114,7 +123,15 @@
         <item quantity="one">%1$d listing set aside</item>
         <item quantity="other">%1$d listings set aside</item>
     </plurals>
-    <string name="deep_research_usage">%1$d more searches · %2$d more pages opened · about $%3$.3f</string>
+    <plurals name="deep_research_searches">
+        <item quantity="one">%1$d more search</item>
+        <item quantity="other">%1$d more searches</item>
+    </plurals>
+    <plurals name="deep_research_pages">
+        <item quantity="one">%1$d more page opened</item>
+        <item quantity="other">%1$d more pages opened</item>
+    </plurals>
+    <string name="deep_research_usage">%1$s · %2$s · about $%3$.3f</string>
     <string name="deep_research_variant_range">No exact match, so there’s no price. %1$d close variants are mostly listed between $%2$.2f and $%3$.2f (middle $%4$.2f), as a rough guide.</string>
     <string name="deep_research_missing_detail">To price this exactly: %1$s</string>
     <plurals name="deep_research_unusable">
@@ -139,9 +156,16 @@
         <item quantity="one">%2$s, newest %1$d day ago</item>
         <item quantity="other">%2$s, newest %1$d days ago</item>
     </plurals>
-    <string name="price_band_own">Priced from listings in %1$s condition</string>
+    <string name="price_band_own">Priced from the listings in %1$s condition, like yours</string>
     <string name="price_band_all">Too few listings in %1$s condition, so this uses all conditions</string>
-    <string name="price_band_other">%1$s condition: $%2$.0f (%3$d)</string>
+    <plurals name="price_band_other">
+        <item quantity="one">Not counted: %3$d listing in %1$s condition, $%2$.0f</item>
+        <item quantity="other">Not counted: %3$d listings in %1$s condition, $%2$.0f middle price</item>
+    </plurals>
+    <plurals name="price_band_other_counted">
+        <item quantity="one">%3$d listing in %1$s condition, $%2$.0f</item>
+        <item quantity="other">%3$d listings in %1$s condition, $%2$.0f middle price</item>
+    </plurals>
     <string name="condition_excellent">Excellent</string>
     <string name="condition_good">Good</string>
     <string name="condition_fair">Fair</string>
@@ -168,11 +192,17 @@
     <string name="apply_suggested_price">Apply</string>
     <string name="research_failed">Price research failed: %1$s</string>
     <string name="confidence_short">Confidence: %1$d%%</string>
+    <string name="confidence_hint_model">Picking your model under How I priced this (it\'s on the label) narrows the prices and raises this.</string>
+    <string name="confidence_hint_no_sold">With asking prices only, this can\'t go above %1$d%%: sold prices would raise it.</string>
+    <plurals name="platform_price_count">
+        <item quantity="one">from %1$d listing</item>
+        <item quantity="other">from %1$d listings</item>
+    </plurals>
     <string name="ai_estimate_label">AI estimate (no sold data)</string>
     <string name="sold_data_needs_searchapi">No sold prices were found, so these figures are what sellers are asking. eBay now hides sold listings behind sign-in, and the search providers lost them with it.</string>
     <plurals name="price_plot_legend">
-        <item quantity="one">Bars: %1$d listing price · Circle: average</item>
-        <item quantity="other">Bars: %1$d listing prices · Circle: average</item>
+        <item quantity="one">Bars: %1$d listing price · Circle: the suggested price</item>
+        <item quantity="other">Bars: %1$d listing prices · Circle: the suggested price</item>
     </plurals>
     <string name="search_results_verified">Based on %1$d web results via %2$s</string>
     <string name="search_results_no_comps">%1$d web results via %2$s, but none matched this item with a price.</string>

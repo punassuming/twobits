@@ -48,7 +48,9 @@ import dev.scrybe.core.transcription.DiarizationDebugInfo
 import dev.scrybe.core.transcription.DiarizationDebugStore
 import dev.scrybe.core.transcription.RetranscribeWorker
 import dev.scrybe.core.transcription.SessionTranscriptionCoordinator
+import dev.scrybe.core.transcription.SessionVoiceStore
 import dev.scrybe.core.transcription.TranscriptionCancellationController
+import dev.scrybe.core.transcription.Voiceprints
 import dev.scrybe.core.transforms.OpenAiTagSuggestionService
 import dev.scrybe.core.transforms.OpenAiTaskExtractionService
 import dev.scrybe.core.transforms.RecordingModeSuggestionService
@@ -103,6 +105,7 @@ class SessionDetailViewModel
         private val exportCoordinator: ExportCoordinator,
         private val obsidianExporter: ObsidianExporter,
         private val audioPlayer: AudioPlayer,
+        private val sessionVoiceStore: SessionVoiceStore,
         @ApplicationContext private val context: Context,
     ) : ViewModel() {
         private val sessionId: String = checkNotNull(savedStateHandle["sessionId"])
@@ -828,7 +831,24 @@ class SessionDetailViewModel
         ) {
             viewModelScope.launch {
                 speakerSegmentDao.updatePersonId(sessionId, speakerId, personId)
+                confirmSpeaker(speakerId, personId)
             }
+        }
+
+        /**
+         * A speaker you named: the "matched by voice" mark comes off, and the person's voiceprint
+         * learns this voice, so their later recordings can be matched by voice (Rich, Dec 27).
+         */
+        private suspend fun confirmSpeaker(
+            speakerId: String,
+            personId: String?,
+        ) {
+            speakerSegmentDao.updateSpeakerLabel(sessionId, speakerId, null)
+            if (personId == null) return
+            val voice = sessionVoiceStore.load(sessionId)[speakerId] ?: return
+            val person = personDao.getPersonOnce(personId) ?: return
+            val learned = Voiceprints.addVoice(Voiceprints.decode(person.voiceEmbeddingJson), voice)
+            personDao.updateVoiceprint(personId, Voiceprints.encode(learned))
         }
 
         fun createPersonAndAssign(
@@ -850,6 +870,7 @@ class SessionDetailViewModel
                     )
                 personDao.insertPerson(person)
                 speakerSegmentDao.updatePersonId(sessionId, speakerId, person.id)
+                confirmSpeaker(speakerId, person.id)
             }
         }
 

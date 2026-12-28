@@ -11,6 +11,7 @@ import com.shelfsnap.app.data.model.VariantPriceRange
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.confidenceFromComps
+import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.twobits.agent.AgentRunResult
@@ -41,6 +42,10 @@ internal fun buildDeepResearchResult(
     retrievedAt: Long = System.currentTimeMillis(),
     /** False when the item has no model saved: then close models count too (Rich, Dec 26). */
     itemHasModel: Boolean = true,
+    /** The item's brand, to tell another model of it from a third-party item made to fit it. */
+    itemBrand: String = "",
+    /** The item's own name words, e.g. "iPhone", so "Case for iPhone 13" reads as an accessory. */
+    itemWords: Set<String> = emptySet(),
 ): PriceResearchResult {
     val finish = run.finish
     val cited =
@@ -53,7 +58,7 @@ internal fun buildDeepResearchResult(
         if (itemHasModel) {
             matches
         } else {
-            (matches + otherModelComps(run.evidence, retrievedAt)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
+            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
         }
     val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
@@ -103,7 +108,9 @@ internal fun unusableMatches(
     comps: List<MarketComp>,
     observedAt: Long = System.currentTimeMillis(),
 ): List<RejectedListing> {
-    val used = comps.map { it.sourceUrl }.toSet()
+    // A listing its page says is gone isn't a match waiting for a price: the tray shows it as gone
+    // (Rich's 1.34.14 run listed a gone Mercari remote under both).
+    val used = comps.map { it.sourceUrl }.toSet() + evidence.goneUrls()
     val citedIds = cited.map { it.trim() }.toSet()
     val verdicts = evidence.verdicts()
     val candidates = (evidence.validMatches(cited) + evidence.all().filter { verdicts[it.id]?.verdict == Verdict.MATCH }).distinctBy { it.id }
@@ -191,6 +198,109 @@ private val ANCILLARY_AMOUNT =
 private val ANCILLARY_AFTER =
     Regex(AMOUNT + """\s*(?:for\s+|in\s+)?(?:shipping|ship|delivery|postage|fee|fees|tax|off)\b""", RegexOption.IGNORE_CASE)
 
+/** Pages the in-app browser read as gone (sold or removed). */
+private fun EvidenceStore.goneUrls(): Set<String> = all().filter { it.snippet.contains(GONE_LISTING_MARK) }.map { it.url }.toSet()
+
+/**
+ * True when a listing title says it's made to fit [brand]'s products, or copies them, rather than
+ * being made by [brand]. Tried on remotes, drill batteries, mixer bowls, phone cases, building
+ * sets and handbags:
+ * - "replica", "knockoff", "dupe", "aftermarket", "third-party" or "non-OEM" anywhere;
+ * - the brand next to "compatible", "inspired", "style" or "type" ("DeWalt compatible battery",
+ *   "Coach inspired bag"), or after "compatible with", "fits", "for use with", "replacement for"
+ *   or "for" ("Battery for DeWalt", "Replacement bowl fits KitchenAid");
+ * - with the brand not named, "universal", "compatible" or "replacement", or "for" before one of
+ *   the item's own words, [productWords] ("Case for iPhone 13 Pro").
+ * A title that names the brand before any "for" or "fits" is otherwise the brand's own:
+ * "Logitech Harmony 650 Universal Remote", "Genuine Sony RMF-TX810U for Sony TV" (Codex on #263).
+ */
+internal fun looksThirdParty(
+    title: String,
+    brand: String = "",
+    productWords: Set<String> = emptySet(),
+): Boolean {
+    if (ALWAYS_THIRD_PARTY.containsMatchIn(title)) return true
+    val name = brand.trim()
+    val connector = FIT_CONNECTOR.find(title)?.range?.first ?: Int.MAX_VALUE
+    if (name.isNotEmpty()) {
+        val quoted = Regex.escape(name)
+        if (Regex("""(?i)\b$quoted[\s-]+(?:compatible|inspired|style|type)\b""").containsMatchIn(title)) return true
+        val brandAt = Regex("""(?i)\b$quoted\b""").find(title)?.range?.first
+        // The brand named before any "for" or "fits" is the maker: "Genuine Sony remote for Sony
+        // TVs" (Codex on #263). Named only after it, the brand is what the item fits.
+        if (brandAt != null) return brandAt > connector
+    }
+    if (name.isEmpty() && productWords.isEmpty()) return false
+    if (MADE_TO_FIT.containsMatchIn(title)) return true
+    return productWords.any { word -> Regex("""(?i)\bfor\s+${Regex.escape(word)}\b""").containsMatchIn(title) }
+}
+
+/**
+ * True when a listing title is for an accessory or part (case, charger, strap, cushion, box only)
+ * that isn't one of the item's own [itemWords]: a phone case isn't another model of a phone.
+ * The accessory has to be what the title is about, its first or last words ("Screen protector
+ * iPhone 13", "iPhone 13 Pro leather case"), not a detail in the middle ("iPhone 13 Battery
+ * Health 92%", Codex on #263), and not named as included or missing.
+ */
+internal fun looksLikeAccessory(
+    title: String,
+    itemWords: Set<String> = emptySet(),
+): Boolean {
+    val trimmed = title.trim().trimEnd { !it.isLetterOrDigit() }
+    return ACCESSORY
+        .findAll(trimmed)
+        .filter { match -> match.range.first == trimmed.indexOfFirst { it.isLetterOrDigit() } || match.range.last == trimmed.lastIndex }
+        // "Remote with batteries" is a remote: an accessory that comes with the item doesn't count.
+        .filterNot { match ->
+            COMES_WITH.containsMatchIn(trimmed.substring(0, match.range.first)) ||
+                INCLUDED_AFTER.containsMatchIn(trimmed.substring(match.range.last + 1))
+        }.map { it.value.lowercase() }
+        .any { phrase ->
+            val own = itemWords.map(::singular).toSet()
+            phrase.split(' ').none { singular(it) in own }
+        }
+}
+
+private val ACCESSORY =
+    Regex(
+        """(?i)\b(cases?|covers?|skins?|sleeves?|screen protectors?|chargers?|charging cables?|cables?|cords?|adapters?|straps?|""" +
+            """mounts?|holders?|docks?|batter(?:y|ies)|cushions?|slipcovers?|lens caps?|manuals?|box only|empty box|stickers?|decals?|""" +
+            """replacement parts?)\b""",
+    )
+
+/** A word's singular, so "batteries" and "battery" compare equal (Codex on #263). */
+internal fun singular(word: String): String {
+    val w = word.lowercase()
+    return when {
+        w.endsWith("ies") && w.length > 4 -> w.dropLast(3) + "y"
+        w.endsWith("ches") || w.endsWith("shes") || w.endsWith("sses") || w.endsWith("xes") -> w.dropLast(2)
+        w.endsWith("s") && !w.endsWith("ss") && w.length > 3 -> w.dropLast(1)
+        else -> w
+    }
+}
+
+// "with batteries", "no battery", "without charger": the accessory is named as present or missing,
+// not sold (Codex on #263).
+private val COMES_WITH =
+    Regex("""(?i)(?:\bwith|\bw/o?|\bincludes?|\bincluding|\bincl\.?|\band|\bno|\bwithout|\bminus|\bmissing|\+|&|,)\s*(?:\S+\s+){0,2}$""")
+
+// "Remote, batteries included" (Codex on #263).
+private val INCLUDED_AFTER =
+    Regex("""(?i)^\s*(?:are\s+|is\s+)?(?:not\s+)?(?:included|incl\.?|inc\.?|sold\s+separately|missing)(?:\b|$)""")
+
+/**
+ * A listing sold broken or for parts, whose price says little about a working one. "As-is" and
+ * "broken" alone are left out: "tested working, sold as-is" is a sale term (Codex on #263).
+ */
+private val FOR_PARTS_ONLY = Regex("""(?i)\b(for parts|parts only|for repair|not working|doesn'?t work|does not work)\b""")
+
+private val ALWAYS_THIRD_PARTY = Regex("""(?i)\b(replica|knock[- ]?off|dupe|aftermarket|third[- ]party|non[- ]oem)\b""")
+
+// "for" that says what an item fits, not "for sale" or "for parts".
+private val FIT_CONNECTOR =
+    Regex("""(?i)\b(?:compatible\s+with|fits|for\s+use\s+with|replacement\s+for|for(?!\s+(?:sale|parts|repair|men|women|kids|boys|girls)\b))\b""")
+private val MADE_TO_FIT = Regex("""(?i)\b(universal|compatible|replacement)\b""")
+
 /** True when a title or verdict reason says several items are sold together. */
 internal fun looksLikeBundle(text: String): Boolean = BUNDLE_WORDS.containsMatchIn(text)
 
@@ -252,12 +362,19 @@ internal fun listingComp(
 internal fun otherModelComps(
     evidence: EvidenceStore,
     observedAt: Long = System.currentTimeMillis(),
+    itemBrand: String = "",
+    itemWords: Set<String> = emptySet(),
 ): List<MarketComp> {
     val verdicts = evidence.verdicts()
     return evidence
         .all()
         .filter { verdicts[it.id]?.verdict == Verdict.NEAR_MATCH }
         .filterNot { looksLikeBundle(it.title + "\n" + verdicts[it.id]?.note.orEmpty()) }
+        // A universal or "compatible with" item isn't another model of the brand at all: on Dec 27
+        // a universal remote "for Sony TV" was counted in a Sony remote's price (Rich's 1.34.14 run).
+        .filterNot { looksThirdParty(it.title, itemBrand, itemWords) }
+        // Another model of the same thing, not an accessory for it or one sold broken.
+        .filterNot { looksLikeAccessory(it.title, itemWords) || FOR_PARTS_ONLY.containsMatchIn(it.title) }
         .mapNotNull { record -> listingComp(record, verdicts[record.id]?.statedPrice, observedAt, otherModel = true) }
         .distinctBy { it.sourceUrl }
 }

@@ -186,6 +186,37 @@ private val NOISE_WORDS =
         "great-condition",
         "unit",
         "product",
+        "size",
+        "sized",
+    )
+
+/**
+ * Colours. A listing title often leaves the colour out, so one in the query hides matches: Rich's
+ * Dec 27 run searched `TV Remote Control Black Streaming` for a Sony remote.
+ */
+private val COLOR_WORDS =
+    setOf(
+        "black",
+        "white",
+        "silver",
+        "gray",
+        "grey",
+        "gold",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "pink",
+        "purple",
+        "orange",
+        "brown",
+        "beige",
+        "tan",
+        "navy",
+        "charcoal",
+        "graphite",
+        "titanium",
+        "ivory",
     )
 
 /**
@@ -243,8 +274,34 @@ private fun isTooShort(token: String): Boolean = token.length < 2 && token.all {
 
 private const val LATIN_LIMIT = 0x0250
 
-/** A token that looks like a model or part number: letters and digits together, e.g. WH-1000XM4. */
-internal fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_MODEL_NUMBER_LENGTH && token.any { it.isDigit() } && token.any { it.isLetter() }
+/**
+ * A token that looks like a model or part number: letters and digits together, e.g. WH-1000XM4,
+ * and not a measurement or size like 20V, 128GB, 18-55mm or 32x30.
+ */
+internal fun looksLikeModelNumber(token: String): Boolean = token.length >= MIN_MODEL_NUMBER_LENGTH && token.any { it.isDigit() } && token.any { it.isLetter() } && !looksLikeSpec(token)
+
+/**
+ * A measurement, capacity or size rather than a model: 20V, 128GB, 5qt, 24.1MP, 18-55mm, 4K,
+ * 1080p, 32x30, W32L30. A number ending in X stays a model: 5600X (Codex on #263). Found trying jeans, a drill, a phone and a camera: the first
+ * letters-and-digits word in the text became the model ("Levi's 32x30", "DeWalt 20V").
+ */
+internal fun looksLikeSpec(token: String): Boolean {
+    val t = token.uppercase()
+    return SPEC.matches(t) || SPEC_ONE_LETTER.matches(t) || SIZE_PAIR.matches(t) || WAIST_LENGTH.matches(t)
+}
+
+private const val NUMBER = """\d+(?:[.,]\d+)?"""
+private val SPEC =
+    Regex(
+        """(?:$NUMBER-)?$NUMBER(?:GB|TB|MB|KB|MM|CM|IN|INCH|FT|KW|WH|MAH|AH|HZ|KHZ|MHZ|GHZ|MP|OZ|LB|LBS|KG|QT|ML|GAL|PC|PCS|CT|PK|PIN|TH|ST|ND|RD|MPH|RPM|DB)""",
+    )
+
+// One-letter units only after a short number: 20V, 5G, 4K, 750W. A longer number with one letter
+// is a model: 5600G, 5600X (Codex on #263). Video resolutions are the exception.
+private val SPEC_ONE_LETTER = Regex("""(?:\d{1,3}-)?\d{1,3}(?:[.,]\d+)?[VWAKPGTLM]|(?:480|720|1080|1440|2160|4320)P""")
+
+private val SIZE_PAIR = Regex("""$NUMBER\s*[X×]\s*$NUMBER(?:\s*[X×]\s*$NUMBER)?""")
+private val WAIST_LENGTH = Regex("""W\d{2}L\d{2}""")
 
 /**
  * Works out what to search for from brand, model, title, description and tags.
@@ -271,11 +328,18 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
     val used = identityParts.flatMap { tokens(it) }.map { it.lowercase() }.toMutableSet()
     val limit = if (hasModel) MAX_KEYWORDS_WITH_MODEL else MAX_KEYWORDS_WITHOUT_MODEL
     val keywords = mutableListOf<String>()
-    for (source in textSources) {
+    for ((index, source) in textSources.withIndex()) {
+        // A colour in the title can name the item ("Pokémon Gold", a gold ring); one in the
+        // description or tags is the colour of this one (Codex on #263).
+        val skipColors = index > 0
         for (token in tokens(source)) {
             if (keywords.size >= limit) break
             val lower = token.lowercase()
-            if (lower in used || lower in NOISE_WORDS || lower in BROAD_CATEGORY_WORDS || isTooShort(lower) || lower.all { it.isDigit() }) continue
+            // A number in the title often is the model or edition (Levi's 501, Lego 75192, iPhone
+            // 13, Air Jordan 1); one in the description is mostly a count or a measurement.
+            val number = lower.all { it.isDigit() }
+            if (number && index > 0) continue
+            if (lower in used || lower in NOISE_WORDS || (skipColors && lower in COLOR_WORDS) || lower in BROAD_CATEGORY_WORDS || (!number && isTooShort(lower))) continue
             used += lower
             keywords += token
         }
@@ -306,7 +370,7 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
             "$descriptor site:ebay.com/itm sold",
             "$descriptor site:mercari.com/us/item",
             "$descriptor site:offerup.com/item",
-            "$descriptor site:craigslist.org",
+            "$descriptor site:$CRAIGSLIST_LISTINGS",
             "$descriptor site:facebook.com/marketplace/item",
         ).map { it.trim() }
     val extraSites = SEARCH_ONLY_SITES.map { "$descriptor site:$it".trim() }
@@ -330,6 +394,12 @@ internal fun buildSearchQueryPlan(item: Item): SearchQueryPlan {
     return SearchQueryPlan(core = core, structuredExtra = structuredExtra, broadening = broadening.distinct(), generic = generic, extraSites = extraSites)
 }
 
+/**
+ * Craigslist's listing pages: its paths have no fixed prefix, but every listing has `/d/` in it.
+ * A bare `site:craigslist.org` returned 5 search pages out of 8 results (Rich's Dec 27 run).
+ */
+internal const val CRAIGSLIST_LISTINGS = "craigslist.org inurl:/d/"
+
 /** `site:` scopes for the search-only marketplaces' listing pages. */
 private val SEARCH_ONLY_SITES = listOf("poshmark.com/listing", "etsy.com/listing", "swappa.com/listing/view")
 
@@ -338,7 +408,7 @@ private val GENERIC_SITES =
     listOf(
         "mercari.com/us/item",
         "offerup.com/item",
-        "craigslist.org",
+        CRAIGSLIST_LISTINGS,
         "facebook.com/marketplace/item",
         "poshmark.com/listing",
         "etsy.com/listing",
@@ -363,3 +433,25 @@ internal fun genericDescriptor(
     if (words.isEmpty() || !saysWhatItIs(words.joinToString(" "), brand)) return null
     return listOfNotNull(brand.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, words.joinToString(" ")).joinToString(" ")
 }
+
+/**
+ * The words in an item's title that name the product, less brand, model numbers, numbers, noise
+ * and colours: "Apple iPhone 13 Pro 128GB" gives iPhone and Pro.
+ */
+internal fun productWords(item: Item): Set<String> {
+    val skip = tokens(item.brand).map { it.lowercase() }.toSet()
+    return tokens(item.title)
+        .filter { token ->
+            val lower = token.lowercase()
+            lower !in skip &&
+                lower !in NOISE_WORDS &&
+                lower !in COLOR_WORDS &&
+                lower !in BROAD_CATEGORY_WORDS &&
+                token.length >= MIN_PRODUCT_WORD &&
+                token.any { it.isLetter() } &&
+                !looksLikeSpec(token)
+        }.map { it.lowercase() }
+        .toSet()
+}
+
+private const val MIN_PRODUCT_WORD = 3

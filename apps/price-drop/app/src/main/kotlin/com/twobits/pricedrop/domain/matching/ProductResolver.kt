@@ -7,6 +7,7 @@ import com.twobits.pricedrop.domain.product.MatchConflict
 import com.twobits.pricedrop.domain.product.MatchEvidence
 import com.twobits.pricedrop.domain.product.ProductCandidate
 import com.twobits.pricedrop.domain.product.ProductIdentity
+import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.min
@@ -154,14 +155,26 @@ class ProductResolver
 
         private fun color(value: String): String? = COLORS.firstOrNull { Regex("\\b$it\\b", RegexOption.IGNORE_CASE).containsMatchIn(value) }
 
-        private fun tokens(value: String): Set<String> = normalize(value).split(' ').filter { it.length > 1 && it !in STOP_WORDS }.toSet()
+        // A lone digit counts: it is often the model ("fenix 9 pro").
+        private fun tokens(value: String): Set<String> = normalize(value).split(' ').filter { (it.length > 1 || it.all(Char::isDigit)) && it !in STOP_WORDS }.toSet()
 
-        private fun normalize(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        /**
+         * Lowercase letters and digits only, with accents taken off first, so "fēnix®" reads as
+         * "fenix" and not as "f nix" (which made every Garmin fēnix result look unrelated).
+         */
+        private fun normalize(value: String): String =
+            Normalizer
+                .normalize(value, Normalizer.Form.NFD)
+                .replace(COMBINING_MARKS, "")
+                .lowercase()
+                .replace(Regex("[^a-z0-9]+"), " ")
+                .trim()
 
         private companion object {
             val CAPACITY = Regex("\\b\\d+\\s?(?:gb|tb)\\b", RegexOption.IGNORE_CASE)
             val COLORS = setOf("black", "white", "blue", "red", "green", "silver", "gold", "gray", "grey", "pink")
             val STOP_WORDS = setOf("the", "and", "for", "with", "new")
+            val COMBINING_MARKS = Regex("\\p{Mn}+")
         }
     }
 
