@@ -628,7 +628,7 @@ private fun FeatureDetailContent(
                         ) {
                             Column {
                                 feature.providers.forEach { provider ->
-                                    val hasKey = providerStates[provider]?.isKeyValid == true
+                                    val hasKey = !providerStates[provider]?.key.isNullOrBlank()
                                     ProviderToggleRow(
                                         name = provider.displayName,
                                         icon = provider.icon(),

@@ -498,8 +498,11 @@ class SettingsViewModel
         fun saveJinaKey() {
             val key = _editJinaKey.value.ifBlank { uiState.value.savedJinaApiKey }.trim()
             if (key.isBlank()) return
+            val isNewKey = key != uiState.value.savedJinaApiKey
             viewModelScope.launch {
                 repository.saveJinaApiKey(key)
+                // Saving a new key is the whole setup: it turns the provider on for research.
+                if (isNewKey) repository.saveJinaSearchEnabled(true)
                 credentialClient.mirror(SharedCredentialId.JINA, key)
                 _isSearchSaved.update { true }
             }
@@ -509,8 +512,11 @@ class SettingsViewModel
         fun saveBraveKey() {
             val key = _editBraveKey.value.ifBlank { uiState.value.savedBraveApiKey }.trim()
             if (key.isBlank()) return
+            val isNewKey = key != uiState.value.savedBraveApiKey
             viewModelScope.launch {
                 repository.saveBraveApiKey(key)
+                // Saving a new key is the whole setup: it turns the provider on for research.
+                if (isNewKey) repository.saveBraveSearchEnabled(true)
                 credentialClient.mirror(SharedCredentialId.BRAVE, key)
                 _isSearchSaved.update { true }
             }
@@ -641,8 +647,11 @@ class SettingsViewModel
         fun saveSearchapiKey() {
             val key = _editSearchapiKey.value.ifBlank { uiState.value.savedSearchapiApiKey }.trim()
             if (key.isBlank()) return
+            val isNewKey = key != uiState.value.savedSearchapiApiKey
             viewModelScope.launch {
                 repository.saveSearchapiApiKey(key)
+                // Saving a new key is the whole setup: it turns the provider on for research.
+                if (isNewKey) repository.saveSearchapiSearchEnabled(true)
                 credentialClient.mirror(SharedCredentialId.SEARCHAPI, key)
                 _isSearchSaved.update { true }
             }
@@ -696,8 +705,11 @@ class SettingsViewModel
         fun saveSerperKey() {
             val key = _editSerperKey.value.ifBlank { uiState.value.savedSerperApiKey }.trim()
             if (key.isBlank()) return
+            val isNewKey = key != uiState.value.savedSerperApiKey
             viewModelScope.launch {
                 repository.saveSerperApiKey(key)
+                // Saving a new key is the whole setup: it turns the provider on for research.
+                if (isNewKey) repository.saveSerperSearchEnabled(true)
                 credentialClient.mirror(SharedCredentialId.SERPER, key)
                 _isSearchSaved.update { true }
             }

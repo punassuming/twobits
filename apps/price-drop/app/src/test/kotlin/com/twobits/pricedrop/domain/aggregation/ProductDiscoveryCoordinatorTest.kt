@@ -74,6 +74,31 @@ class ProductDiscoveryCoordinatorTest {
             assertTrue(result.providerDiagnostics.isEmpty())
         }
 
+    @Test
+    fun `with no service running, the services switched off are named`() =
+        runTest {
+            val coordinator =
+                ProductDiscoveryCoordinator(
+                    registry =
+                        object : ProviderRegistry {
+                            override suspend fun searchProviders(): List<ProductSearchProvider> = emptyList()
+
+                            override suspend fun detailProviders(): List<ProductDetailsProvider> = emptyList()
+
+                            override suspend fun offerProviders(): List<OfferProvider> = emptyList()
+
+                            override suspend fun searchProvidersSwitchedOff(): List<String> = listOf("Serper.dev")
+                        },
+                    resolver = ProductResolver(),
+                    offerAggregator = OfferAggregator(),
+                )
+
+            val result = coordinator.discover(ProductSearchRequest("AirPods Pro 3"))
+
+            assertEquals(listOf("Serper.dev"), result.switchedOff)
+            assertTrue(result.providerDiagnostics.isEmpty())
+        }
+
     private fun coordinatorWith(vararg providers: ProductSearchProvider) =
         ProductDiscoveryCoordinator(
             registry =

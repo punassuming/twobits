@@ -71,7 +71,8 @@ fun ServicesScreen(
 
                     PriceDropProvider.entries.filterNot { it.isAiModelProvider() }.forEach { provider ->
                         val state = providerStates[provider] ?: ProviderState(ExecutionMode.PRO, "")
-                        val hasKey = state.isKeyValid == true
+                        // A saved key, tested or not: a key that hasn't been tested is still used.
+                        val hasKey = state.key.isNotBlank()
 
                         // Rainforest is deliberately excluded even though it's PRICE_CHECK's sole
                         // provider: PriceDropApiClient.price()/history()/barcode() and
@@ -82,12 +83,17 @@ fun ServicesScreen(
                         // own description instead (see PriceDropProvider.RAINFOREST).
                         val servedFeatures =
                             AiFeature.entries.filter { provider in it.providers && provider != PriceDropProvider.RAINFOREST }
+                        val singleFeature = servedFeatures.singleOrNull()
                         ProviderCredentialItem(
                             provider = provider,
                             state = state,
                             viewModel = viewModel,
+                            // One job: the switch sits on the row itself. Several jobs (Jina serves
+                            // search and Ask): one switch per job inside the row.
+                            enabled = singleFeature?.let { f -> featureStates[f]?.enabledProviders?.contains(provider.key) ?: true } ?: false,
+                            onEnabledChange = singleFeature?.let { f -> { on -> viewModel.setFeatureProviderEnabled(f, provider.key, on) } },
                             belowFields =
-                                if (servedFeatures.isEmpty()) {
+                                if (servedFeatures.size < 2) {
                                     null
                                 } else {
                                     {
@@ -100,8 +106,8 @@ fun ServicesScreen(
                                                     icon = provider.icon(),
                                                     hasKey = hasKey,
                                                     enabled = enabled,
-                                                    onEnabledChange = { viewModel.toggleFeatureProvider(feature, provider.key) },
-                                                    note = "Enabled for this feature when switched on",
+                                                    onEnabledChange = { on -> viewModel.setFeatureProviderEnabled(feature, provider.key, on) },
+                                                    note = "Used for ${feature.label.lowercase()} when on",
                                                 )
                                             }
                                         }

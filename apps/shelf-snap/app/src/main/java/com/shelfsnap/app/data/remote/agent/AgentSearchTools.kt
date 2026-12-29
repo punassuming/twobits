@@ -72,9 +72,45 @@ interface AgentSearchBackend {
 
     suspend fun search(query: String): List<WebSearchResult>
 
+    /**
+     * [search] within [allowance]: the search's price is taken from it first, and a search it
+     * can't pay for fails with [OverSearchAllowance] instead of running.
+     */
+    suspend fun search(
+        query: String,
+        allowance: SearchAllowance,
+    ): List<WebSearchResult> {
+        if (!allowance.reserve(costUsd)) throw OverSearchAllowance()
+        return search(query)
+    }
+
     /** A later try at Google redirect links the search couldn't resolve; addresses by link. */
     suspend fun resolveLater(links: List<String>): Map<String, String> = emptyMap()
 }
+
+/** What one tool call may spend on searches, shared by the searches it runs at once. */
+class SearchAllowance(
+    private val maxUsd: Double,
+) {
+    private var spent = 0.0
+
+    val spentUsd: Double get() = synchronized(this) { spent }
+
+    /** Takes [usd] from the allowance; false, taking nothing, when that would go past it. */
+    fun reserve(usd: Double): Boolean =
+        synchronized(this) {
+            if (spent + usd > maxUsd + ALLOWANCE_ROUNDING_USD) return false
+            spent += usd
+            true
+        }
+
+    private companion object {
+        const val ALLOWANCE_ROUNDING_USD = 1e-9
+    }
+}
+
+/** A search left out because the call's allowance couldn't pay for it. */
+class OverSearchAllowance : IOException("This call's search allowance is spent")
 
 /** A search provider the user enabled with their own key. */
 class OwnKeySearchBackend(
@@ -89,6 +125,77 @@ class OwnKeySearchBackend(
     override suspend fun search(query: String): List<WebSearchResult> = service.search(query, apiKey, RESULTS_PER_SEARCH)
 
     override suspend fun resolveLater(links: List<String>): Map<String, String> = service.resolveLater(links, apiKey)
+}
+
+/**
+ * Several own-key providers behind one backend: searches go to the first, and when a search fails
+ * there they move on to the next, for that search and every later one. On the Dec 28 phone run the
+ * agent searched only Serper, which had stopped answering, though the run had other providers.
+ * The key and cost are the provider in use, so the harness charges and counts failures against
+ * the one that ran; it turns the backend off only once every provider has failed.
+ */
+class FailoverSearchBackend(
+    private val backends: List<AgentSearchBackend>,
+) : AgentSearchBackend {
+    init {
+        require(backends.isNotEmpty()) { "FailoverSearchBackend needs at least one backend" }
+    }
+
+    private val current =
+        java.util.concurrent.atomic
+            .AtomicInteger(0)
+
+    private val active get() = backends[current.get().coerceAtMost(backends.lastIndex)]
+
+    override val providerKey: String get() = active.providerKey
+    override val label: String get() = active.label
+    override val costUsd: Double get() = active.costUsd
+    override val honorsSiteFilter: Boolean get() = active.honorsSiteFilter
+
+    override suspend fun search(query: String): List<WebSearchResult> = failOver { it.search(query) }
+
+    /**
+     * Each provider tried takes its own price from [allowance], so a batch planned at a cheap
+     * provider's price can't overspend once its searches move to a dearer one (Codex on #265).
+     */
+    override suspend fun search(
+        query: String,
+        allowance: SearchAllowance,
+    ): List<WebSearchResult> = failOver { it.search(query, allowance) }
+
+    private suspend fun failOver(search: suspend (AgentSearchBackend) -> List<WebSearchResult>): List<WebSearchResult> {
+        var index = current.get()
+        while (true) {
+            val backend = backends[index.coerceAtMost(backends.lastIndex)]
+            try {
+                return search(backend)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: OverSearchAllowance) {
+                // Not the provider's failure: no other provider is any cheaper to try.
+                throw e
+            } catch (e: IOException) {
+                if (index >= backends.lastIndex) throw e
+                // Searches running at the same time may all fail here; only the first moves on.
+                current.compareAndSet(index, index + 1)
+                index = maxOf(index + 1, current.get())
+            }
+        }
+    }
+
+    /**
+     * Every provider gets a try at the links the ones before it left: a link can come from any of
+     * them, and only the provider that returned it can resolve it (Codex on #265).
+     */
+    override suspend fun resolveLater(links: List<String>): Map<String, String> {
+        val found = mutableMapOf<String, String>()
+        for (backend in backends) {
+            val left = links.filter { it !in found }
+            if (left.isEmpty()) break
+            found.putAll(runCatching { backend.resolveLater(left) }.getOrDefault(emptyMap()))
+        }
+        return found
+    }
 }
 
 /** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */
@@ -180,10 +287,10 @@ private suspend fun searchAndRecord(
     context: ToolContext,
     place: String = "the web",
     shownQuery: String = query,
+    allowance: SearchAllowance? = null,
 ): ToolOutcome {
     val found =
-        backend
-            .search(query)
+        (if (allowance != null) backend.search(query, allowance) else backend.search(query))
             .filter { it.url.isNotBlank() }
             .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
@@ -372,12 +479,12 @@ class SearchAllMarketplacesTool(
             running++
             if (running > 1) overlapped = true
         }
-        var searches = 0
+        val allowance = SearchAllowance(maxCallUsd)
         try {
-            return searchAll(args, context) { searches = it }
+            return searchAll(args, context, allowance)
         } finally {
             synchronized(chargeLock) {
-                lastChargeUsd = if (overlapped) maxCostUsd else backend.costUsd * searches
+                lastChargeUsd = if (overlapped) maxOf(maxCostUsd, allowance.spentUsd) else allowance.spentUsd
                 running--
                 if (running == 0) overlapped = false
             }
@@ -387,7 +494,7 @@ class SearchAllMarketplacesTool(
     private suspend fun searchAll(
         args: JsonObject,
         context: ToolContext,
-        onPlanned: (Int) -> Unit,
+        allowance: SearchAllowance,
     ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
@@ -407,7 +514,6 @@ class SearchAllMarketplacesTool(
             listOfNotNull(query, generic)
                 .flatMap { words -> order.map { (key, site) -> Triple(key, site, words) } }
                 .let { it.take(maxSearches(it.size)) }
-        onPlanned(planned.size)
         // The marketplaces are searched at once: one at a time took 65 s on the Dec 25 phone run,
         // since each search can wait on Google to release its result links.
         val outcomes =
@@ -416,7 +522,7 @@ class SearchAllMarketplacesTool(
                     .map { (key, site, words) ->
                         async {
                             val place = Platform.fromKey(key)?.displayName ?: key
-                            key to runCatching { searchAndRecord(backend, spec.name, "$words site:$site", context, place = place, shownQuery = words) }.getOrNull()
+                            key to runCatching { searchAndRecord(backend, spec.name, "$words site:$site", context, place = place, shownQuery = words, allowance = allowance) }.getOrNull()
                         }
                     }.awaitAll()
             }
@@ -499,6 +605,8 @@ class ReadPageTool(
     private val readsEbay: Boolean = false,
     /** True for the in-app browser, which opens Poshmark, Etsy and Swappa pages too; cloud readers don't. */
     private val inAppBrowser: Boolean = false,
+    /** An earlier read in this run that showed the page isn't a live listing, by address. */
+    private val earlierFailedRead: (String) -> PageReadOutcome? = { null },
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -530,11 +638,15 @@ class ReadPageTool(
             // A rule, not a failure: it costs nothing and doesn't count against the reader.
             return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")
         }
+        earlierFailedRead(record.url)?.let { earlier ->
+            // Rich's Dec 28 run opened three gone Mercari pages and a gone Poshmark page twice.
+            return ToolOutcome.Skipped("That page was already opened in this run: ${earlier.reason}. Judge it from that.")
+        }
         val marketplace = platformName(record)
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
         val detail = reader.lastDiagnosis(record.url)
         if (text == null) {
-            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = "the reader returned nothing", unreadable = true, detail = detail))
+            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = NOTHING_READ, unreadable = true, detail = detail))
             return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
         }
         val reason = rejectionReason(text)
@@ -580,6 +692,9 @@ class ReadPageTool(
 
     private fun platformName(record: Evidence): String = record.platform?.let { Platform.fromKey(it)?.displayName } ?: "web"
 }
+
+/** The reason on a read that got no page back at all, which may work a second time. */
+internal const val NOTHING_READ = "the reader returned nothing"
 
 private fun ebayRefusal() =
     ToolOutcome.Failed(

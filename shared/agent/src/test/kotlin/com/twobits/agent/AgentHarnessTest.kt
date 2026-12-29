@@ -153,6 +153,31 @@ class AgentHarnessTest {
         }
 
     @Test
+    fun turnedOffMessageNamesToolsThatStillWorkAndRepeatedRefusalsEndTheRun() =
+        runTest {
+            val failing = FakeSearchTool(fail = true)
+            val reader = FakeSearchTool(name = "read_page", pageRead = true, provider = "reader")
+            val model =
+                ScriptedModel(
+                    reply(call("search", """{"query":"a"}""", "1"), call("search", """{"query":"b"}""", "2")),
+                    reply(call("search", """{"query":"c"}""", "3")),
+                    reply(call("search", """{"query":"d"}""", "4")),
+                    reply(call("search", """{"query":"e"}""", "5")),
+                )
+            model.finishWhenForced = true
+
+            val result = AgentHarness(model).run(request(listOf(failing, reader)))
+
+            val refusal = model.toolResults[1].single().second
+            assertTrue(refusal.contains("read_page"))
+            assertTrue(refusal.contains("finish"))
+            // Two turns of refused calls, then the run is told to finish instead of a third.
+            assertEquals(3, model.toolResults.size)
+            assertEquals(StopReason.FINISHED_AT_LIMIT, result.stopReason)
+            assertTrue(result.trace.any { it.label.contains("failed twice") })
+        }
+
+    @Test
     fun modelErrorEndsRunWithModelErrorReason() =
         runTest {
             val model = ScriptedModel(reply(call("search", """{"query":"a"}""")))
@@ -435,10 +460,11 @@ internal class FakeSearchTool(
     private val fail: Boolean = false,
     private val pageRead: Boolean = false,
     private val cost: Double = 0.001,
+    provider: String = "fake",
 ) : AgentTool {
     val calls = AtomicInteger(0)
     override val spec = ToolSpec(name, "fake", Schema.obj(mapOf("query" to Schema.string("q"))))
-    override val providerKey = "fake"
+    override val providerKey = provider
     override val costUsd get() = cost
     override val countsAsPageRead get() = pageRead
 

@@ -270,10 +270,19 @@ class SearchViewModel
                 "PriceDrop Pro's search service isn't available yet, so search by name can't run. " +
                     "Paste the product's link here instead, or add your own search key in Settings › Services."
 
+            /** Keys saved but every one switched off: say which, so the fix is one switch away. */
+            fun servicesOffMessage(names: List<String>): String {
+                val one = names.size == 1
+                val who = names.joinToString(" and ")
+                return "$who ${if (one) "has a key saved but is" else "have keys saved but are"} switched off for search. " +
+                    "Turn ${if (one) "it" else "one"} on in Settings › Services, or paste the product's link here instead."
+            }
+
             /** What to tell you when a search by name couldn't run, as plainly as the cause allows. */
             fun messageFor(problem: SearchProblem): String =
                 when (problem) {
                     SearchProblem.NoService -> NO_SEARCH_SERVICE_MESSAGE
+                    is SearchProblem.ServicesOff -> servicesOffMessage(problem.names)
                     SearchProblem.ProUnavailable -> PRO_SEARCH_UNAVAILABLE_MESSAGE
                     is SearchProblem.ServicesFailed -> {
                         val said = problem.messages.take(2).joinToString(" · ")

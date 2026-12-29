@@ -363,6 +363,18 @@ class SettingsViewModel
             }
         }
 
+        /** Turns one provider on or off for one feature; the switches in Services and AI configuration. */
+        fun setFeatureProviderEnabled(
+            f: AiFeature,
+            providerKey: String,
+            enabled: Boolean,
+        ) {
+            viewModelScope.launch {
+                val current = providerStore.getFeatureProviders(f)
+                providerStore.setFeatureProviders(f, if (enabled) current + providerKey else current - providerKey)
+            }
+        }
+
         fun setExecutionMode(
             p: PriceDropProvider,
             mode: ExecutionMode,

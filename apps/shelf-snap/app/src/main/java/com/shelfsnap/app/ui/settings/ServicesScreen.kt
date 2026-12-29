@@ -1,6 +1,5 @@
 package com.shelfsnap.app.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -99,13 +97,8 @@ fun ServicesScreen(
                     onClear = viewModel::clearSearchapiKey,
                     signupUrl = "https://www.searchapi.io",
                     requirement = CredentialRequirement.RECOMMENDED,
-                    belowFields = {
-                        WebSearchToggleRow(
-                            enabled = uiState.searchapiSearchEnabled,
-                            hasKey = uiState.savedSearchapiApiKey.isNotBlank(),
-                            onEnabledChange = viewModel::onSearchapiSearchEnabledChange,
-                        )
-                    },
+                    enabled = uiState.searchapiSearchEnabled,
+                    onEnabledChange = viewModel::onSearchapiSearchEnabledChange,
                 )
 
                 CollapsibleProviderRow(
@@ -127,13 +120,8 @@ fun ServicesScreen(
                     onClear = viewModel::clearSerperKey,
                     signupUrl = "https://serper.dev",
                     requirement = CredentialRequirement.RECOMMENDED,
-                    belowFields = {
-                        WebSearchToggleRow(
-                            enabled = uiState.serperSearchEnabled,
-                            hasKey = uiState.savedSerperApiKey.isNotBlank(),
-                            onEnabledChange = viewModel::onSerperSearchEnabledChange,
-                        )
-                    },
+                    enabled = uiState.serperSearchEnabled,
+                    onEnabledChange = viewModel::onSerperSearchEnabledChange,
                 )
 
                 CollapsibleProviderRow(
@@ -156,13 +144,8 @@ fun ServicesScreen(
                     onClear = viewModel::clearJinaKey,
                     signupUrl = "https://jina.ai",
                     requirement = CredentialRequirement.RECOMMENDED,
-                    belowFields = {
-                        WebSearchToggleRow(
-                            enabled = uiState.jinaSearchEnabled,
-                            hasKey = uiState.savedJinaApiKey.isNotBlank(),
-                            onEnabledChange = viewModel::onJinaSearchEnabledChange,
-                        )
-                    },
+                    enabled = uiState.jinaSearchEnabled,
+                    onEnabledChange = viewModel::onJinaSearchEnabledChange,
                 )
 
                 CollapsibleProviderRow(
@@ -201,13 +184,8 @@ fun ServicesScreen(
                     onClear = viewModel::clearBraveKey,
                     signupUrl = "https://brave.com/search/api/",
                     requirement = CredentialRequirement.OPTIONAL,
-                    belowFields = {
-                        WebSearchToggleRow(
-                            enabled = uiState.braveSearchEnabled,
-                            hasKey = uiState.savedBraveApiKey.isNotBlank(),
-                            onEnabledChange = viewModel::onBraveSearchEnabledChange,
-                        )
-                    },
+                    enabled = uiState.braveSearchEnabled,
+                    onEnabledChange = viewModel::onBraveSearchEnabledChange,
                 )
 
                 // Unlike PriceDrop's provider state (which persists a "validated" flag per
@@ -259,35 +237,6 @@ private fun ReaderProviderPicker(
                 text = "Opens listings on this phone, so sites that block cloud readers can be read. eBay pages still use Jina when a Jina key is saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * Nested inside the provider's own [CollapsibleProviderRow] (expanded, below the key fields) —
- * the row's own title above already names the provider, so this only needs the enable label.
- */
-@Composable
-private fun WebSearchToggleRow(
-    enabled: Boolean,
-    hasKey: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Enabled for market research", style = MaterialTheme.typography.titleSmall)
-            Switch(checked = enabled, onCheckedChange = onEnabledChange)
-        }
-        if (enabled && !hasKey) {
-            Text(
-                text = "On, but no key saved above — this provider won't be used until you add one.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
             )
         }
     }

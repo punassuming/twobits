@@ -145,6 +145,7 @@ class ProductDiscoveryCoordinator
                     products = cluster(kept),
                     providerDiagnostics = outcomes.flatMap { it.diagnostics },
                     looseMatches = cluster(setAside.filter { (_, assessment) -> assessment.conflicts.isEmpty() && assessment.score > 0.0 }),
+                    switchedOff = if (providers.isEmpty()) registry.searchProvidersSwitchedOff() else emptyList(),
                 )
             }
 

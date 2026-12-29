@@ -129,6 +129,13 @@ class ShelfSnapPriceAgent
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
             val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
+            if (searchIsDown(seed)) {
+                // Every search failed, even on a second try, so the agent's own searches would
+                // fail the same way: the Dec 28 run spent 7 model turns and 54 s finding that out.
+                val result = fallback(request, seed, null, usage)
+                debugLogStore.record(runSummaryEntry("price-agent-summary", usage.list(), System.currentTimeMillis() - startedAt))
+                return result
+            }
             val agentReads = java.util.Collections.synchronizedList(mutableListOf<PageReadOutcome>())
             onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
             val run =
@@ -140,13 +147,20 @@ class ShelfSnapPriceAgent
             val finalRun =
                 if (run.finished) {
                     relinkJudgedRedirects(request, run.evidence)
-                    readUnpricedMatches(request, run, usage, agentReads, onProgress)
+                    readUnpricedMatches(request, run, usage, agentReads, seed, onProgress)
                 } else {
                     run
                 }
             val result =
                 if (finalRun.finished) {
-                    buildDeepResearchResult(finalRun, seed, itemHasModel = request.item.model.isNotBlank(), itemBrand = request.item.brand, itemWords = productWords(request.item))
+                    buildDeepResearchResult(
+                        finalRun,
+                        seed,
+                        itemHasModel = request.item.model.isNotBlank(),
+                        itemBrand = request.item.brand,
+                        itemWords = productWords(request.item),
+                        reads = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() },
+                    )
                 } else {
                     fallback(request, seed, run, usage)
                 }
@@ -191,6 +205,7 @@ class ShelfSnapPriceAgent
             run: AgentRunResult,
             usage: UsageTally,
             agentReads: MutableList<PageReadOutcome>,
+            seed: SearchEvidence,
             onProgress: (ResearchProgress) -> Unit,
         ): AgentRunResult {
             val readerProvider = request.readerProvider ?: return run
@@ -200,7 +215,7 @@ class ShelfSnapPriceAgent
             val readCost = if (free) 0.0 else READ_COST_USD
             val allowed =
                 if (free) {
-                    MAX_CODE_READS
+                    MAX_CODE_READS_IN_APP
                 } else {
                     val byReads = request.budget.maxPageReads - run.pageReads
                     val byCost = ((request.budget.maxCostUsd - run.costUsd) / readCost).toInt()
@@ -215,6 +230,17 @@ class ShelfSnapPriceAgent
                     .orEmpty()
             val alreadyRead = synchronized(agentReads) { agentReads.map { it.url }.toSet() }
             val verdicts = evidence.verdicts()
+            // A match whose page an earlier read found gone is set aside with that reason, not
+            // opened again. One that was only blocked (a bot check, a sign-in wall) isn't opened
+            // again either, but keeps its verdict, so its search result's price still counts.
+            evidence.all().forEach { record ->
+                val verdict = verdicts[record.id]?.verdict
+                if (verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH || record.id in cited) {
+                    failedRead(record.url, seed, agentReads)
+                        ?.takeIf { !it.unreadable }
+                        ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason}") }
+                }
+            }
             val candidates =
                 evidence
                     .all()
@@ -223,6 +249,7 @@ class ShelfSnapPriceAgent
                         (record.id in cited || verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH) &&
                             !isSearchRedirect(record.url) &&
                             record.url !in alreadyRead &&
+                            failedRead(record.url, seed, agentReads) == null &&
                             !record.pageVerified &&
                             (record.platform != "ebay" || ebayPagesReadable(readerProvider)) &&
                             readerOpensPage(readerProvider, record.url, record.platform) &&
@@ -253,6 +280,7 @@ class ShelfSnapPriceAgent
                                         agentReads.add(it)
                                     },
                                     readCostUsd = readCost,
+                                    earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
                                 )
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
                             val failed = outcome !is ToolOutcome.Ok
@@ -261,7 +289,7 @@ class ShelfSnapPriceAgent
                             // not to be a live listing (removed, dead) is set aside here, not priced.
                             read
                                 ?.takeIf { !it.verified && !it.unreadable }
-                                ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "Page check: ${it.reason ?: "not a live listing"}") }
+                                ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason ?: "not a live listing"}") }
                             val detail = read?.detail
                             debugLogStore.record(
                                 DebugLogEntry(
@@ -380,7 +408,7 @@ class ShelfSnapPriceAgent
             AgentRunRequest(
                 systemPrompt = priceAgentSystemPrompt(),
                 userMessage = priceAgentUserMessage(request.item, evidence.all(), request.budget),
-                tools = buildTools(request, agentReads),
+                tools = buildTools(request, agentReads, seed),
                 finishSpec = PRICE_FINISH_SPEC,
                 budget = request.budget,
                 modelPrice = modelPriceFor(request.model),
@@ -392,8 +420,9 @@ class ShelfSnapPriceAgent
         private fun buildTools(
             request: DeepResearchRequest,
             agentReads: MutableList<PageReadOutcome>,
+            seed: SearchEvidence,
         ): List<AgentTool> {
-            val backend = searchBackend(request) ?: return emptyList()
+            val backend = searchBackend(request, seed.downProviderKeys) ?: return emptyList()
             val tools =
                 mutableListOf<AgentTool>(
                     MarketplaceSearchTool(backend),
@@ -413,32 +442,59 @@ class ShelfSnapPriceAgent
                         readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
                         readsEbay = ebayPagesReadable(readerProvider),
                         inAppBrowser = readerProvider == ReaderProvider.IN_APP,
+                        earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
                     ),
                 )
             }
             return tools
         }
 
-        /** Pro uses the worker's search; own key prefers a provider that honours `site:`. */
-        private fun searchBackend(request: DeepResearchRequest): AgentSearchBackend? {
+        /**
+         * Pro uses the worker's search. Own key uses every enabled provider, one after another
+         * when a search fails: those that honour `site:` first, and any whose searches all
+         * failed in the seed ([downProviderKeys]) last.
+         */
+        private fun searchBackend(
+            request: DeepResearchRequest,
+            downProviderKeys: Set<String> = emptySet(),
+        ): AgentSearchBackend? {
             val workerUrl = request.workerSearchUrl
             val workerAuth = request.workerAuthHeader
             if (workerUrl != null && workerAuth != null) return WorkerSearchBackend(workerUrl, workerAuth, client)
             val candidates =
-                request.searchProviders.mapNotNull { (provider, key) ->
-                    searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) }
-                }
-            return candidates.firstOrNull { it.honorsSiteFilter } ?: candidates.firstOrNull()
+                request.searchProviders
+                    .mapNotNull { (provider, key) -> searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) } }
+                    .sortedWith(compareBy({ it.providerKey in downProviderKeys }, { !it.honorsSiteFilter }))
+            return candidates.takeIf { it.isNotEmpty() }?.let(::FailoverSearchBackend)
         }
+
+        /**
+         * The earlier read of [url] in this run, in the seed or by the agent, that showed it isn't a
+         * live listing (gone, a bot check, a sign-in wall), or null. A read that returned nothing
+         * may work a second time, so it doesn't count.
+         */
+        private fun failedRead(
+            url: String,
+            seed: SearchEvidence,
+            agentReads: List<PageReadOutcome>,
+        ): PageReadOutcome? {
+            val earlier = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() }
+            return earlier.lastOrNull { it.url == url && !it.verified && it.reason != null && it.reason != NOTHING_READ }
+        }
+
+        /** True when the seed ran searches and every one failed, even on a second try. */
+        private fun searchIsDown(seed: SearchEvidence): Boolean = seed.results.isEmpty() && seed.error != null && seed.queries.isNotEmpty() && seed.queries.all { it.error != null }
 
         private suspend fun fallback(
             request: DeepResearchRequest,
             seed: SearchEvidence,
-            run: AgentRunResult,
+            run: AgentRunResult?,
             usage: UsageTally,
         ): PriceResearchResult {
             val reason =
-                if (run.error != null) {
+                if (run == null) {
+                    "No search answered, so this is an AI estimate without live listings."
+                } else if (run.error != null) {
                     "The research model stopped partway, so this is the standard one-step estimate."
                 } else {
                     "The research model didn't write up an answer, so this is the standard one-step estimate."
@@ -461,11 +517,11 @@ class ShelfSnapPriceAgent
             if (standard.error != null) return standard
             val info =
                 DeepResearchInfo(
-                    steps = run.trace.filter { it.kind != StepKind.MODEL }.map { it.label },
-                    costUsd = run.costUsd,
-                    modelTurns = run.modelTurns,
-                    toolCalls = run.toolCalls,
-                    pageReads = run.pageReads,
+                    steps = run?.trace?.filter { it.kind != StepKind.MODEL }?.map { it.label } ?: seedTrace(seed).map { it.label },
+                    costUsd = run?.costUsd ?: seedCostUsd(seed, request),
+                    modelTurns = run?.modelTurns ?: 0,
+                    toolCalls = run?.toolCalls ?: 0,
+                    pageReads = run?.pageReads ?: 0,
                     fallbackReason = reason,
                 )
             return standard.copy(research = standard.research.copy(deepResearch = info))
@@ -539,6 +595,12 @@ class ShelfSnapPriceAgent
             const val LOG_SUMMARY_CHARS = 300
             const val MAX_CODE_READS = 6
 
+            /**
+             * The in-app browser reads on the phone for nothing, and a read now ends once the
+             * price shows, so it opens more of the matches and close variants that have no price.
+             */
+            const val MAX_CODE_READS_IN_APP = 10
+
             /** The share of the run's cost cap the first round of searches may take. */
             const val SEED_SEARCH_SHARE = 0.5
 
@@ -571,7 +633,14 @@ internal fun parseProRunGrant(
 
 private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
     buildList {
-        add(TraceStep(StepKind.SEED, "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"))
+        val failed = seed.queries.count { it.error != null }
+        val label =
+            when {
+                seed.queries.isNotEmpty() && failed == seed.queries.size -> "Ran the standard ${seed.queries.size} searches, and none got an answer"
+                failed > 0 -> "Ran the standard ${seed.queries.size} searches ($failed failed) and kept ${seed.results.size} results"
+                else -> "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"
+            }
+        add(TraceStep(StepKind.SEED, label))
         val opened = seed.pageOutcomes.size
         if (opened > 0) {
             val readable = seed.pageOutcomes.count { !it.unreadable }
@@ -580,22 +649,30 @@ private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
         }
     }
 
-private fun seedCostUsd(
+internal fun seedCostUsd(
     seed: SearchEvidence,
     request: DeepResearchRequest,
 ): Double {
-    val perQuery =
-        if (request.workerSearchUrl != null) {
-            searchCostUsd(SearchProvider.SEARCHAPI)
-        } else {
-            request.searchProviders
-                .map { searchCostUsd(it.first) }
-                .average()
-                .takeIf { it.isFinite() } ?: 0.0
-        }
+    val average =
+        request.searchProviders
+            .map { searchCostUsd(it.first) }
+            .average()
+            .takeIf { it.isFinite() } ?: 0.0
+    // Only searches that got an answer are billed, each at its own provider's price: a run whose
+    // first round failed and then recovered would otherwise be charged twice (Codex on #265).
+    val searches =
+        seed.queries
+            .filter { it.error == null }
+            .sumOf { query ->
+                if (request.workerSearchUrl != null) {
+                    searchCostUsd(SearchProvider.SEARCHAPI)
+                } else {
+                    SearchProvider.entries.firstOrNull { it.displayName == query.label }?.let(::searchCostUsd) ?: average
+                }
+            }
     // The in-app browser reads on the phone, at no cost.
     val perRead = if (request.readerProvider == ReaderProvider.IN_APP) 0.0 else SEED_READ_COST_USD
-    return seed.queries.size * perQuery + seed.readAttempts * perRead
+    return searches + seed.readAttempts * perRead
 }
 
 private fun progressFor(

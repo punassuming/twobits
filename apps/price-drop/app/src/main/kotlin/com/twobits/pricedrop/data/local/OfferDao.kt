@@ -21,4 +21,57 @@ interface OfferDao {
     /** Replace the offer set for a product atomically on each refresh. */
     @Query("DELETE FROM offers WHERE productId = :productId")
     suspend fun deleteForProduct(productId: Long)
+
+    /** Clears the offers store searches found, keeping the pages you chose to watch. */
+    @Query("DELETE FROM offers WHERE productId = :productId AND source != :pageSource")
+    suspend fun deleteSearchOffers(
+        productId: Long,
+        pageSource: String,
+    )
+
+    @Query("SELECT * FROM offers WHERE productId = :productId AND source = :pageSource ORDER BY effectivePrice ASC")
+    suspend fun getPages(
+        productId: Long,
+        pageSource: String,
+    ): List<Offer>
+
+    @Query("DELETE FROM offers WHERE productId = :productId AND source = :pageSource AND url = :url")
+    suspend fun deletePage(
+        productId: Long,
+        pageSource: String,
+        url: String,
+    )
+
+    /**
+     * Records one watched page's latest read. Changes nothing when the page was removed meanwhile,
+     * so a check that was reading it can't bring it back (Codex on #264).
+     */
+    @Query(
+        "UPDATE offers SET basePrice = :price, effectivePrice = :price, availability = :availability, lastCheckedAt = :checkedAt " +
+            "WHERE productId = :productId AND source = :pageSource AND url = :url",
+    )
+    suspend fun updatePage(
+        productId: Long,
+        pageSource: String,
+        url: String,
+        price: Double,
+        availability: String,
+        checkedAt: Long,
+    )
+
+    /** Like [updatePage] for a read that showed no price: the page keeps its last price for reference. */
+    @Query("UPDATE offers SET availability = :availability, lastCheckedAt = :checkedAt WHERE productId = :productId AND source = :pageSource AND url = :url")
+    suspend fun markPageMissed(
+        productId: Long,
+        pageSource: String,
+        url: String,
+        availability: String,
+        checkedAt: Long,
+    )
+
+    @Query("DELETE FROM offers WHERE productId = :productId AND source = :pageSource")
+    suspend fun deletePages(
+        productId: Long,
+        pageSource: String,
+    )
 }

@@ -6,7 +6,15 @@
 
 ### Improvements
 
+* shared settings rows can carry an on/off switch on the row itself; Scrybe doesn't use it yet
+
 ### Fixes
+
+**AI agent** — when a tool's service fails twice in a run:
+* The AI is told which tools still work
+* The run finishes after two turns of refused calls
+
+* the shared page reader ends a read once the price shows and survives its browser being shut down; nothing in this app uses it
 
 ## 1.55.8 (2026-12-28)
 

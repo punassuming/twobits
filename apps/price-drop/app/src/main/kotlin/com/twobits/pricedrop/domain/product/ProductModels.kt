@@ -162,4 +162,6 @@ data class ProductDiscoveryResult(
      * matches when nothing else came back, so you can pick or skip them yourself.
      */
     val looseMatches: List<ResolvedProduct> = emptyList(),
+    /** Search services with a key saved but switched off for search, when none ran. */
+    val switchedOff: List<String> = emptyList(),
 )

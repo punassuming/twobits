@@ -6,11 +6,9 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,15 +27,10 @@ class SerperSearchService
     constructor() : WebSearchService {
         override val provider = SearchProvider.SERPER
 
-        private val client =
-            OkHttpClient
-                .Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                // Hard ceiling on the whole call — see JinaAiSearchService for why readTimeout
-                // alone isn't enough (it only caps the gap between reads, not total duration).
-                .callTimeout(20, TimeUnit.SECONDS)
-                .build()
+        // Timeouts, and a ping that finds dead connections: see [searchHttpClient].
+        private val client = searchHttpClient()
+
+        override fun resetConnections() = resetSearchConnections(client)
 
         override suspend fun search(
             query: String,
