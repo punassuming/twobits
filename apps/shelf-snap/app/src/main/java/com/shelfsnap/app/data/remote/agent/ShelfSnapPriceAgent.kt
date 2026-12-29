@@ -649,22 +649,30 @@ private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
         }
     }
 
-private fun seedCostUsd(
+internal fun seedCostUsd(
     seed: SearchEvidence,
     request: DeepResearchRequest,
 ): Double {
-    val perQuery =
-        if (request.workerSearchUrl != null) {
-            searchCostUsd(SearchProvider.SEARCHAPI)
-        } else {
-            request.searchProviders
-                .map { searchCostUsd(it.first) }
-                .average()
-                .takeIf { it.isFinite() } ?: 0.0
-        }
+    val average =
+        request.searchProviders
+            .map { searchCostUsd(it.first) }
+            .average()
+            .takeIf { it.isFinite() } ?: 0.0
+    // Only searches that got an answer are billed, each at its own provider's price: a run whose
+    // first round failed and then recovered would otherwise be charged twice (Codex on #265).
+    val searches =
+        seed.queries
+            .filter { it.error == null }
+            .sumOf { query ->
+                if (request.workerSearchUrl != null) {
+                    searchCostUsd(SearchProvider.SEARCHAPI)
+                } else {
+                    SearchProvider.entries.firstOrNull { it.displayName == query.label }?.let(::searchCostUsd) ?: average
+                }
+            }
     // The in-app browser reads on the phone, at no cost.
     val perRead = if (request.readerProvider == ReaderProvider.IN_APP) 0.0 else SEED_READ_COST_USD
-    return seed.queries.size * perQuery + seed.readAttempts * perRead
+    return searches + seed.readAttempts * perRead
 }
 
 private fun progressFor(

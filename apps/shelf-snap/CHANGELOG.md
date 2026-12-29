@@ -9,7 +9,7 @@
 ### Fixes
 
 **Search fallback** — when a search service stops answering:
-* Searches move to another service you have on, within budget
+* Searches move to another service you have on, within budget; failed ones cost nothing
 * With no other service on, one more try on a fresh connection, within budget
 * Dead connections are found and closed sooner
 * The Market tab names the failed service and what to do

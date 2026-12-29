@@ -240,6 +240,17 @@ class ShelfSnapPriceAgentTest {
         }
 
     @Test
+    fun onlyAnsweredSeedSearchesAreCharged() {
+        // Codex on #265: a first round that failed and a retry that answered aren't both billed.
+        val failed = List(6) { MarketQuery(label = "SearchAPI.io", query = "q$it", error = "timeout") }
+        val answered = List(3) { MarketQuery(label = "SearchAPI.io", query = "q$it", resultCount = 8) }
+        val serper = MarketQuery(label = "Serper.dev", query = "s", resultCount = 8)
+        val request = request().copy(searchProviders = listOf(SearchProvider.SEARCHAPI to "k", SearchProvider.SERPER to "k"), readerProvider = ReaderProvider.IN_APP)
+
+        assertEquals(0.013, seedCostUsd(SearchEvidence(queries = failed + answered + serper), request), 1e-9)
+    }
+
+    @Test
     fun proRunGrantParsing() {
         assertEquals("tok", parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").token)
         assertEquals(29, parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").remaining)
