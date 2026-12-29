@@ -2,6 +2,7 @@ package com.shelfsnap.app.data.remote.agent
 
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.model.MarketQuery
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
@@ -150,6 +151,66 @@ class ShelfSnapPriceAgentTest {
         }
 
     @Test
+    fun searchThatNeverAnsweredSkipsTheAgent() =
+        runTest {
+            val model = Script(call("web_search", """{"query":"instant pot"}"""))
+            val down =
+                SearchEvidence(
+                    providerKey = "serper",
+                    error = "Serper.dev didn't answer all 2 searches in time.",
+                    downProviderKeys = setOf("serper"),
+                    queries =
+                        listOf(
+                            MarketQuery(label = "Serper.dev", query = "a", resultCount = 0, error = "timeout"),
+                            MarketQuery(label = "Serper.dev", query = "b", resultCount = 0, error = "timeout"),
+                        ),
+                )
+            val agent = agent(model)
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns down
+            coEvery {
+                priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns PriceResearchResult(research = MarketResearch(averageSoldPrice = 40.0, searchError = down.error), suggestedValue = 40.0)
+
+            val result = agent.research(request())
+
+            // The model never ran: its searches would have failed the same way.
+            assertTrue(model.outputs.isEmpty())
+            assertEquals(down.error, result.research.searchError)
+            assertEquals(0, result.research.deepResearch!!.modelTurns)
+            assertTrue(
+                result.research.deepResearch!!
+                    .fallbackReason!!
+                    .contains("No search answered"),
+            )
+            assertTrue(
+                result.research.deepResearch!!
+                    .steps
+                    .first()
+                    .contains("none got an answer"),
+            )
+        }
+
+    @Test
+    fun agentSearchesMoveOnWhenAProviderFails() =
+        runTest {
+            val serper = FakeSearchService(SearchProvider.SERPER).apply { failure = IOException("timeout") }
+            every { resolver.resolve(SearchProvider.SERPER) } returns serper
+            val model =
+                Script(
+                    call("marketplace_search", """{"platform":"mercari","query":"Instant Pot Duo 6 qt"}"""),
+                    call("web_search", """{"query":"instant pot duo 6 qt price"}"""),
+                    call("finish", """{"matches":["e1"],"summary":"ok","confidence":40}"""),
+                )
+
+            agent(model).research(request().copy(searchProviders = listOf(SearchProvider.SERPER to "k1", SearchProvider.SEARCHAPI to "k2")))
+
+            // Serper failed once; that search and the next went to SearchAPI.
+            assertEquals(1, serper.queries.size)
+            assertEquals(2, mercariService.queries.size)
+            assertTrue(model.outputs.none { it.contains("\"error\"") })
+        }
+
+    @Test
     fun proRunGrantParsing() {
         assertEquals("tok", parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").token)
         assertEquals(29, parseProRunGrant(200, """{"run_token":"tok","remaining":29}""").remaining)
@@ -194,6 +255,7 @@ private class FakeSearchService(
 ) : WebSearchService {
     val queries = mutableListOf<String>()
     var extra: List<WebSearchResult> = emptyList()
+    var failure: IOException? = null
 
     override suspend fun search(
         query: String,
@@ -201,6 +263,7 @@ private class FakeSearchService(
         limit: Int,
     ): List<WebSearchResult> {
         queries.add(query)
+        failure?.let { throw it }
         return listOf(
             WebSearchResult("Instant Pot Duo 6 Qt", "https://www.mercari.com/us/item/m1", "Sold", "mercari", 50.0, true, "Sold Dec 3"),
         ) + extra

@@ -91,6 +91,51 @@ class OwnKeySearchBackend(
     override suspend fun resolveLater(links: List<String>): Map<String, String> = service.resolveLater(links, apiKey)
 }
 
+/**
+ * Several own-key providers behind one backend: searches go to the first, and when a search fails
+ * there they move on to the next, for that search and every later one. On the Dec 28 phone run the
+ * agent searched only Serper, which had stopped answering, though the run had other providers.
+ * The key and cost are the provider in use, so the harness charges and counts failures against
+ * the one that ran; it turns the backend off only once every provider has failed.
+ */
+class FailoverSearchBackend(
+    private val backends: List<AgentSearchBackend>,
+) : AgentSearchBackend {
+    init {
+        require(backends.isNotEmpty()) { "FailoverSearchBackend needs at least one backend" }
+    }
+
+    private val current =
+        java.util.concurrent.atomic
+            .AtomicInteger(0)
+
+    private val active get() = backends[current.get().coerceAtMost(backends.lastIndex)]
+
+    override val providerKey: String get() = active.providerKey
+    override val label: String get() = active.label
+    override val costUsd: Double get() = active.costUsd
+    override val honorsSiteFilter: Boolean get() = active.honorsSiteFilter
+
+    override suspend fun search(query: String): List<WebSearchResult> {
+        var index = current.get()
+        while (true) {
+            val backend = backends[index.coerceAtMost(backends.lastIndex)]
+            try {
+                return backend.search(query)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (index >= backends.lastIndex) throw e
+                // Searches running at the same time may all fail here; only the first moves on.
+                current.compareAndSet(index, index + 1)
+                index = maxOf(index + 1, current.get())
+            }
+        }
+    }
+
+    override suspend fun resolveLater(links: List<String>): Map<String, String> = active.resolveLater(links)
+}
+
 /** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */
 class WorkerSearchBackend(
     private val url: String,

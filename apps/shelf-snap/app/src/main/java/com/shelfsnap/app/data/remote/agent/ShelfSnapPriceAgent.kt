@@ -129,6 +129,13 @@ class ShelfSnapPriceAgent
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
             val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
+            if (searchIsDown(seed)) {
+                // Every search failed, even on a second try, so the agent's own searches would
+                // fail the same way: the Dec 28 run spent 7 model turns and 54 s finding that out.
+                val result = fallback(request, seed, null, usage)
+                debugLogStore.record(runSummaryEntry("price-agent-summary", usage.list(), System.currentTimeMillis() - startedAt))
+                return result
+            }
             val agentReads = java.util.Collections.synchronizedList(mutableListOf<PageReadOutcome>())
             onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
             val run =
@@ -380,7 +387,7 @@ class ShelfSnapPriceAgent
             AgentRunRequest(
                 systemPrompt = priceAgentSystemPrompt(),
                 userMessage = priceAgentUserMessage(request.item, evidence.all(), request.budget),
-                tools = buildTools(request, agentReads),
+                tools = buildTools(request, agentReads, seed.downProviderKeys),
                 finishSpec = PRICE_FINISH_SPEC,
                 budget = request.budget,
                 modelPrice = modelPriceFor(request.model),
@@ -392,8 +399,9 @@ class ShelfSnapPriceAgent
         private fun buildTools(
             request: DeepResearchRequest,
             agentReads: MutableList<PageReadOutcome>,
+            downProviderKeys: Set<String>,
         ): List<AgentTool> {
-            val backend = searchBackend(request) ?: return emptyList()
+            val backend = searchBackend(request, downProviderKeys) ?: return emptyList()
             val tools =
                 mutableListOf<AgentTool>(
                     MarketplaceSearchTool(backend),
@@ -419,26 +427,38 @@ class ShelfSnapPriceAgent
             return tools
         }
 
-        /** Pro uses the worker's search; own key prefers a provider that honours `site:`. */
-        private fun searchBackend(request: DeepResearchRequest): AgentSearchBackend? {
+        /**
+         * Pro uses the worker's search. Own key uses every enabled provider, one after another
+         * when a search fails: those that honour `site:` first, and any whose searches all
+         * failed in the seed ([downProviderKeys]) last.
+         */
+        private fun searchBackend(
+            request: DeepResearchRequest,
+            downProviderKeys: Set<String> = emptySet(),
+        ): AgentSearchBackend? {
             val workerUrl = request.workerSearchUrl
             val workerAuth = request.workerAuthHeader
             if (workerUrl != null && workerAuth != null) return WorkerSearchBackend(workerUrl, workerAuth, client)
             val candidates =
-                request.searchProviders.mapNotNull { (provider, key) ->
-                    searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) }
-                }
-            return candidates.firstOrNull { it.honorsSiteFilter } ?: candidates.firstOrNull()
+                request.searchProviders
+                    .mapNotNull { (provider, key) -> searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) } }
+                    .sortedWith(compareBy({ it.providerKey in downProviderKeys }, { !it.honorsSiteFilter }))
+            return candidates.takeIf { it.isNotEmpty() }?.let(::FailoverSearchBackend)
         }
+
+        /** True when the seed ran searches and every one failed, even on a second try. */
+        private fun searchIsDown(seed: SearchEvidence): Boolean = seed.results.isEmpty() && seed.error != null && seed.queries.isNotEmpty() && seed.queries.all { it.error != null }
 
         private suspend fun fallback(
             request: DeepResearchRequest,
             seed: SearchEvidence,
-            run: AgentRunResult,
+            run: AgentRunResult?,
             usage: UsageTally,
         ): PriceResearchResult {
             val reason =
-                if (run.error != null) {
+                if (run == null) {
+                    "No search answered, so this is an AI estimate without live listings."
+                } else if (run.error != null) {
                     "The research model stopped partway, so this is the standard one-step estimate."
                 } else {
                     "The research model didn't write up an answer, so this is the standard one-step estimate."
@@ -461,11 +481,11 @@ class ShelfSnapPriceAgent
             if (standard.error != null) return standard
             val info =
                 DeepResearchInfo(
-                    steps = run.trace.filter { it.kind != StepKind.MODEL }.map { it.label },
-                    costUsd = run.costUsd,
-                    modelTurns = run.modelTurns,
-                    toolCalls = run.toolCalls,
-                    pageReads = run.pageReads,
+                    steps = run?.trace?.filter { it.kind != StepKind.MODEL }?.map { it.label } ?: seedTrace(seed).map { it.label },
+                    costUsd = run?.costUsd ?: seedCostUsd(seed, request),
+                    modelTurns = run?.modelTurns ?: 0,
+                    toolCalls = run?.toolCalls ?: 0,
+                    pageReads = run?.pageReads ?: 0,
                     fallbackReason = reason,
                 )
             return standard.copy(research = standard.research.copy(deepResearch = info))
@@ -571,7 +591,14 @@ internal fun parseProRunGrant(
 
 private fun seedTrace(seed: SearchEvidence): List<TraceStep> =
     buildList {
-        add(TraceStep(StepKind.SEED, "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"))
+        val failed = seed.queries.count { it.error != null }
+        val label =
+            when {
+                seed.queries.isNotEmpty() && failed == seed.queries.size -> "Ran the standard ${seed.queries.size} searches, and none got an answer"
+                failed > 0 -> "Ran the standard ${seed.queries.size} searches ($failed failed) and kept ${seed.results.size} results"
+                else -> "Ran the standard ${seed.queries.size} searches and kept ${seed.results.size} results"
+            }
+        add(TraceStep(StepKind.SEED, label))
         val opened = seed.pageOutcomes.size
         if (opened > 0) {
             val readable = seed.pageOutcomes.count { !it.unreadable }

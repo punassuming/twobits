@@ -70,6 +70,9 @@ class AgentHarness(
                 continue
             }
             conversation.addToolResults(runCalls(reply.toolCalls, state, context))
+            // A model that keeps asking for tools whose service is off would spend the run's
+            // turns on refusals: a Dec 28 Shelf Snap run did that three turns in a row.
+            if (state.refusedTurns >= MAX_REFUSED_TURNS) state.forceFinish = true
         }
     }
 
@@ -112,6 +115,8 @@ class AgentHarness(
         val toolsByName = state.request.tools.associateBy { it.spec.name }
         val outputs = arrayOfNulls<String>(calls.size)
         val scheduled = mutableListOf<Pair<Int, AgentTool>>()
+        val offCalls = calls.count { call -> toolsByName[call.name]?.let(state::isProviderOff) == true }
+        state.noteTurn(allRefused = offCalls > 0 && offCalls == calls.size)
         calls.forEachIndexed { index, call ->
             val tool = toolsByName[call.name]
             outputs[index] =
@@ -164,8 +169,9 @@ class AgentHarness(
                 truncate(outcome.result.toString())
             }
             is ToolOutcome.Failed -> {
-                state.noteProviderFailure(tool.providerKey)
+                val turnedOff = state.noteProviderFailure(tool.providerKey)
                 state.addStep(TraceStep(StepKind.TOOL, "$label failed", tool.costUsd, elapsed, failed = true))
+                if (turnedOff) state.addStep(TraceStep(StepKind.TOOL, "Stopped using that service for this run after it failed twice", failed = true))
                 state.emit(AgentEvent.ToolRun(tool.spec.name, tool.providerKey, label, tool.costUsd, elapsed, true, outcome.message))
                 errorJson(outcome.message, outcome.retryable)
             }
@@ -235,6 +241,9 @@ class AgentHarness(
         const val FINISH = "finish"
         const val RECORD_EVIDENCE = "record_evidence"
         private const val MAX_NUDGES = 2
+
+        /** Turns of calls to switched-off tools after which the run is told to finish. */
+        private const val MAX_REFUSED_TURNS = 2
         private const val MAX_RESULT_CHARS = 8_000
         private const val NUDGE = "Call a tool to gather more evidence, or call finish with your answer."
 
@@ -300,6 +309,10 @@ private class RunState(
     private val steps = request.seedTrace.toMutableList()
     private val providerFailures = mutableMapOf<String, Int>()
     private val disabledProviders = mutableSetOf<String>()
+
+    /** Turns in a row on which every call asked for a tool whose service was off. */
+    var refusedTurns = 0
+        private set
     private var cost = request.seedCostUsd
     private var limitNoted = false
     var modelTurns = 0
@@ -350,8 +363,7 @@ private class RunState(
         synchronized(lock) {
             val budget = request.budget
             when {
-                tool.providerKey != null && tool.providerKey in disabledProviders ->
-                    "This provider failed twice in this run and is turned off; use another tool."
+                tool.providerKey != null && tool.providerKey in disabledProviders -> offMessage(tool)
                 toolCalls >= budget.maxToolCalls -> "Tool call limit reached for this run."
                 tool.countsAsPageRead && pageReads >= budget.maxPageReads -> "Page read limit reached for this run."
                 else -> {
@@ -369,12 +381,34 @@ private class RunState(
             if (tool.countsAsPageRead) pageReads = (pageReads - 1).coerceAtLeast(0)
         }
 
-    fun noteProviderFailure(provider: String?) {
-        if (provider == null) return
-        synchronized(lock) {
+    /** True when [tool]'s service failed twice in this run and is off. */
+    fun isProviderOff(tool: AgentTool): Boolean = synchronized(lock) { tool.providerKey != null && tool.providerKey in disabledProviders }
+
+    fun noteTurn(allRefused: Boolean) = synchronized(lock) { refusedTurns = if (allRefused) refusedTurns + 1 else 0 }
+
+    /**
+     * Why [tool] can't run, naming the tools that still can, so the model stops asking for it.
+     * The Dec 28 Shelf Snap run was told only to "use another tool", and asked for the same
+     * search service three more times.
+     */
+    private fun offMessage(tool: AgentTool): String {
+        val usable = request.tools.filter { it.providerKey == null || it.providerKey !in disabledProviders }.map { it.spec.name }
+        val rest =
+            if (usable.isEmpty()) {
+                "No other tool works in this run, so call ${request.finishSpec.name} with what you have."
+            } else {
+                "Tools that still work: ${usable.joinToString()}. If none of them helps, call ${request.finishSpec.name} with what you have."
+            }
+        return "${tool.spec.name} is turned off for this run: its service failed twice. $rest"
+    }
+
+    /** Counts a failure against [provider]; true when this failure turned the provider off. */
+    fun noteProviderFailure(provider: String?): Boolean {
+        if (provider == null) return false
+        return synchronized(lock) {
             val failures = (providerFailures[provider] ?: 0) + 1
             providerFailures[provider] = failures
-            if (failures >= MAX_PROVIDER_FAILURES) disabledProviders.add(provider)
+            failures >= MAX_PROVIDER_FAILURES && disabledProviders.add(provider)
         }
     }
 
