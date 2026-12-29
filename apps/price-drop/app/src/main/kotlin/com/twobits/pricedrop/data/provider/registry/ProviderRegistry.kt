@@ -22,6 +22,9 @@ interface ProviderRegistry {
     suspend fun detailProviders(): List<ProductDetailsProvider>
 
     suspend fun offerProviders(): List<OfferProvider>
+
+    /** Names of search services that have a key saved but are switched off for search. */
+    suspend fun searchProvidersSwitchedOff(): List<String> = emptyList()
 }
 
 @Singleton
@@ -48,6 +51,13 @@ class DefaultProviderRegistry
             }
         }
 
+        override suspend fun searchProvidersSwitchedOff(): List<String> {
+            val enabled = settings.getFeatureProviders(AiFeature.SEARCH)
+            return SEARCH_SERVICES
+                .filter { it.key !in enabled && settings.getMode(it) == ExecutionMode.BYOK }
+                .map { it.displayName }
+        }
+
         override suspend fun detailProviders(): List<ProductDetailsProvider> = rainforestIfEnabled()
 
         override suspend fun offerProviders(): List<OfferProvider> = rainforestIfEnabled()
@@ -66,5 +76,9 @@ class DefaultProviderRegistry
             adapter: ProductSearchProvider,
         ) {
             if (provider.key in enabled && settings.getMode(provider) == ExecutionMode.BYOK) add(adapter)
+        }
+
+        private companion object {
+            val SEARCH_SERVICES = listOf(PriceDropProvider.SERPER, PriceDropProvider.SHOPPING, PriceDropProvider.WEB_SEARCH)
         }
     }

@@ -266,6 +266,7 @@ class WatchlistRepository
             val diagnostics = result.providerDiagnostics
             val problem =
                 when {
+                    diagnostics.isEmpty() && result.switchedOff.isNotEmpty() -> SearchProblem.ServicesOff(result.switchedOff)
                     diagnostics.isEmpty() -> SearchProblem.NoService
                     diagnostics.none { it.status == ProviderStatus.SUCCESS || it.status == ProviderStatus.PARTIAL } ->
                         if (diagnostics.any { it.provider == PRO_GATEWAY_ID }) {
@@ -710,6 +711,11 @@ data class ProductSearchOutcome(
 sealed interface SearchProblem {
     /** No search service is on: no key in Services and not on Pro. */
     data object NoService : SearchProblem
+
+    /** Keys are saved for [names], but each is switched off for search in Services. */
+    data class ServicesOff(
+        val names: List<String>,
+    ) : SearchProblem
 
     /** Search runs through PriceDrop Pro, and Pro's service didn't answer. */
     data object ProUnavailable : SearchProblem

@@ -146,4 +146,12 @@ class SearchViewModelTest {
         viewModel.onQueryChange(text)
         viewModel.search()
     }
+
+    @Test
+    fun servicesSwitchedOffAreNamed() {
+        assertEquals(
+            "Serper.dev has a key saved but is switched off for search. Turn it on in Settings › Services, or paste the product's link here instead.",
+            SearchViewModel.messageFor(SearchProblem.ServicesOff(listOf("Serper.dev"))),
+        )
+    }
 }

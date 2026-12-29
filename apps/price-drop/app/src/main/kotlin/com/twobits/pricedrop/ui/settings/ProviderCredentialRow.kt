@@ -85,6 +85,8 @@ internal fun ProviderCredentialItem(
     state: ProviderState,
     viewModel: SettingsViewModel,
     belowFields: (@Composable () -> Unit)? = null,
+    enabled: Boolean = false,
+    onEnabledChange: ((Boolean) -> Unit)? = null,
 ) {
     var draft by rememberSaveable(provider) { mutableStateOf(state.key) }
     LaunchedEffect(state.key) { if (draft != state.key) draft = state.key }
@@ -140,5 +142,7 @@ internal fun ProviderCredentialItem(
         costEstimate = provider.costEstimate,
         requirement = provider.requirement(),
         belowFields = belowFields,
+        enabled = enabled,
+        onEnabledChange = onEnabledChange,
     )
 }

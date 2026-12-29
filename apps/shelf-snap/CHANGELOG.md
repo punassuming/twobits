@@ -6,6 +6,10 @@
 
 ### Improvements
 
+**Services** — setting up a search service takes one step:
+* saving a new key turns the service on for market research
+* each service's on/off switch is on its own row, so there's nothing to expand
+
 ### Fixes
 
 ## 1.34.15 (2026-12-28)

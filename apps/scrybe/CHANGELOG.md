@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* shared settings rows can carry an on/off switch on the row itself; Scrybe doesn't use it yet
+
 ### Fixes
 
 ## 1.55.8 (2026-12-28)

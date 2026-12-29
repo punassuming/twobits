@@ -6,7 +6,16 @@
 
 ### Improvements
 
+**Services** — setting up a service takes one step:
+* saving a new key turns the service on for everything that uses it
+* a service with one job has its on/off switch on its own row, so there's nothing to expand
+* a saved key shows as set even before you tap Test
+
 ### Fixes
+
+**Search by name** — a saved SearchAPI.io, Serper.dev or Jina key is now used:
+* search ignored saved keys and said no search service was set up, because each service also needed a setting that no screen could change
+* when keys are saved but switched off for search, the message names them and says where to turn them on
 
 ## 0.25.10 (2026-12-28)
 

@@ -62,9 +62,18 @@ class ProviderSettingsStore
         // credential row shows "Connected" on launch without re-testing.
         private fun validatedKey(p: PriceDropProvider) = booleanPreferencesKey("valid_${p.key}")
 
-        fun observeMode(p: PriceDropProvider): Flow<ExecutionMode> = context.providerStore.data.map { ExecutionMode.fromStorageKey(it[modeKey(p)]) }
+        // A saved key turns a provider on; see effectiveProviderMode for why and for Rainforest.
+        fun observeMode(p: PriceDropProvider): Flow<ExecutionMode> = context.providerStore.data.map { modeIn(it, p) }
 
-        suspend fun getMode(p: PriceDropProvider): ExecutionMode = ExecutionMode.fromStorageKey(context.providerStore.data.first()[modeKey(p)])
+        suspend fun getMode(p: PriceDropProvider): ExecutionMode = modeIn(context.providerStore.data.first(), p)
+
+        private fun modeIn(
+            prefs: Preferences,
+            p: PriceDropProvider,
+        ): ExecutionMode {
+            val hasKey = prefs[apiKeyKey(p)]?.let { crypto.tryDecryptOrPassthrough(it) }?.isNotBlank() == true
+            return effectiveProviderMode(p, prefs[modeKey(p)], hasKey)
+        }
 
         suspend fun setMode(
             p: PriceDropProvider,
@@ -84,11 +93,26 @@ class ProviderSettingsStore
                 crypto.tryDecryptOrPassthrough(raw)
             }
 
+        /**
+         * Saves a key and, when it's a new key, switches the provider on for every feature that
+         * uses it, so saving is the whole setup (Rich, Dec 29: setting a key and then finding the
+         * switch was cumbersome). Re-saving the same key leaves the switches as they are.
+         */
         suspend fun setKey(
             p: PriceDropProvider,
             key: String,
         ) {
-            context.providerStore.edit { it[apiKeyKey(p)] = crypto.encrypt(key) }
+            val previous = getKey(p)
+            context.providerStore.edit { prefs ->
+                prefs[apiKeyKey(p)] = crypto.encrypt(key)
+                if (key.isNotBlank() && key != previous) {
+                    featuresServedBy(p).forEach { f ->
+                        val stored = prefs[featureProvidersKey(f)]
+                        val current = stored?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: defaultFeatureProviders(f)
+                        prefs[featureProvidersKey(f)] = (current + p.key).joinToString(",")
+                    }
+                }
+            }
         }
 
         suspend fun clearKey(p: PriceDropProvider) {

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -390,6 +392,11 @@ fun CollapsibleProviderRow(
     // Rendered inside the expanded section, below the key fields — e.g. a per-provider enable
     // Switch (ProviderToggleRow-shaped) for a provider whose key AND on/off state both live here.
     belowFields: (@Composable () -> Unit)? = null,
+    // When set, the row's own header carries the provider's on/off switch, so a provider with one
+    // job needs no second, nested toggle (Rich, Dec 29: key, then expand, then switch was
+    // cumbersome). The switch can only be on while a key is saved.
+    enabled: Boolean = false,
+    onEnabledChange: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(false) }
     var showInfo by rememberSaveable(title) { mutableStateOf(false) }
@@ -398,7 +405,7 @@ fun CollapsibleProviderRow(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -423,7 +430,7 @@ fun CollapsibleProviderRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                ConnectedBadge()
+                if (onEnabledChange == null) ConnectedBadge()
             } else if (!expanded) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -446,7 +453,7 @@ fun CollapsibleProviderRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                NotConfiguredBadge()
+                if (onEnabledChange == null) NotConfiguredBadge()
             } else {
                 Text(
                     title,
@@ -458,6 +465,14 @@ fun CollapsibleProviderRow(
                 )
                 requirement?.let { RequirementDot(it) }
                 InfoIconButton(onClick = { showInfo = true })
+            }
+            if (onEnabledChange != null) {
+                Switch(
+                    checked = enabled && connected,
+                    onCheckedChange = onEnabledChange,
+                    enabled = connected,
+                    modifier = Modifier.semantics { contentDescription = "Use $title" },
+                )
             }
             IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(28.dp)) {
                 Icon(
