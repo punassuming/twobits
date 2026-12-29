@@ -38,6 +38,7 @@ import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.data.remote.MIN_PICKER_MODELS
+import com.shelfsnap.app.data.remote.agent.describe
 import com.shelfsnap.app.data.remote.candidateModels
 
 /**
@@ -68,6 +69,13 @@ internal fun DeepResearchSection(
             info.fallbackReason?.let { DeepResearchNote(it) }
             if (info.summary.isNotBlank()) {
                 Text(info.summary, style = MaterialTheme.typography.bodyMedium)
+            }
+            info.tally?.takeIf { it.found > 0 }?.let { tally ->
+                Text(
+                    text = remember(tally) { tally.describe() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             info.variantRange?.let { range ->
                 Text(

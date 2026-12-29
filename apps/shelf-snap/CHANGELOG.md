@@ -15,6 +15,13 @@
 * The Market tab names the failed service and what to do
 * Deep research skips its own searches when no search works
 
+**Deep research speed** — pages are read faster and dropped listings are explained:
+* A page read ends once its price shows, not at the time limit
+* Pages the site says are gone are read once, not again
+* Results that name nothing of the item aren't opened
+* More matches without a price get their page opened
+* A line counts listings found, checked and priced, and why others dropped
+
 ## 1.34.15 (2026-12-28)
 
 ### Features

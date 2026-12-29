@@ -12,6 +12,10 @@
 * The AI is told which tools still work
 * The run finishes after two turns of refused calls
 
+**Page reader** — price checks on a page finish sooner:
+* A read ends once the price shows
+* A page the site says is gone ends the read at once
+
 ## 0.25.10 (2026-12-28)
 
 ### Features

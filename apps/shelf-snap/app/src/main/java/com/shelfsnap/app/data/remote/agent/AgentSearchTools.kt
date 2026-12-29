@@ -593,6 +593,8 @@ class ReadPageTool(
     private val readsEbay: Boolean = false,
     /** True for the in-app browser, which opens Poshmark, Etsy and Swappa pages too; cloud readers don't. */
     private val inAppBrowser: Boolean = false,
+    /** An earlier read in this run that showed the page isn't a live listing, by address. */
+    private val earlierFailedRead: (String) -> PageReadOutcome? = { null },
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -624,11 +626,15 @@ class ReadPageTool(
             // A rule, not a failure: it costs nothing and doesn't count against the reader.
             return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")
         }
+        earlierFailedRead(record.url)?.let { earlier ->
+            // Rich's Dec 28 run opened three gone Mercari pages and a gone Poshmark page twice.
+            return ToolOutcome.Skipped("That page was already opened in this run: ${earlier.reason}. Judge it from that.")
+        }
         val marketplace = platformName(record)
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
         val detail = reader.lastDiagnosis(record.url)
         if (text == null) {
-            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = "the reader returned nothing", unreadable = true, detail = detail))
+            onOutcome(PageReadOutcome(marketplace, record.url, verified = false, reason = NOTHING_READ, unreadable = true, detail = detail))
             return ToolOutcome.Failed("$readerLabel could not open that page", retryable = true)
         }
         val reason = rejectionReason(text)
@@ -674,6 +680,9 @@ class ReadPageTool(
 
     private fun platformName(record: Evidence): String = record.platform?.let { Platform.fromKey(it)?.displayName } ?: "web"
 }
+
+/** The reason on a read that got no page back at all, which may work a second time. */
+internal const val NOTHING_READ = "the reader returned nothing"
 
 private fun ebayRefusal() =
     ToolOutcome.Failed(

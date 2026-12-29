@@ -168,6 +168,22 @@ class HiddenPageLoader(
                 if (cont.isActive) cont.resume(result)
             }
 
+            // Many listing pages never finish loading (ads, trackers): on Rich's Dec 28 run 18 of 22
+            // pages ran to the time limit though most had their price after a few seconds. The
+            // page is looked at every second from early on, and the read ends once it shows a
+            // price, so a priced page costs seconds, not the whole limit.
+            fun pollForPrice() {
+                if (done) return
+                view.evaluateJavascript(LISTING_EXTRACT_SCRIPT) { json ->
+                    val data = runCatching { parseListingPage(json.orEmpty()) }.getOrNull()
+                    if (data?.price != null && !data.title.isNullOrBlank()) {
+                        finish(json)
+                    } else {
+                        main.postDelayed({ pollForPrice() }, POLL_STEP_MS)
+                    }
+                }
+            }
+
             fun extract(attemptsLeft: Int) {
                 if (done) return
                 view.evaluateJavascript(LISTING_EXTRACT_SCRIPT) { json ->
@@ -222,7 +238,15 @@ class HiddenPageLoader(
                         request: WebResourceRequest,
                         errorResponse: WebResourceResponse,
                     ) {
-                        if (request.isForMainFrame) record.httpStatus = errorResponse.statusCode
+                        if (!request.isForMainFrame) return
+                        record.httpStatus = errorResponse.statusCode
+                        // The site says the page is gone: its text is all there is to read, so
+                        // take it once it has had a moment to show, rather than wait out the limit.
+                        if (errorResponse.statusCode == HTTP_NOT_FOUND || errorResponse.statusCode == HTTP_GONE) {
+                            main.postDelayed({
+                                if (!done) view.evaluateJavascript(LISTING_EXTRACT_SCRIPT) { finish(it) }
+                            }, GONE_SETTLE_MS)
+                        }
                     }
 
                     override fun onReceivedError(
@@ -251,6 +275,7 @@ class HiddenPageLoader(
                 Log.w(TAG, "WebView load failed: ${it.javaClass.simpleName}")
                 finish(null)
             }
+            main.postDelayed({ pollForPrice() }, FIRST_POLL_MS)
         }
 
     /** Puts the hidden browser in a profile of its own where the device supports it. */
@@ -272,6 +297,11 @@ class HiddenPageLoader(
         const val FIRST_SETTLE_MS = 1_200L
         const val SETTLE_STEP_MS = 1_000L
         const val SETTLE_ATTEMPTS = 4
+        const val FIRST_POLL_MS = 1_500L
+        const val POLL_STEP_MS = 1_000L
+        const val GONE_SETTLE_MS = 800L
+        const val HTTP_NOT_FOUND = 404
+        const val HTTP_GONE = 410
         const val WIDTH_PX = 1080
         const val HEIGHT_PX = 2400
         const val MAX_ERROR_CHARS = 60

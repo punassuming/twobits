@@ -126,6 +126,24 @@ private data class SearchAttempt(
     val error: String? = null,
 )
 
+/**
+ * False when [title] shares none of the words that name [item] (see [productWords]) and doesn't
+ * hold its model, so the result is about something else. Lenient by design: one shared word, even
+ * as the start of a longer one ("remotes"), is enough, and an item with no such words lets every
+ * title in.
+ */
+internal fun titleLooksRelated(
+    title: String,
+    item: Item,
+): Boolean {
+    val words = productWords(item)
+    if (words.isEmpty()) return true
+    val text = title.lowercase()
+    val model = item.model.trim().lowercase()
+    // At the start of a word: "remotes" names a remote, but "Swappa" doesn't name an app.
+    return (model.isNotEmpty() && model in text) || words.any { Regex("\\b" + Regex.escape(it.removeSuffix("s"))).containsMatchIn(text) }
+}
+
 /** True when there was at least one search and every one of them failed. */
 private fun List<SearchAttempt>.allFailed(): Boolean = isNotEmpty() && all { it.error != null }
 
@@ -920,6 +938,9 @@ class PriceResearchService
                     .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
                     // Cloud readers skip Poshmark, Etsy and Swappa; the in-app browser opens them.
                     .filter { readerOpensPage(readerProvider, merged[it].url, merged[it].platformKey) }
+                    // A result that names nothing of the item isn't worth a read: Rich's Dec 28 run
+                    // opened a voice recorder and a PlayStation for a TV remote.
+                    .filter { titleLooksRelated(merged[it].title, item) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.

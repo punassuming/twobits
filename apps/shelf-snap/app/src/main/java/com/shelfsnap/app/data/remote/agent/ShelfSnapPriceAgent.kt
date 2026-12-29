@@ -147,13 +147,20 @@ class ShelfSnapPriceAgent
             val finalRun =
                 if (run.finished) {
                     relinkJudgedRedirects(request, run.evidence)
-                    readUnpricedMatches(request, run, usage, agentReads, onProgress)
+                    readUnpricedMatches(request, run, usage, agentReads, seed, onProgress)
                 } else {
                     run
                 }
             val result =
                 if (finalRun.finished) {
-                    buildDeepResearchResult(finalRun, seed, itemHasModel = request.item.model.isNotBlank(), itemBrand = request.item.brand, itemWords = productWords(request.item))
+                    buildDeepResearchResult(
+                        finalRun,
+                        seed,
+                        itemHasModel = request.item.model.isNotBlank(),
+                        itemBrand = request.item.brand,
+                        itemWords = productWords(request.item),
+                        reads = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() },
+                    )
                 } else {
                     fallback(request, seed, run, usage)
                 }
@@ -198,6 +205,7 @@ class ShelfSnapPriceAgent
             run: AgentRunResult,
             usage: UsageTally,
             agentReads: MutableList<PageReadOutcome>,
+            seed: SearchEvidence,
             onProgress: (ResearchProgress) -> Unit,
         ): AgentRunResult {
             val readerProvider = request.readerProvider ?: return run
@@ -207,7 +215,7 @@ class ShelfSnapPriceAgent
             val readCost = if (free) 0.0 else READ_COST_USD
             val allowed =
                 if (free) {
-                    MAX_CODE_READS
+                    MAX_CODE_READS_IN_APP
                 } else {
                     val byReads = request.budget.maxPageReads - run.pageReads
                     val byCost = ((request.budget.maxCostUsd - run.costUsd) / readCost).toInt()
@@ -222,6 +230,14 @@ class ShelfSnapPriceAgent
                     .orEmpty()
             val alreadyRead = synchronized(agentReads) { agentReads.map { it.url }.toSet() }
             val verdicts = evidence.verdicts()
+            // A match whose page an earlier read found gone or blocked is set aside with that
+            // reason, not opened again.
+            evidence.all().forEach { record ->
+                val verdict = verdicts[record.id]?.verdict
+                if (verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH || record.id in cited) {
+                    failedRead(record.url, seed, agentReads)?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason}") }
+                }
+            }
             val candidates =
                 evidence
                     .all()
@@ -230,6 +246,7 @@ class ShelfSnapPriceAgent
                         (record.id in cited || verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH) &&
                             !isSearchRedirect(record.url) &&
                             record.url !in alreadyRead &&
+                            failedRead(record.url, seed, agentReads) == null &&
                             !record.pageVerified &&
                             (record.platform != "ebay" || ebayPagesReadable(readerProvider)) &&
                             readerOpensPage(readerProvider, record.url, record.platform) &&
@@ -260,6 +277,7 @@ class ShelfSnapPriceAgent
                                         agentReads.add(it)
                                     },
                                     readCostUsd = readCost,
+                                    earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
                                 )
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
                             val failed = outcome !is ToolOutcome.Ok
@@ -268,7 +286,7 @@ class ShelfSnapPriceAgent
                             // not to be a live listing (removed, dead) is set aside here, not priced.
                             read
                                 ?.takeIf { !it.verified && !it.unreadable }
-                                ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "Page check: ${it.reason ?: "not a live listing"}") }
+                                ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason ?: "not a live listing"}") }
                             val detail = read?.detail
                             debugLogStore.record(
                                 DebugLogEntry(
@@ -387,7 +405,7 @@ class ShelfSnapPriceAgent
             AgentRunRequest(
                 systemPrompt = priceAgentSystemPrompt(),
                 userMessage = priceAgentUserMessage(request.item, evidence.all(), request.budget),
-                tools = buildTools(request, agentReads, seed.downProviderKeys),
+                tools = buildTools(request, agentReads, seed),
                 finishSpec = PRICE_FINISH_SPEC,
                 budget = request.budget,
                 modelPrice = modelPriceFor(request.model),
@@ -399,9 +417,9 @@ class ShelfSnapPriceAgent
         private fun buildTools(
             request: DeepResearchRequest,
             agentReads: MutableList<PageReadOutcome>,
-            downProviderKeys: Set<String>,
+            seed: SearchEvidence,
         ): List<AgentTool> {
-            val backend = searchBackend(request, downProviderKeys) ?: return emptyList()
+            val backend = searchBackend(request, seed.downProviderKeys) ?: return emptyList()
             val tools =
                 mutableListOf<AgentTool>(
                     MarketplaceSearchTool(backend),
@@ -421,6 +439,7 @@ class ShelfSnapPriceAgent
                         readCostUsd = if (readerProvider == ReaderProvider.IN_APP) 0.0 else READ_COST_USD,
                         readsEbay = ebayPagesReadable(readerProvider),
                         inAppBrowser = readerProvider == ReaderProvider.IN_APP,
+                        earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
                     ),
                 )
             }
@@ -444,6 +463,20 @@ class ShelfSnapPriceAgent
                     .mapNotNull { (provider, key) -> searchResolver.resolve(provider)?.let { OwnKeySearchBackend(it, key) } }
                     .sortedWith(compareBy({ it.providerKey in downProviderKeys }, { !it.honorsSiteFilter }))
             return candidates.takeIf { it.isNotEmpty() }?.let(::FailoverSearchBackend)
+        }
+
+        /**
+         * The earlier read of [url] in this run, in the seed or by the agent, that showed it isn't a
+         * live listing (gone, a bot check, a sign-in wall), or null. A read that returned nothing
+         * may work a second time, so it doesn't count.
+         */
+        private fun failedRead(
+            url: String,
+            seed: SearchEvidence,
+            agentReads: List<PageReadOutcome>,
+        ): PageReadOutcome? {
+            val earlier = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() }
+            return earlier.lastOrNull { it.url == url && !it.verified && it.reason != null && it.reason != NOTHING_READ }
         }
 
         /** True when the seed ran searches and every one failed, even on a second try. */
@@ -558,6 +591,12 @@ class ShelfSnapPriceAgent
             const val DEBUG_PROMPT_CHARS = 800
             const val LOG_SUMMARY_CHARS = 300
             const val MAX_CODE_READS = 6
+
+            /**
+             * The in-app browser reads on the phone for nothing, and a read now ends once the
+             * price shows, so it opens more of the matches and close variants that have no price.
+             */
+            const val MAX_CODE_READS_IN_APP = 10
 
             /** The share of the run's cost cap the first round of searches may take. */
             const val SEED_SEARCH_SHARE = 0.5
