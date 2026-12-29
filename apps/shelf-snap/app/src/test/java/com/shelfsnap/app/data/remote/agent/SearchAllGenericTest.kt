@@ -20,11 +20,11 @@ class SearchAllGenericTest {
     private class FakeBackend(
         override val providerKey: String,
         private val fail: Boolean = false,
+        override val costUsd: Double = 0.001,
         private val results: (String) -> List<WebSearchResult> = { emptyList() },
     ) : AgentSearchBackend {
         val queries: MutableList<String> = Collections.synchronizedList(mutableListOf())
         override val label = providerKey
-        override val costUsd = 0.001
         override val honorsSiteFilter = true
 
         override suspend fun search(query: String): List<WebSearchResult> {
@@ -166,6 +166,26 @@ class SearchAllGenericTest {
         assertEquals(7, backend.queries.size)
         assertTrue(backend.queries.all { it.startsWith("Sony RMF-TX520U site:") })
         assertEquals(0.028, tool.costUsd, 1e-9)
+    }
+
+    @Test
+    fun movingToAPricierServiceStaysWithinTheCallsAllowance() {
+        // Codex on #265: 14 searches planned at Serper's $0.001 must not all replay at $0.004.
+        val serper = FakeBackend("serper", fail = true)
+        val searchapi = FakeBackend("searchapi", costUsd = 0.004)
+        val tool = SearchAllMarketplacesTool(FailoverSearchBackend(listOf(serper, searchapi)), brand = "Sony", maxCallUsd = 0.03)
+        val args =
+            JsonObject().apply {
+                addProperty("query", "Sony RMF-TX520U")
+                addProperty("generic_query", "Sony voice remote")
+            }
+
+        runBlocking { tool.call(args, ToolContext(EvidenceStore())) }
+
+        assertTrue(serper.queries.isNotEmpty())
+        assertTrue(searchapi.queries.isNotEmpty())
+        assertTrue(searchapi.queries.size < AGENT_MARKETPLACES.size * 2)
+        assertTrue(tool.costUsd <= 0.03 + 1e-9)
     }
 
     @Test

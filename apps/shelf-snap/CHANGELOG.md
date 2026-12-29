@@ -9,7 +9,7 @@
 ### Fixes
 
 **Price research when a search service stops answering** — a Dec 28 run had every Serper.dev search time out and came back empty:
-* When one search service fails every search, its marketplace searches move to another service you have on, and Deep research's own searches move on too
+* When one search service fails every search, its marketplace searches move to another service you have on, and Deep research's own searches move on too, within the same spending limit
 * With no other service on, Shelf Snap tries the failed one once more on a fresh connection before giving up, and stops sending it searches that would only fail
 * Search services now check their connection every few seconds, so a dead connection no longer holds every search until it times out
 * When no search answers, the Market tab says which service failed and what to do, and Deep research gives the AI estimate straight away instead of spending its turns on searches that can't run

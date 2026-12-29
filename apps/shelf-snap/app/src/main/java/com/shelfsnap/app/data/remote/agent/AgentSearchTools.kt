@@ -72,9 +72,45 @@ interface AgentSearchBackend {
 
     suspend fun search(query: String): List<WebSearchResult>
 
+    /**
+     * [search] within [allowance]: the search's price is taken from it first, and a search it
+     * can't pay for fails with [OverSearchAllowance] instead of running.
+     */
+    suspend fun search(
+        query: String,
+        allowance: SearchAllowance,
+    ): List<WebSearchResult> {
+        if (!allowance.reserve(costUsd)) throw OverSearchAllowance()
+        return search(query)
+    }
+
     /** A later try at Google redirect links the search couldn't resolve; addresses by link. */
     suspend fun resolveLater(links: List<String>): Map<String, String> = emptyMap()
 }
+
+/** What one tool call may spend on searches, shared by the searches it runs at once. */
+class SearchAllowance(
+    private val maxUsd: Double,
+) {
+    private var spent = 0.0
+
+    val spentUsd: Double get() = synchronized(this) { spent }
+
+    /** Takes [usd] from the allowance; false, taking nothing, when that would go past it. */
+    fun reserve(usd: Double): Boolean =
+        synchronized(this) {
+            if (spent + usd > maxUsd + ALLOWANCE_ROUNDING_USD) return false
+            spent += usd
+            true
+        }
+
+    private companion object {
+        const val ALLOWANCE_ROUNDING_USD = 1e-9
+    }
+}
+
+/** A search left out because the call's allowance couldn't pay for it. */
+class OverSearchAllowance : IOException("This call's search allowance is spent")
 
 /** A search provider the user enabled with their own key. */
 class OwnKeySearchBackend(
@@ -116,13 +152,27 @@ class FailoverSearchBackend(
     override val costUsd: Double get() = active.costUsd
     override val honorsSiteFilter: Boolean get() = active.honorsSiteFilter
 
-    override suspend fun search(query: String): List<WebSearchResult> {
+    override suspend fun search(query: String): List<WebSearchResult> = failOver { it.search(query) }
+
+    /**
+     * Each provider tried takes its own price from [allowance], so a batch planned at a cheap
+     * provider's price can't overspend once its searches move to a dearer one (Codex on #265).
+     */
+    override suspend fun search(
+        query: String,
+        allowance: SearchAllowance,
+    ): List<WebSearchResult> = failOver { it.search(query, allowance) }
+
+    private suspend fun failOver(search: suspend (AgentSearchBackend) -> List<WebSearchResult>): List<WebSearchResult> {
         var index = current.get()
         while (true) {
             val backend = backends[index.coerceAtMost(backends.lastIndex)]
             try {
-                return backend.search(query)
+                return search(backend)
             } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: OverSearchAllowance) {
+                // Not the provider's failure: no other provider is any cheaper to try.
                 throw e
             } catch (e: IOException) {
                 if (index >= backends.lastIndex) throw e
@@ -225,10 +275,10 @@ private suspend fun searchAndRecord(
     context: ToolContext,
     place: String = "the web",
     shownQuery: String = query,
+    allowance: SearchAllowance? = null,
 ): ToolOutcome {
     val found =
-        backend
-            .search(query)
+        (if (allowance != null) backend.search(query, allowance) else backend.search(query))
             .filter { it.url.isNotBlank() }
             .filter { AGENT_EBAY_FOLLOW_UPS_ALLOWED || (it.platformKey ?: marketplaceHostKey(it.url)) != "ebay" }
             .take(RESULTS_PER_SEARCH)
@@ -417,12 +467,12 @@ class SearchAllMarketplacesTool(
             running++
             if (running > 1) overlapped = true
         }
-        var searches = 0
+        val allowance = SearchAllowance(maxCallUsd)
         try {
-            return searchAll(args, context) { searches = it }
+            return searchAll(args, context, allowance)
         } finally {
             synchronized(chargeLock) {
-                lastChargeUsd = if (overlapped) maxCostUsd else backend.costUsd * searches
+                lastChargeUsd = if (overlapped) maxOf(maxCostUsd, allowance.spentUsd) else allowance.spentUsd
                 running--
                 if (running == 0) overlapped = false
             }
@@ -432,7 +482,7 @@ class SearchAllMarketplacesTool(
     private suspend fun searchAll(
         args: JsonObject,
         context: ToolContext,
-        onPlanned: (Int) -> Unit,
+        allowance: SearchAllowance,
     ): ToolOutcome {
         val query = args.stringArg("query")?.takeIf { it.isNotBlank() } ?: return ToolOutcome.Failed("query is required", retryable = true)
         if (!AGENT_EBAY_FOLLOW_UPS_ALLOWED && mentionsEbay(query)) return ebayRefusal()
@@ -452,7 +502,6 @@ class SearchAllMarketplacesTool(
             listOfNotNull(query, generic)
                 .flatMap { words -> order.map { (key, site) -> Triple(key, site, words) } }
                 .let { it.take(maxSearches(it.size)) }
-        onPlanned(planned.size)
         // The marketplaces are searched at once: one at a time took 65 s on the Dec 25 phone run,
         // since each search can wait on Google to release its result links.
         val outcomes =
@@ -461,7 +510,7 @@ class SearchAllMarketplacesTool(
                     .map { (key, site, words) ->
                         async {
                             val place = Platform.fromKey(key)?.displayName ?: key
-                            key to runCatching { searchAndRecord(backend, spec.name, "$words site:$site", context, place = place, shownQuery = words) }.getOrNull()
+                            key to runCatching { searchAndRecord(backend, spec.name, "$words site:$site", context, place = place, shownQuery = words, allowance = allowance) }.getOrNull()
                         }
                     }.awaitAll()
             }
