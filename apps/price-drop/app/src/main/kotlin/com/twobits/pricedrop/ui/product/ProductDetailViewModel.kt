@@ -11,7 +11,6 @@ import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.DropsRepository
 import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
-import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.usdPrice
@@ -39,6 +38,8 @@ data class ProductDetailUiState(
     val refreshError: String? = null,
     /** The research browser's pages for this product: live while it reads them, then kept. */
     val researchTabs: List<ResearchTab> = emptyList(),
+    /** The pages this product's checks read (Rich, Dec 29: several links on one watch). */
+    val watchedPages: Set<String> = emptySet(),
     val isResearching: Boolean = false,
     /** What the last research or watch action did, in a line. */
     val researchMessage: String? = null,
@@ -50,12 +51,12 @@ data class ProductDetailUiState(
 internal fun researchTabFor(
     url: String,
     page: LoadedPage?,
-    product: WatchedProduct?,
+    watchedUrls: Set<String>,
 ): ResearchTab {
     if (page == null) return ResearchTab(url, siteName(url), state = ResearchTabState.NEEDS_YOU, note = "the page didn't open")
     val (state, note) = page.trayState
     val price = page.usdPrice()
-    val watched = product?.source == PAGE_SOURCE && product.productUrl == url && price != null
+    val watched = url in watchedUrls && price != null
     return ResearchTab(
         url = url,
         marketplace = siteName(url),
@@ -79,16 +80,19 @@ internal fun researchTabFor(
     )
 }
 
-/** [tab] after the watch moved to [watchedUrl]: that page is watched, a page watched before isn't. */
+/** [tab] once the watched pages are [watchedUrls]: each of those is watched, any other isn't. */
 internal fun rewatched(
     tab: ResearchTab,
-    watchedUrl: String,
+    watchedUrls: Set<String>,
 ): ResearchTab =
     when {
-        tab.url == watchedUrl -> tab.copy(state = ResearchTabState.ADDED, canAdd = false)
+        tab.url in watchedUrls -> tab.copy(state = ResearchTabState.ADDED, canAdd = false)
         tab.state == ResearchTabState.ADDED -> tab.copy(state = ResearchTabState.PRICED, canAdd = tab.price != null)
         else -> tab
     }
+
+/** "this page" or "these 3 pages", for the watch messages. */
+internal fun pagesCount(n: Int): String = if (n == 1) "this page" else "these $n pages"
 
 /** A page's site, as people say it: "bestbuy.com". */
 internal fun siteName(url: String): String =
@@ -144,7 +148,8 @@ class ProductDetailViewModel
             }
             viewModelScope.launch {
                 watchlistRepo.observeOffers(productId).collect { offers ->
-                    _uiState.value = _uiState.value.copy(offers = offers)
+                    val watched = watchlistRepo.watchedPages(productId)
+                    _uiState.update { it.copy(offers = offers, watchedPages = watched) }
                 }
             }
             viewModelScope.launch {
@@ -212,7 +217,7 @@ class ProductDetailViewModel
                         urls.forEach { url ->
                             launch {
                                 val page = runCatching { pageReader.read(url) }.getOrNull()
-                                val tab = researchTabFor(url, page, _uiState.value.product)
+                                val tab = researchTabFor(url, page, _uiState.value.watchedPages)
                                 _uiState.update { state -> state.copy(researchTabs = state.researchTabs.map { if (it.url == url) tab else it }) }
                             }
                         }
@@ -261,17 +266,27 @@ class ProductDetailViewModel
             watch(productId, tab.url, price)
         }
 
-        /** Stops following the watched page: checks search the stores again. */
-        fun stopWatchingPage(productId: Long) {
+        /** Stops reading one watched page; with none left, checks search the stores again. */
+        fun stopWatchingPage(
+            productId: Long,
+            url: String,
+        ) {
             viewModelScope.launch {
-                watchlistRepo.stopWatchingPage(productId)
+                watchlistRepo.stopWatchingPage(productId, url)
                 val updated = watchlistRepo.getById(productId)
+                val watched = watchlistRepo.watchedPages(productId)
                 _product.value = updated
                 _uiState.update { state ->
                     state.copy(
                         product = updated,
-                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, watchedUrl = "") },
-                        researchMessage = "Checks search the stores for this product again.",
+                        watchedPages = watched,
+                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, watched) },
+                        researchMessage =
+                            if (watched.isEmpty()) {
+                                "Checks search the stores for this product again."
+                            } else {
+                                "Stopped reading ${siteName(url)}. Checks read ${pagesCount(watched.size)}."
+                            },
                     )
                 }
             }
@@ -299,12 +314,15 @@ class ProductDetailViewModel
             viewModelScope.launch {
                 watchlistRepo.watchPage(productId, url, price)
                 val updated = watchlistRepo.getById(productId)
+                val watched = watchlistRepo.watchedPages(productId)
                 _product.value = updated
                 _uiState.update { state ->
                     state.copy(
                         product = updated,
-                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, url) },
-                        researchMessage = "Watching ${siteName(url)} at $%.2f. Each check reads that page.".format(price),
+                        watchedPages = watched,
+                        researchTabs = state.researchTabs.map { tab -> rewatched(tab, watched) },
+                        researchMessage =
+                            "Watching ${siteName(url)} at $%.2f. Each check reads ${pagesCount(watched.size)} and follows the cheapest.".format(price),
                     )
                 }
             }

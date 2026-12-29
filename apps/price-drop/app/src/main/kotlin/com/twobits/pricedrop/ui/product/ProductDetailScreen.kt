@@ -76,6 +76,7 @@ import com.twobits.pricedrop.data.model.DiscountType
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
+import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
@@ -179,7 +180,7 @@ fun ProductDetailScreen(
                     onDeepResearch = { viewModel.deepResearch(productId) },
                     onOpen = { openResearchTab = it },
                     onWatch = { viewModel.watchPage(productId, it) },
-                    onStopWatching = { viewModel.stopWatchingPage(productId) },
+                    onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
                 )
             }
             if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
@@ -220,9 +221,11 @@ fun ProductDetailScreen(
                     CouponCard(coupon = coupon)
                 }
             }
-            if (uiState.offers.isNotEmpty()) {
+            // Watched pages are listed with the research section; these are what store searches found.
+            val searchOffers = uiState.offers.filterNot { it.source == PAGE_SOURCE }
+            if (searchOffers.isNotEmpty()) {
                 item { SectionHeader("Other sellers") }
-                items(uiState.offers, key = { "offer-${it.id}" }) { offer ->
+                items(searchOffers, key = { "offer-${it.id}" }) { offer ->
                     OfferRow(offer = offer, fmt = fmt)
                 }
             }
@@ -904,6 +907,49 @@ private val PRICE_DROP_TRAY_TEXT =
     )
 
 /**
+ * The pages each check reads, with each one's last price and a Remove button (Rich, Dec 29:
+ * several links on one watch). The product's price follows the cheapest page that showed one.
+ */
+@Composable
+private fun WatchedPagesList(
+    pages: List<Offer>,
+    legacyUrl: String?,
+    followedUrl: String,
+    onStopWatching: (String) -> Unit,
+) {
+    if (pages.isEmpty() && legacyUrl == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            if (pages.size > 1) "Each check reads these ${pages.size} pages and follows the cheapest." else "Each check reads this page.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val rows = pages.map { it.url to it } + listOfNotNull(legacyUrl?.let { it to null })
+        rows.forEach { (url, offer) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        siteName(url) + if (url == followedUrl && rows.size > 1) " · cheapest" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (url == followedUrl) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    val priceLine =
+                        when {
+                            offer == null -> null
+                            offer.availability == PAGE_MISSED -> "No price on the last check (was $%.2f)".format(offer.effectivePrice)
+                            else -> "$%.2f · checked ${relativeTime(offer.lastCheckedAt)}".format(offer.effectivePrice)
+                        }
+                    priceLine?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                TextButton(onClick = { onStopWatching(url) }) { Text("Remove") }
+            }
+        }
+    }
+}
+
+/**
  * Finds this product's price on other pages with the research browser (Rich, Dec 26): every store
  * page a search turns up is read on the phone, and any priced page can become the watch's page.
  */
@@ -914,7 +960,7 @@ private fun ResearchPricesSection(
     onDeepResearch: () -> Unit,
     onOpen: (ResearchTab) -> Unit,
     onWatch: (ResearchTab) -> Unit,
-    onStopWatching: () -> Unit,
+    onStopWatching: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
@@ -925,19 +971,18 @@ private fun ResearchPricesSection(
                 Text("Deep research with AI (your OpenAI key, about 6¢ at most)")
             }
         }
-        uiState.product?.takeIf { it.source == PAGE_SOURCE }?.let { product ->
-            Text(
-                "Each check reads ${siteName(product.productUrl)}'s page for this price.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        WatchedPagesList(
+            pages = uiState.offers.filter { it.source == PAGE_SOURCE && it.url in uiState.watchedPages },
+            legacyUrl = uiState.watchedPages.singleOrNull()?.takeIf { url -> uiState.offers.none { it.url == url && it.source == PAGE_SOURCE } },
+            followedUrl = uiState.product?.productUrl.orEmpty(),
+            onStopWatching = onStopWatching,
+        )
         ResearchTraySection(
             tabs = uiState.researchTabs,
             live = uiState.isResearching,
             text = PRICE_DROP_TRAY_TEXT,
             onOpen = onOpen,
-            onDrop = { onStopWatching() },
+            onDrop = { tab -> if (tab.url in uiState.watchedPages) onStopWatching(tab.url) },
             onAdd = onWatch,
             label = { tab ->
                 when (tab.state) {

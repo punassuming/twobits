@@ -142,8 +142,69 @@ class WatchlistRecordingTest {
             assertEquals("https://www.ebay.com/itm/1", product.productUrl)
             assertEquals(9.99, product.currentPrice, 0.001)
 
-            repo.stopWatchingPage(id)
+            repo.stopWatchingPage(id, "https://www.ebay.com/itm/1")
             assertEquals("", db.watchedProductDao().getById(id)!!.source)
+        }
+
+    @Test
+    fun `a watch can read several pages and follows the cheapest`() =
+        runTest {
+            // Rich, Dec 29: several links on one watch, each read on every check.
+            val a = "https://shop-a.example.com/airpods"
+            val b = "https://shop-b.example.com/airpods"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, a, 229.0)
+            repo.watchPage(id, b, 219.0)
+
+            var product = db.watchedProductDao().getById(id)!!
+            assertEquals(setOf(a, b), repo.watchedPages(id))
+            assertEquals(b, product.productUrl)
+            assertEquals(219.0, product.currentPrice, 0.001)
+
+            pages[a] = LoadedPage(a, ListingPageData(title = "AirPods Pro 3", price = 199.0, currency = "USD"), 200, null, "")
+            pages[b] = LoadedPage(b, ListingPageData(title = "AirPods Pro 3", text = "Out of stock"), 200, null, "")
+            repo.refreshPrice(id, force = true)
+
+            product = db.watchedProductDao().getById(id)!!
+            assertEquals(a, product.productUrl)
+            assertEquals(199.0, product.currentPrice, 0.001)
+            // Both pages stay watched; the one with no price says so on the next check's note.
+            assertEquals(setOf(a, b), repo.watchedPages(id))
+            io.mockk.coVerify(exactly = 0) { discovery.discover(any()) }
+        }
+
+    @Test
+    fun `removing one of several pages keeps the others, and removing the last goes back to store searches`() =
+        runTest {
+            val a = "https://shop-a.example.com/airpods"
+            val b = "https://shop-b.example.com/airpods"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, a, 229.0)
+            repo.watchPage(id, b, 219.0)
+
+            repo.stopWatchingPage(id, b)
+            var product = db.watchedProductDao().getById(id)!!
+            assertEquals(PAGE_SOURCE, product.source)
+            assertEquals(a, product.productUrl)
+            assertEquals(setOf(a), repo.watchedPages(id))
+
+            repo.stopWatchingPage(id, a)
+            product = db.watchedProductDao().getById(id)!!
+            assertEquals("", product.source)
+            assertTrue(repo.watchedPages(id).isEmpty())
+        }
+
+    @Test
+    fun `a page watched before this version joins the list when another page is added`() =
+        runTest {
+            val old = "https://shop.example.com/sony-remote"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "Sony remote", productUrl = old, source = PAGE_SOURCE, currentPrice = 12.5))
+            assertEquals(setOf(old), repo.watchedPages(id))
+
+            repo.watchPage(id, "https://other.example.com/sony-remote", 14.0)
+
+            assertEquals(setOf(old, "https://other.example.com/sony-remote"), repo.watchedPages(id))
+            assertEquals(old, db.watchedProductDao().getById(id)!!.productUrl)
         }
 
     @Test

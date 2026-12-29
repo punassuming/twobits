@@ -4,6 +4,11 @@
 
 ### Features
 
+**Several pages per watch** — one product can follow several store pages:
+* Watch this page adds the page to the product instead of replacing the one it follows
+* each check reads every watched page, and the product's price follows the cheapest one that shows a price
+* the product page lists the watched pages with each one's last price, and Remove takes one off; removing the last goes back to searching the stores
+
 ### Improvements
 
 **Services** — setting up a service takes one step:

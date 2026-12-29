@@ -19,9 +19,12 @@ import com.twobits.pricedrop.data.provider.contracts.RetailerEngine
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.remote.model.BarcodeMatch
 import com.twobits.pricedrop.data.remote.model.SearchHit
+import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.cheapestPage
 import com.twobits.pricedrop.data.research.usdPrice
+import com.twobits.pricedrop.data.research.watchedPageUrls
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.pricedrop.domain.product.ProviderStatus
@@ -200,7 +203,7 @@ class WatchlistRepository
                         source = "rainforest",
                     )
                 }
-            offerDao.deleteForProduct(productId)
+            offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
             offerDao.insertAll(offers)
         }
 
@@ -308,7 +311,7 @@ class WatchlistRepository
             confidence: Int,
         ) {
             if (offers.isEmpty()) return
-            offerDao.deleteForProduct(productId)
+            offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
             offerDao.insertAll(
                 offers.map { offer ->
                     Offer(
@@ -453,6 +456,7 @@ class WatchlistRepository
             // Picking a store goes back to searching the stores: a page watch would ignore it
             // (Codex on #260).
             val source = if (product.source == PAGE_SOURCE) "" else product.source
+            if (product.source == PAGE_SOURCE) offerDao.deletePages(productId, PAGE_SOURCE)
             watchedProductDao.update(product.copy(pinnedStore = store, source = source))
         }
 
@@ -475,17 +479,37 @@ class WatchlistRepository
             return store
         }
 
-        /** Reads a watched page again and records its price, or notes that it showed none. */
+        /**
+         * Reads every watched page again. Each page keeps its own last price; the product's price
+         * is the cheapest page that showed one. Pages that showed none are noted, and the check
+         * counts as missed only when no page showed a price.
+         */
         private suspend fun refreshPage(product: WatchedProduct) {
-            val page = pageReader.read(product.productUrl)
-            val price = page?.usdPrice()
-            if (price == null) {
-                val why = page?.trayState?.second ?: "the page didn't open"
-                recordMissedCheck(product.id, "No price on the page this time: $why")
+            adoptLegacyPage(product)
+            val pages = offerDao.getPages(product.id, PAGE_SOURCE)
+            val missed = mutableListOf<String>()
+            pages.forEach { old ->
+                val page = pageReader.read(old.url)
+                val price = page?.usdPrice()
+                val now = System.currentTimeMillis()
+                offerDao.deletePage(product.id, PAGE_SOURCE, old.url)
+                if (price == null) {
+                    missed += "${old.retailer}: ${page?.trayState?.second ?: "the page didn't open"}"
+                    offerDao.insertAll(listOf(old.copy(id = 0, availability = PAGE_MISSED, lastCheckedAt = now)))
+                } else {
+                    offerDao.insertAll(listOf(pageOffer(product.id, old.url, price, now)))
+                }
+            }
+            val cheapest = followCheapestPage(product.id)
+            if (cheapest == null) {
+                recordMissedCheck(product.id, "No price on the watched pages this time: ${missed.joinToString("; ")}")
                 return
             }
-            recordPrice(product.id, price, retailerOf(product.productUrl))
-            activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECKED.value, detail = formatUsd(price)))
+            val detail = formatUsd(cheapest.effectivePrice) + if (pages.size > 1) " at ${cheapest.retailer}, cheapest of ${pages.size} pages" else ""
+            activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECKED.value, detail = detail))
+            if (missed.isNotEmpty()) {
+                activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECK_MISSED.value, detail = "No price this time on ${missed.joinToString("; ")}"))
+            }
         }
 
         /** The pages that may show this product's price, for the research browser. */
@@ -534,8 +558,9 @@ class WatchlistRepository
         }
 
         /**
-         * Makes [url] the page this watch follows, at the [price] it shows now: from here on each
-         * check reads that page, whatever site it is on (Rich, Dec 26).
+         * Adds the page at [url] to the pages this product's checks read, at [price] (Rich, Dec 29:
+         * several links on one watch). Watching a page that's already on the list updates it. The
+         * product's price and link follow the cheapest page.
          */
         suspend fun watchPage(
             productId: Long,
@@ -543,15 +568,82 @@ class WatchlistRepository
             price: Double,
         ) {
             val product = watchedProductDao.getById(productId) ?: return
-            watchedProductDao.update(product.copy(productUrl = url, source = PAGE_SOURCE, pinnedStore = "", seller = ""))
-            recordPrice(productId, price, retailerOf(url))
+            adoptLegacyPage(product)
+            offerDao.deletePage(productId, PAGE_SOURCE, url)
+            offerDao.insertAll(listOf(pageOffer(productId, url, price)))
+            if (product.source != PAGE_SOURCE) {
+                // Store-search offers don't describe the pages you chose, so they go.
+                offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
+                watchedProductDao.update(product.copy(source = PAGE_SOURCE, pinnedStore = "", seller = ""))
+            }
+            followCheapestPage(productId, freshUrl = url)
             activityDao.insert(Activity(productId = productId, type = ActivityType.CHECKED.value, detail = "Watching ${retailerOf(url)} at ${formatUsd(price)}"))
         }
 
-        /** Stops following one page: checks go back to searching the stores for the product. */
-        suspend fun stopWatchingPage(productId: Long) {
+        /**
+         * Stops reading the page at [url]. When it was the last page, checks go back to searching
+         * the stores for the product.
+         */
+        suspend fun stopWatchingPage(
+            productId: Long,
+            url: String,
+        ) {
             val product = watchedProductDao.getById(productId)?.takeIf { it.source == PAGE_SOURCE } ?: return
-            watchedProductDao.update(product.copy(source = ""))
+            adoptLegacyPage(product)
+            offerDao.deletePage(productId, PAGE_SOURCE, url)
+            val left = offerDao.getPages(productId, PAGE_SOURCE)
+            if (left.isEmpty()) {
+                watchedProductDao.update(product.copy(source = ""))
+            } else {
+                cheapestPage(left)?.let { watchedProductDao.update(product.copy(productUrl = it.url)) }
+            }
+        }
+
+        /** The pages this product's checks read; empty when it follows store searches. */
+        suspend fun watchedPages(productId: Long): Set<String> {
+            val product = watchedProductDao.getById(productId) ?: return emptySet()
+            return watchedPageUrls(product, offerDao.getPages(productId, PAGE_SOURCE))
+        }
+
+        /** A watch made before several pages were possible kept its page only as its link: list it. */
+        private suspend fun adoptLegacyPage(product: WatchedProduct) {
+            if (product.source != PAGE_SOURCE || product.productUrl.isBlank()) return
+            if (offerDao.getPages(product.id, PAGE_SOURCE).isNotEmpty()) return
+            offerDao.insertAll(listOf(pageOffer(product.id, product.productUrl, product.currentPrice)))
+        }
+
+        private fun pageOffer(
+            productId: Long,
+            url: String,
+            price: Double,
+            checkedAt: Long = System.currentTimeMillis(),
+        ) = Offer(
+            productId = productId,
+            retailer = retailerOf(url),
+            basePrice = price,
+            effectivePrice = price,
+            availability = if (price > 0.0) "unknown" else PAGE_MISSED,
+            confidence = 100,
+            url = url,
+            source = PAGE_SOURCE,
+            lastCheckedAt = checkedAt,
+        )
+
+        /**
+         * Points the product's link at its cheapest page and records that price. [freshUrl] is the
+         * page just read, when only one was: a cheaper page read earlier doesn't record its old
+         * price again as if it were new.
+         */
+        private suspend fun followCheapestPage(
+            productId: Long,
+            freshUrl: String? = null,
+        ): Offer? {
+            val cheapest = cheapestPage(offerDao.getPages(productId, PAGE_SOURCE)) ?: return null
+            val product = watchedProductDao.getById(productId) ?: return null
+            if (product.productUrl != cheapest.url) watchedProductDao.update(product.copy(productUrl = cheapest.url))
+            val isNew = freshUrl == null || cheapest.url == freshUrl || cheapest.effectivePrice != product.currentPrice
+            if (isNew) recordPrice(productId, cheapest.effectivePrice, cheapest.retailer)
+            return cheapest
         }
 
         /**
@@ -577,7 +669,10 @@ class WatchlistRepository
                         retailers = retailerOf(url),
                     ),
                 )
-            if (added is AddResult.Added) recordPrice(added.id, price, retailerOf(url))
+            if (added is AddResult.Added) {
+                offerDao.insertAll(listOf(pageOffer(added.id, url, price)))
+                recordPrice(added.id, price, retailerOf(url))
+            }
             return PageWatchResult.Added(added, title, price)
         }
 

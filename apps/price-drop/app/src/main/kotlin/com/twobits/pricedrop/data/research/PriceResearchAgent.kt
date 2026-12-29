@@ -99,7 +99,7 @@ class PriceResearchAgent
                         ),
                     onProgress = onProgress,
                 )
-            return outcomeOf(run, synchronized(reads) { reads.toMap() }, product)
+            return outcomeOf(run, synchronized(reads) { reads.toMap() }, product, watchlistRepo.watchedPages(product.id))
         }
 
         private fun userMessage(
@@ -144,6 +144,7 @@ internal fun outcomeOf(
     run: AgentRunResult,
     reads: Map<String, ResearchTab>,
     product: WatchedProduct,
+    watchedUrls: Set<String> = setOfNotNull(product.productUrl.takeIf { product.source == PAGE_SOURCE && it.isNotBlank() }),
 ): PriceResearchOutcome {
     val verdicts = run.evidence.verdicts()
     // A cited id the model also marked a reject or a near match doesn't count (Codex on #260).
@@ -165,7 +166,7 @@ internal fun outcomeOf(
                 if (read == null && verdict == null) return@mapNotNull null
                 val match = record.id in cited || verdict?.verdict == Verdict.MATCH
                 val price = read?.price ?: record.price?.takeIf { record.pageVerified }
-                val watched = product.source == PAGE_SOURCE && product.productUrl == record.url
+                val watched = record.url in watchedUrls
                 val state =
                     when {
                         watched && price != null -> ResearchTabState.ADDED
