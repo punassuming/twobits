@@ -4,6 +4,11 @@
 
 ### Features
 
+**Coupon codes from coupon sites** — each coupon check reads DealNews, Slickdeals and Goodshop in the app's own browser:
+* DealNews and Slickdeals are searched for the product, and a code is kept only when its deal names the product
+* the store's Goodshop page adds store-wide codes, leaving out codes it lists for other stores
+* codes show under Promotions as untested, with the site they came from; a check that can't read any site keeps the last codes
+
 ### Improvements
 
 ### Fixes

@@ -23,6 +23,9 @@ import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.cheapestPage
+import com.twobits.pricedrop.data.research.codesOnPage
+import com.twobits.pricedrop.data.research.couponSitePages
+import com.twobits.pricedrop.data.research.storeKey
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.data.research.watchedPageUrls
 import com.twobits.pricedrop.domain.EffectivePrice
@@ -30,6 +33,9 @@ import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -726,11 +732,58 @@ class WatchlistRepository
             }
         }
 
-        /** Return embedded or manually entered promotions; no broad coupon API is assumed. */
+        /**
+         * Reads common coupon sites in the hidden browser (a DealNews and Slickdeals search for the
+         * product, the store's Goodshop page) and keeps the codes they show, unverified, beside
+         * manual codes and search-result promotions. When no site could be read, the codes from the
+         * last check stay. Returns every coupon the product has.
+         */
         suspend fun fetchCoupons(
             productId: Long,
             query: String,
-        ): List<Coupon> = couponDao.getForProduct(productId)
+        ): List<Coupon> {
+            val product = watchedProductDao.getById(productId) ?: return couponDao.getForProduct(productId)
+            val reads =
+                coroutineScope {
+                    couponSitePages(product, query)
+                        .map { page -> async { page to runCatching { pageReader.read(page.url) }.getOrNull() } }
+                        .awaitAll()
+                }
+            val readable = reads.filter { (_, loaded) -> loaded?.data != null && loaded.botCheck == null && !loaded.gone }
+            if (readable.isEmpty()) return couponDao.getForProduct(productId)
+            val manual =
+                couponDao
+                    .getForProduct(productId)
+                    .filter { it.source == "manual" }
+                    .map { it.code }
+                    .toSet()
+            val found =
+                readable
+                    .flatMap { (page, loaded) -> codesOnPage(page.site, loaded?.data?.text.orEmpty(), product) }
+                    .distinctBy { it.code }
+                    .filter { it.code !in manual }
+            val before = couponDao.getSiteCoupons(productId).map { it.code }.toSet()
+            couponDao.deleteSiteCoupons(productId)
+            couponDao.insertAll(
+                found.map { code ->
+                    Coupon(
+                        productId = productId,
+                        code = code.code,
+                        description = listOf(code.context, "from ${code.site.label}").filter { it.isNotBlank() }.joinToString(" · "),
+                        discountType = code.discountType.value,
+                        discountValue = code.discountValue,
+                        state = CouponState.UNVERIFIED.value,
+                        source = code.site.source,
+                        store = storeKey(product).orEmpty(),
+                        confidence = code.site.confidence,
+                    )
+                },
+            )
+            found.filter { it.code !in before }.forEach { code ->
+                activityDao.insert(Activity(productId = productId, type = ActivityType.COUPON_FOUND.value, detail = "${code.code} · ${code.site.label}"))
+            }
+            return couponDao.getForProduct(productId)
+        }
 
         /** Stamp the last coupon-check time for a product (used by the background worker to throttle). */
         suspend fun updateCouponCheckedAt(

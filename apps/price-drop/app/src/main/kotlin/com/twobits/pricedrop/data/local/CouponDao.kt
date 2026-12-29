@@ -21,6 +21,14 @@ interface CouponDao {
     @Query("DELETE FROM coupons WHERE productId = :productId")
     suspend fun deleteForProduct(productId: Long)
 
-    @Query("DELETE FROM coupons WHERE productId = :productId AND source != 'manual'")
+    /** Search-result promotions, replaced on each offer refresh; manual and coupon-site codes stay. */
+    @Query("DELETE FROM coupons WHERE productId = :productId AND source != 'manual' AND source NOT LIKE 'site:%'")
     suspend fun deleteProviderPromotions(productId: Long)
+
+    /** Codes read from coupon sites, replaced on each coupon check. */
+    @Query("SELECT * FROM coupons WHERE productId = :productId AND source LIKE 'site:%'")
+    suspend fun getSiteCoupons(productId: Long): List<Coupon>
+
+    @Query("DELETE FROM coupons WHERE productId = :productId AND source LIKE 'site:%'")
+    suspend fun deleteSiteCoupons(productId: Long)
 }
