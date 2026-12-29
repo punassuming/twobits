@@ -157,7 +157,9 @@ internal fun listingTally(
     var counts = ListingTally(found = records.distinctBy { it.url }.size, checked = 0, priced = 0)
     records.distinctBy { it.url }.forEach { record ->
         val verdict = verdicts[record.id]
-        if (verdict != null) counts = counts.copy(checked = counts.checked + 1)
+        // A listing cited for the price was checked even when the model gave no separate verdict
+        // for it (Codex on #264).
+        if (verdict != null || record.url in used) counts = counts.copy(checked = counts.checked + 1)
         counts =
             when {
                 record.url in used -> counts.copy(priced = counts.priced + 1)

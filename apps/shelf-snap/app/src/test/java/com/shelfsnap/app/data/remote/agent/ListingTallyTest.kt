@@ -54,6 +54,19 @@ class ListingTallyTest {
     }
 
     @Test
+    fun aListingCitedForThePriceCountsAsCheckedWithoutAVerdict() {
+        // Codex on #264: the model can cite a listing in finish without a record_evidence verdict.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Remote A", "https://www.mercari.com/us/item/m1", "mercari", 12.0))
+        val comps = listOf(MarketComp(platformKey = "mercari", title = "Remote A", price = 12.0, sold = false, date = "Active", sourceUrl = "https://www.mercari.com/us/item/m1"))
+
+        val tally = listingTally(store, comps, emptyList(), emptyList())
+
+        assertEquals(ListingTally(found = 1, checked = 1, priced = 1), tally)
+        assertEquals("Of 1 listing found, 1 was checked and 1 gave the price.", tally.describe())
+    }
+
+    @Test
     fun unrelatedResultsAreNotOpened() {
         val item = Item(id = 1, title = "Sony TV Remote Control Black with Streaming App Buttons", brand = "Sony", condition = Condition.GOOD)
 

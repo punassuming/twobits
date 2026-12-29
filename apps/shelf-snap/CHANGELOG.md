@@ -26,7 +26,7 @@
 * Gone or blocked pages are read once; a page that timed out can be retried
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened, from any search service
-* A line counts listings found, checked, priced and set aside, by reason
+* A line counts listings found, checked, priced and set aside, by reason; a listing that set the price counts as checked
 
 ## 1.34.15 (2026-12-28)
 
