@@ -114,6 +114,18 @@ class SearchFallbackTest {
     }
 
     @Test
+    fun braveTakingOverStaysWithinTheSeedAllowance() {
+        // Codex on #265: Brave's marketplace and broadening searches share what's left.
+        val serper = Fake(SearchProvider.SERPER, failFirst = -1)
+        val brave = Fake(SearchProvider.BRAVE)
+
+        seed(service(serper, brave), listOf(SearchProvider.SERPER to "k", SearchProvider.BRAVE to "k"), maxSearchUsd = 0.006)
+
+        // Brave costs $0.002 a search, so $0.006 pays for three.
+        assertEquals(3, brave.queries.size)
+    }
+
+    @Test
     fun ioFailuresOtherThanTimeoutsAreReported() {
         val failing =
             object : WebSearchService {

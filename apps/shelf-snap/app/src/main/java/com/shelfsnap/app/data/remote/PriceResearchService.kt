@@ -814,14 +814,16 @@ class PriceResearchService
                         deferredBraveServices
                             .map { (service, key) ->
                                 async {
-                                    runProviderQueries(
-                                        service = service,
-                                        key = key,
-                                        // With the site: providers down, Brave is the main search.
-                                        core = if (siteProvidersDown) affordable(service.provider, fullCore, immediateAttempts + backupAttempts) else emptyList(),
-                                        broadening = queryPlan.broadening,
-                                        onQueryDone = onQueryDone,
-                                    )
+                                    // With the site: providers down, Brave is the main search, and
+                                    // its marketplace and broadening searches share what's left.
+                                    val (core, broadening) =
+                                        if (siteProvidersDown) {
+                                            val allowed = affordable(service.provider, fullCore + queryPlan.broadening, immediateAttempts + backupAttempts).size
+                                            fullCore.take(allowed) to queryPlan.broadening.take((allowed - fullCore.size).coerceAtLeast(0))
+                                        } else {
+                                            emptyList<String>() to queryPlan.broadening
+                                        }
+                                    runProviderQueries(service = service, key = key, core = core, broadening = broadening, onQueryDone = onQueryDone)
                                 }
                             }.map { it.await() }
                     }
