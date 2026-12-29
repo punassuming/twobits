@@ -8,8 +8,9 @@
 
 ### Fixes
 
-**AI agent with a failing service** — the shared agent behind Ask and Deep research:
-* When a service fails twice and is switched off for the run, the AI is told which tools still work, and the run is asked to finish after two turns of calls to the switched-off service
+**AI agent** — when a tool's service fails twice in a run:
+* The AI is told which tools still work
+* The run finishes after two turns of refused calls
 
 ## 1.55.8 (2026-12-28)
 

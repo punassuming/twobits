@@ -780,13 +780,29 @@ class PriceResearchService
                 hasSiteFilterProvider &&
                     services.filter { it.first.provider.honorsSiteFilter }.all { it.first.provider in downProviders }
             val fullCore = queryPlan.core + queryPlan.extraSites + queryPlan.generic
+
+            // What the recovery searches below may spend: the seed allowance less the searches
+            // that got an answer. Providers bill answered searches, so failed ones aren't counted.
+            fun affordable(
+                provider: SearchProvider,
+                queries: List<String>,
+                spent: List<List<SearchAttempt>>,
+            ): List<String> {
+                val cost = searchCostUsd(provider)
+                if (maxSearchUsd == null || cost <= 0.0) return queries
+                val used = spent.flatten().filter { it.error == null }.sumOf { searchCostUsd(it.provider) }
+                return queries.take(((maxSearchUsd - used) / cost + SEARCH_BUDGET_ROUNDING).toInt().coerceIn(0, queries.size))
+            }
             val backupAttempts: List<List<SearchAttempt>> =
                 if (siteProvidersDown) {
                     coroutineScope {
                         immediateServices
                             .filter { (service, _) -> !service.provider.honorsSiteFilter && service.provider !in downProviders }
                             .map { (service, key) ->
-                                async { runProviderQueries(service, key, core = fullCore, broadening = emptyList(), onQueryDone = onQueryDone) }
+                                async {
+                                    val queries = affordable(service.provider, fullCore, immediateAttempts)
+                                    runProviderQueries(service, key, core = queries, broadening = emptyList(), onQueryDone = onQueryDone)
+                                }
                             }.map { it.await() }
                     }
                 } else {
@@ -802,7 +818,7 @@ class PriceResearchService
                                         service = service,
                                         key = key,
                                         // With the site: providers down, Brave is the main search.
-                                        core = if (siteProvidersDown) fullCore else emptyList(),
+                                        core = if (siteProvidersDown) affordable(service.provider, fullCore, immediateAttempts + backupAttempts) else emptyList(),
                                         broadening = queryPlan.broadening,
                                         onQueryDone = onQueryDone,
                                     )
@@ -821,7 +837,10 @@ class PriceResearchService
                             .zip(immediateAttempts)
                             .filter { (service, _) -> service.first.provider in downProviders }
                             .map { (service, attempts) ->
-                                async { retryOnFreshConnection(service.first, service.second, attempts.map { it.query }, onQueryDone) }
+                                async {
+                                    val queries = affordable(service.first.provider, attempts.map { it.query }, immediateAttempts + backupAttempts + braveAttempts)
+                                    retryOnFreshConnection(service.first, service.second, queries, onQueryDone)
+                                }
                             }.map { it.await() }
                     }
                 } else {
@@ -1626,6 +1645,9 @@ class PriceResearchService
              * so Brave's generic search is worth the extra call and latency.
              */
             private const val BRAVE_FALLBACK_THRESHOLD = LEGIT_POSTINGS_PER_PROVIDER
+
+            /** Allows for floating-point error when counting how many searches an allowance pays for. */
+            private const val SEARCH_BUDGET_ROUNDING = 1e-6
 
             /** Failed searches in a row after which a provider's remaining searches are skipped. */
             private const val MAX_FAILURES_IN_ROW = 2
