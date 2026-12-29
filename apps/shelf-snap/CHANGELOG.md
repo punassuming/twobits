@@ -17,7 +17,7 @@
 
 **Deep research speed** — pages are read faster and dropped listings are explained:
 * A page read ends once its price shows, not at the time limit
-* Pages the site says are gone are read once, not again
+* Gone or blocked pages are read once, not again
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened
 * A line counts listings found, checked and priced, and why others dropped

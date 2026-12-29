@@ -230,12 +230,15 @@ class ShelfSnapPriceAgent
                     .orEmpty()
             val alreadyRead = synchronized(agentReads) { agentReads.map { it.url }.toSet() }
             val verdicts = evidence.verdicts()
-            // A match whose page an earlier read found gone or blocked is set aside with that
-            // reason, not opened again.
+            // A match whose page an earlier read found gone is set aside with that reason, not
+            // opened again. One that was only blocked (a bot check, a sign-in wall) isn't opened
+            // again either, but keeps its verdict, so its search result's price still counts.
             evidence.all().forEach { record ->
                 val verdict = verdicts[record.id]?.verdict
                 if (verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH || record.id in cited) {
-                    failedRead(record.url, seed, agentReads)?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason}") }
+                    failedRead(record.url, seed, agentReads)
+                        ?.takeIf { !it.unreadable }
+                        ?.let { evidence.setVerdict(record.id, Verdict.REJECT, "$PAGE_CHECK_NOTE ${it.reason}") }
                 }
             }
             val candidates =

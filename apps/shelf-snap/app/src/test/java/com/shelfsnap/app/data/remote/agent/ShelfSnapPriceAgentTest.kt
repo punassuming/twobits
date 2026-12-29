@@ -4,10 +4,12 @@ import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketQuery
 import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
@@ -133,6 +135,33 @@ class ShelfSnapPriceAgentTest {
             assertTrue(model.outputs[1].contains("\"e5\""))
             assertFalse(model.outputs[1].contains("\"e6\""))
             assertEquals(1, result.research.comps.size)
+        }
+
+    @Test
+    fun aBlockedMatchKeepsItsPriceButAGoneOneIsSetAside() =
+        runTest {
+            // Codex on #265: a bot check on the page says nothing against the search result's price.
+            val model = Script(call("finish", """{"matches":["e1","e2"],"summary":"ok","confidence":50}"""))
+            val agent = agent(model)
+            val reads =
+                listOf(
+                    PageReadOutcome("eBay", "https://www.ebay.com/itm/1", verified = false, reason = "bot check", unreadable = true),
+                    PageReadOutcome("eBay", "https://www.ebay.com/itm/2", verified = false, reason = "the site says the listing is gone (sold or removed)"),
+                )
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+                SearchEvidence(results = seedResults, providerKey = "searchapi", soldCapable = true, pageOutcomes = reads)
+
+            val result = agent.research(request().copy(readerProvider = ReaderProvider.IN_APP, readerKey = "in-app"))
+
+            val urls = result.research.comps.map { it.sourceUrl }
+            assertTrue(urls.contains("https://www.ebay.com/itm/1"))
+            assertFalse(urls.contains("https://www.ebay.com/itm/2"))
+            assertEquals(
+                1,
+                result.research.deepResearch!!
+                    .tally!!
+                    .gone,
+            )
         }
 
     @Test
