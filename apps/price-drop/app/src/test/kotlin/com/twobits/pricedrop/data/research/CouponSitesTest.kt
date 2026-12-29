@@ -64,6 +64,14 @@ class CouponSitesTest {
     }
 
     @Test
+    fun anUnrelatedDealWithTheSameCodeDoesNotHideAMatchingOne() {
+        // Codex on #266.
+        val text = "Redragon K689 Keyboard for $37 with code SAVE20\nDowinx B61A Gaming Chair for $103 with code SAVE20"
+
+        assertEquals(listOf("SAVE20"), codesOnPage(CouponSite.SLICKDEALS, text, chair).map { it.code })
+    }
+
+    @Test
     fun plainWordsAreNotCodes() {
         assertFalse(looksLikeCode("FREE"))
         assertFalse(looksLikeCode("2026"))

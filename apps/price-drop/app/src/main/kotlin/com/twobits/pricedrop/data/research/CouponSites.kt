@@ -123,9 +123,10 @@ fun codesOnPage(
             found += siteCode(site, line, context)
         }
     }
+    // Filter first: an unrelated deal listing the same code mustn't hide a matching one (Codex on #266).
     return found
-        .distinctBy { it.code }
         .filter { if (site.byProduct) namesProduct(it.context, product) else !namesAnotherStore(it.context, store, product) }
+        .distinctBy { it.code }
         .take(MAX_CODES_PER_PAGE)
 }
 

@@ -118,7 +118,17 @@ class WatchlistRecordingTest {
             assertEquals(setOf("MYCODE", "AK13"), coupons.map { it.code }.toSet())
             assertEquals("site:dealnews", coupons.first { it.code == "AK13" }.source)
 
-            // A later check that can read nothing keeps what the last one found.
+            // A later check that reads only an error page (Codex on #266), or nothing, keeps what the last one found.
+            pages[dealnews] = LoadedPage(dealnews, ListingPageData(text = "Too many requests"), 429, null, "")
+            repo.fetchCoupons(id, product.title)
+            assertEquals(
+                setOf("MYCODE", "AK13"),
+                db
+                    .couponDao()
+                    .getForProduct(id)
+                    .map { it.code }
+                    .toSet(),
+            )
             pages.clear()
             repo.fetchCoupons(id, product.title)
             assertEquals(

@@ -749,7 +749,11 @@ class WatchlistRepository
                         .map { page -> async { page to runCatching { pageReader.read(page.url) }.getOrNull() } }
                         .awaitAll()
                 }
-            val readable = reads.filter { (_, loaded) -> loaded?.data != null && loaded.botCheck == null && !loaded.gone }
+            // An error page (429, 503…) isn't a read: it mustn't clear the last codes (Codex on #266).
+            val readable =
+                reads.filter { (_, loaded) ->
+                    loaded?.data != null && loaded.botCheck == null && (loaded.httpStatus ?: HTTP_OK) < HTTP_ERROR_FROM
+                }
             if (readable.isEmpty()) return couponDao.getForProduct(productId)
             val manual =
                 couponDao
@@ -823,6 +827,8 @@ class WatchlistRepository
 
             /** Maximum simultaneously-tracked products on the free plan. Pro is unlimited. */
             const val FREE_ACTIVE_LIMIT = 3
+            private const val HTTP_OK = 200
+            private const val HTTP_ERROR_FROM = 400
             const val DISCOVERY_FRESHNESS_MS = 6 * 60 * 60 * 1_000L
         }
     }
