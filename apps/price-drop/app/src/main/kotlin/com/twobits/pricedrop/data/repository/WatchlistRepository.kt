@@ -773,7 +773,7 @@ class WatchlistRepository
                     Coupon(
                         productId = productId,
                         code = code.code,
-                        description = listOf(code.context, "from ${code.site.label}").filter { it.isNotBlank() }.joinToString(" · "),
+                        description = listOf(code.shortContext, "from ${code.site.label}").filter { it.isNotBlank() }.joinToString(" · "),
                         discountType = code.discountType.value,
                         discountValue = code.discountValue,
                         state = CouponState.UNVERIFIED.value,

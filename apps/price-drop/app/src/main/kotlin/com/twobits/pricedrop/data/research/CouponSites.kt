@@ -44,7 +44,10 @@ data class SiteCode(
     val context: String,
     val discountType: DiscountType,
     val discountValue: Double,
-)
+) {
+    /** The words around the code, cut short for the coupon card; the checks read the whole line (Codex on #266). */
+    val shortContext: String get() = context.take(MAX_CONTEXT_CHARS)
+}
 
 /** The pages to read for [product]: a product search on DealNews and Slickdeals, and the store's Goodshop page. */
 fun couponSitePages(
@@ -154,7 +157,7 @@ private fun siteCode(
             fixed != null && fixed > 0 -> DiscountType.FIXED to fixed
             else -> DiscountType.UNKNOWN to 0.0
         }
-    return SiteCode(site, code, context.take(MAX_CONTEXT_CHARS), type, value)
+    return SiteCode(site, code, context, type, value)
 }
 
 /** Capitals and digits, 4 to 20 long, with a letter, and not a plain word like FREE or SHIPPING. */

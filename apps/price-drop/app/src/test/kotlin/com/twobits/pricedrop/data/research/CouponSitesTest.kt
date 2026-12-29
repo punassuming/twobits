@@ -81,6 +81,21 @@ class CouponSitesTest {
     }
 
     @Test
+    fun aLongDealLineIsCheckedWhole() {
+        // Codex on #266: the model, or another store, can come after the first 140 characters.
+        val headphones = WatchedProduct(title = "Sony WH-1000XM5 Wireless Headphones", brand = "Sony", model = "WH-1000XM5")
+        val padding = "Top rated noise cancelling over-ear headphones with thirty hours of battery and quick charge, ".repeat(2)
+        val text = "Use code LONG20 on ${padding}Sony WH-1000XM5"
+
+        val codes = codesOnPage(CouponSite.DEALNEWS, text, headphones)
+
+        assertEquals(listOf("LONG20"), codes.map { it.code })
+        assertEquals(140, codes.single().shortContext.length)
+        val storeLine = "15% off ${padding}at T-Mobile\nTMO15\nShow Coupon Code"
+        assertTrue(codesOnPage(CouponSite.GOODSHOP, storeLine, chair).isEmpty())
+    }
+
+    @Test
     fun plainWordsAreNotCodes() {
         assertFalse(looksLikeCode("FREE"))
         assertFalse(looksLikeCode("2026"))
