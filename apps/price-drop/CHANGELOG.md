@@ -15,6 +15,7 @@
 **Page reader** — price checks on a page finish sooner:
 * A read ends once the price shows
 * A page the site says is gone ends the read at once
+* A browser Android shuts down to free memory no longer closes the app
 
 ## 0.25.10 (2026-12-28)
 

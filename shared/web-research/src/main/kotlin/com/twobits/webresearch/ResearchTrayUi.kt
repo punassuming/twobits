@@ -1,6 +1,7 @@
 package com.twobits.webresearch
 
 import android.annotation.SuppressLint
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -236,6 +237,17 @@ fun ResearchBrowserDialog(
                                         view: WebView,
                                         request: WebResourceRequest,
                                     ): Boolean = request.url.scheme !in setOf("https", "http")
+
+                                    // Android shut down the page process to free memory: close the
+                                    // page rather than let the app close with it.
+                                    override fun onRenderProcessGone(
+                                        view: WebView,
+                                        detail: RenderProcessGoneDetail,
+                                    ): Boolean {
+                                        webView = null
+                                        onDismiss()
+                                        return true
+                                    }
                                 }
                             loadUrl(tab.url)
                             webView = this

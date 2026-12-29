@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -111,6 +112,7 @@ class HiddenPageLoader(
         var stoppedAppOpen = false
         var finishedLoading = false
         var gaveUp = false
+        var browserShutDown = false
 
         fun describe(
             json: String?,
@@ -119,6 +121,7 @@ class HiddenPageLoader(
             val parts = mutableListOf<String>()
             parts += String.format(Locale.US, "%.1f s", elapsedMs / MILLIS_PER_SECOND)
             httpStatus?.let { parts += "HTTP $it" }
+            if (browserShutDown) parts += "Android shut down the hidden browser to free memory"
             loadError?.let { parts += "load error: $it" }
             // Facebook listings try to open the Facebook app (fb://marketplace_product_details).
             if (stoppedAppOpen) parts += "kept it from opening an app"
@@ -163,7 +166,7 @@ class HiddenPageLoader(
                 if (done) return
                 done = true
                 main.removeCallbacksAndMessages(null)
-                view.stopLoading()
+                runCatching { view.stopLoading() }
                 view.destroy()
                 if (cont.isActive) cont.resume(result)
             }
@@ -257,6 +260,18 @@ class HiddenPageLoader(
                         if (request.isForMainFrame) record.loadError = error.description?.toString()?.take(MAX_ERROR_CHARS)
                     }
 
+                    // Android may shut down the browser's page process to free memory, and every
+                    // hidden page goes with it. Left unhandled, that closes the app; handled, the
+                    // read just ends with nothing, like a page that didn't load.
+                    override fun onRenderProcessGone(
+                        v: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        record.browserShutDown = true
+                        finish(null)
+                        return true
+                    }
+
                     override fun onPageFinished(
                         v: WebView,
                         url: String,
@@ -290,7 +305,10 @@ class HiddenPageLoader(
 
     private companion object {
         const val TAG = "HiddenPageLoader"
-        const val MAX_LIVE_PAGES = 3
+
+        // Five at once on Rich's word (Dec 29), now that a read ends once the price shows and a
+        // page process that Android shuts down no longer closes the app.
+        const val MAX_LIVE_PAGES = 5
         const val SAME_HOST_GAP_MS = 1_500L
         const val PAGE_TIMEOUT_MS = 15_000L
         const val GIVE_UP_MARGIN_MS = 1_000L

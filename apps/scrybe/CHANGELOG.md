@@ -12,7 +12,7 @@
 * The AI is told which tools still work
 * The run finishes after two turns of refused calls
 
-* the shared page reader ends a read once the price shows; nothing in this app uses it
+* the shared page reader ends a read once the price shows and survives its browser being shut down; nothing in this app uses it
 
 ## 1.55.8 (2026-12-28)
 

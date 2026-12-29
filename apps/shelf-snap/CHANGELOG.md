@@ -17,6 +17,8 @@
 
 **Deep research speed** — pages are read faster and dropped listings are explained:
 * A page read ends once its price shows, not at the time limit
+* Five pages are read at once, up from three
+* A browser Android shuts down to free memory no longer closes the app
 * Gone or blocked pages are read once, not again
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened
