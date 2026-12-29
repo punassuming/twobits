@@ -23,6 +23,15 @@
 * search ignored saved keys and said no search service was set up, because each service also needed a setting that no screen could change
 * when keys are saved but switched off for search, the message names them and says where to turn them on
 
+**AI agent** — when a tool's service fails twice in a run:
+* The AI is told which tools still work
+* The run finishes after two turns of refused calls
+
+**Page reader** — price checks on a page finish sooner:
+* A read ends once the price shows
+* A page the site says is gone ends the read at once
+* A browser Android shuts down to free memory no longer closes the app
+
 ## 0.25.10 (2026-12-28)
 
 ### Features

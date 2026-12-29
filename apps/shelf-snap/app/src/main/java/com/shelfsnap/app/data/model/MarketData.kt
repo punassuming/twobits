@@ -102,6 +102,32 @@ data class DeepResearchInfo(
      * as a rough guide. Never used as the suggested price. Null when there are fewer than two.
      */
     val variantRange: VariantPriceRange? = null,
+    /** How many listings were found, checked, priced and dropped and why. Null in older research. */
+    val tally: ListingTally? = null,
+)
+
+/**
+ * Where a run's listings went, for the line that says why so few gave a price. Rich's Dec 28 run
+ * found 132 listings and priced 2, and nothing on the Market tab said what became of the rest.
+ */
+data class ListingTally(
+    val found: Int,
+    /** Listings the agent (or a page check) gave a verdict. */
+    val checked: Int,
+    /** Listings the price uses. */
+    val priced: Int,
+    /** Matches whose page the site says is gone (sold or removed) or isn't a live listing. */
+    val gone: Int = 0,
+    /** Matches with no price that code could confirm. */
+    val noPrice: Int = 0,
+    /** Matches with a price that the answer didn't use, or that aren't on a resale marketplace. */
+    val unusedMatches: Int = 0,
+    /** Close variants the price doesn't use. */
+    val variants: Int = 0,
+    /** Listings judged to be a different item. */
+    val otherItems: Int = 0,
+    /** Pages that couldn't be opened: a bot check, a sign-in wall or nothing back. */
+    val unreadable: Int = 0,
 )
 
 /** Prices of close variants (near matches), shown only as a rough guide. */

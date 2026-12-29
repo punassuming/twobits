@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -111,6 +112,7 @@ class HiddenPageLoader(
         var stoppedAppOpen = false
         var finishedLoading = false
         var gaveUp = false
+        var browserShutDown = false
 
         fun describe(
             json: String?,
@@ -119,6 +121,7 @@ class HiddenPageLoader(
             val parts = mutableListOf<String>()
             parts += String.format(Locale.US, "%.1f s", elapsedMs / MILLIS_PER_SECOND)
             httpStatus?.let { parts += "HTTP $it" }
+            if (browserShutDown) parts += "Android shut down the hidden browser to free memory"
             loadError?.let { parts += "load error: $it" }
             // Facebook listings try to open the Facebook app (fb://marketplace_product_details).
             if (stoppedAppOpen) parts += "kept it from opening an app"
@@ -163,9 +166,25 @@ class HiddenPageLoader(
                 if (done) return
                 done = true
                 main.removeCallbacksAndMessages(null)
-                view.stopLoading()
+                runCatching { view.stopLoading() }
                 view.destroy()
                 if (cont.isActive) cont.resume(result)
+            }
+
+            // Many listing pages never finish loading (ads, trackers): on Rich's Dec 28 run 18 of 22
+            // pages ran to the time limit though most had their price after a few seconds. The
+            // page is looked at every second from early on, and the read ends once it shows a
+            // price, so a priced page costs seconds, not the whole limit.
+            fun pollForPrice() {
+                if (done) return
+                view.evaluateJavascript(LISTING_EXTRACT_SCRIPT) { json ->
+                    val data = runCatching { parseListingPage(json.orEmpty()) }.getOrNull()
+                    if (data?.price != null && !data.title.isNullOrBlank()) {
+                        finish(json)
+                    } else {
+                        main.postDelayed({ pollForPrice() }, POLL_STEP_MS)
+                    }
+                }
             }
 
             fun extract(attemptsLeft: Int) {
@@ -222,7 +241,15 @@ class HiddenPageLoader(
                         request: WebResourceRequest,
                         errorResponse: WebResourceResponse,
                     ) {
-                        if (request.isForMainFrame) record.httpStatus = errorResponse.statusCode
+                        if (!request.isForMainFrame) return
+                        record.httpStatus = errorResponse.statusCode
+                        // The site says the page is gone: its text is all there is to read, so
+                        // take it once it has had a moment to show, rather than wait out the limit.
+                        if (errorResponse.statusCode == HTTP_NOT_FOUND || errorResponse.statusCode == HTTP_GONE) {
+                            main.postDelayed({
+                                if (!done) view.evaluateJavascript(LISTING_EXTRACT_SCRIPT) { finish(it) }
+                            }, GONE_SETTLE_MS)
+                        }
                     }
 
                     override fun onReceivedError(
@@ -231,6 +258,18 @@ class HiddenPageLoader(
                         error: WebResourceError,
                     ) {
                         if (request.isForMainFrame) record.loadError = error.description?.toString()?.take(MAX_ERROR_CHARS)
+                    }
+
+                    // Android may shut down the browser's page process to free memory, and every
+                    // hidden page goes with it. Left unhandled, that closes the app; handled, the
+                    // read just ends with nothing, like a page that didn't load.
+                    override fun onRenderProcessGone(
+                        v: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        record.browserShutDown = true
+                        finish(null)
+                        return true
                     }
 
                     override fun onPageFinished(
@@ -251,6 +290,7 @@ class HiddenPageLoader(
                 Log.w(TAG, "WebView load failed: ${it.javaClass.simpleName}")
                 finish(null)
             }
+            main.postDelayed({ pollForPrice() }, FIRST_POLL_MS)
         }
 
     /** Puts the hidden browser in a profile of its own where the device supports it. */
@@ -265,13 +305,21 @@ class HiddenPageLoader(
 
     private companion object {
         const val TAG = "HiddenPageLoader"
-        const val MAX_LIVE_PAGES = 3
+
+        // Five at once on Rich's word (Dec 29), now that a read ends once the price shows and a
+        // page process that Android shuts down no longer closes the app.
+        const val MAX_LIVE_PAGES = 5
         const val SAME_HOST_GAP_MS = 1_500L
         const val PAGE_TIMEOUT_MS = 15_000L
         const val GIVE_UP_MARGIN_MS = 1_000L
         const val FIRST_SETTLE_MS = 1_200L
         const val SETTLE_STEP_MS = 1_000L
         const val SETTLE_ATTEMPTS = 4
+        const val FIRST_POLL_MS = 1_500L
+        const val POLL_STEP_MS = 1_000L
+        const val GONE_SETTLE_MS = 800L
+        const val HTTP_NOT_FOUND = 404
+        const val HTTP_GONE = 410
         const val WIDTH_PX = 1080
         const val HEIGHT_PX = 2400
         const val MAX_ERROR_CHARS = 60

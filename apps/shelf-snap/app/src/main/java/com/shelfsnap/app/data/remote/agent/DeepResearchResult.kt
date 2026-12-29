@@ -2,8 +2,10 @@ package com.shelfsnap.app.data.remote.agent
 
 import com.shelfsnap.app.data.model.Citation
 import com.shelfsnap.app.data.model.DeepResearchInfo
+import com.shelfsnap.app.data.model.ListingTally
 import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.data.model.RobustPriceStats
@@ -46,6 +48,8 @@ internal fun buildDeepResearchResult(
     itemBrand: String = "",
     /** The item's own name words, e.g. "iPhone", so "Case for iPhone 13" reads as an accessory. */
     itemWords: Set<String> = emptySet(),
+    /** Every page opened in the run, before and during Deep research. */
+    reads: List<PageReadOutcome> = seed.pageOutcomes,
 ): PriceResearchResult {
     val finish = run.finish
     val cited =
@@ -61,6 +65,7 @@ internal fun buildDeepResearchResult(
             (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
         }
     val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
+    val unusable = unusableMatches(run.evidence, cited, comps, retrievedAt)
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
     val research =
         MarketResearch(
@@ -79,7 +84,8 @@ internal fun buildDeepResearchResult(
             deepResearch =
                 deepResearchInfo(run, finish.stringField("summary"), comps.map { it.sourceUrl }.toSet(), retrievedAt)
                     .copy(
-                        unusableMatches = unusableMatches(run.evidence, cited, comps, retrievedAt),
+                        unusableMatches = unusable,
+                        tally = listingTally(run.evidence, comps, unusable, reads),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
                         variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
                     ),
@@ -129,6 +135,66 @@ internal fun unusableMatches(
             RejectedListing(title = record.title, url = record.url, platformKey = record.platform, reason = reason, price = asComp?.price, asComp = asComp)
         }
 }
+
+/**
+ * Where every listing went: priced, gone, no price, a close variant, another item, unreadable,
+ * or never checked. Each listing counts once, in the first of those that holds for it.
+ */
+internal fun listingTally(
+    evidence: EvidenceStore,
+    comps: List<MarketComp>,
+    unusable: List<RejectedListing>,
+    reads: List<PageReadOutcome>,
+): ListingTally {
+    val records = evidence.all()
+    val verdicts = evidence.verdicts()
+    val used = comps.map { it.sourceUrl }.toSet()
+    val blocked = reads.filter { it.unreadable }.map { it.url }.toSet() - reads.filter { it.verified }.map { it.url }.toSet()
+    val gone = evidence.goneUrls() + reads.filter { !it.verified && !it.unreadable }.map { it.url }
+    // Only matches code couldn't price count as "no price"; the rest of the unused matches had one.
+    val noPrice = unusable.filter { it.price == null }.map { it.url }.toSet()
+    val unused = unusable.filter { it.price != null }.map { it.url }.toSet()
+    var counts = ListingTally(found = records.distinctBy { it.url }.size, checked = 0, priced = 0)
+    records.distinctBy { it.url }.forEach { record ->
+        val verdict = verdicts[record.id]
+        if (verdict != null) counts = counts.copy(checked = counts.checked + 1)
+        counts =
+            when {
+                record.url in used -> counts.copy(priced = counts.priced + 1)
+                verdict == null -> counts
+                record.url in blocked -> counts.copy(unreadable = counts.unreadable + 1)
+                verdict.note.startsWith(PAGE_CHECK_NOTE) || record.url in gone -> counts.copy(gone = counts.gone + 1)
+                record.url in noPrice -> counts.copy(noPrice = counts.noPrice + 1)
+                record.url in unused -> counts.copy(unusedMatches = counts.unusedMatches + 1)
+                verdict.verdict == Verdict.NEAR_MATCH -> counts.copy(variants = counts.variants + 1)
+                verdict.verdict == Verdict.REJECT -> counts.copy(otherItems = counts.otherItems + 1)
+                else -> counts
+            }
+    }
+    return counts
+}
+
+/** What a [ListingTally] says, in plain words: e.g. "Of 132 listings found, 14 were checked…". */
+internal fun ListingTally.describe(): String {
+    val dropped =
+        listOfNotNull(
+            gone.takeIf { it > 0 }?.let { "$it gone (sold or removed)" },
+            noPrice.takeIf { it > 0 }?.let { "$it with no price shown" },
+            unusedMatches.takeIf { it > 0 }?.let { "$it priced match${if (it == 1) "" else "es"} not used" },
+            unreadable.takeIf { it > 0 }?.let { "$it that couldn't be opened" },
+            variants.takeIf { it > 0 }?.let { "$it close variant${plural(it)}" },
+            otherItems.takeIf { it > 0 }?.let { "$it other item${plural(it)}" },
+        )
+    val head = "Of $found listing${plural(found)} found, $checked ${if (checked == 1) "was" else "were"} checked and $priced gave the price."
+    val setAside = if (dropped.isEmpty()) "" else " Set aside: ${dropped.joinToString(", ")}."
+    val unchecked = (found - checked).takeIf { it > 0 }?.let { " $it ${if (it == 1) "wasn't" else "weren't"} checked." }.orEmpty()
+    return head + setAside + unchecked
+}
+
+private fun plural(n: Int) = if (n == 1) "" else "s"
+
+/** How code marks a verdict it set from a page read, so the tally can count it as gone. */
+internal const val PAGE_CHECK_NOTE = "Page check:"
 
 /**
  * The spread of near-match prices code can confirm, for a run with no exact match. A phone test

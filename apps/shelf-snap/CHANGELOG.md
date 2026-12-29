@@ -12,6 +12,22 @@
 
 ### Fixes
 
+**Search fallback** — when a search service stops answering:
+* Searches move to another service you have on, within budget; failed ones cost nothing
+* With no other service on, one more try on a fresh connection, within budget
+* Dead connections are found and closed sooner
+* The Market tab names the failed service and what to do
+* Deep research skips its own searches when no search works
+
+**Deep research speed** — pages are read faster and dropped listings are explained:
+* A page read ends once its price shows, not at the time limit
+* Five pages are read at once, up from three
+* A browser Android shuts down to free memory no longer closes the app
+* Gone or blocked pages are read once; a page that timed out can be retried
+* Results that name nothing of the item aren't opened
+* More matches without a price get their page opened, from any search service
+* A line counts listings found, checked, priced and set aside, by reason
+
 ## 1.34.15 (2026-12-28)
 
 ### Features

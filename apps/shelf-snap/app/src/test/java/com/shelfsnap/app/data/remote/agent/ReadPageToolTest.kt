@@ -95,4 +95,31 @@ class ReadPageToolTest {
             assertTrue(ebayPagesReadable(com.shelfsnap.app.data.remote.search.ReaderProvider.IN_APP))
             assertFalse(ebayPagesReadable(com.shelfsnap.app.data.remote.search.ReaderProvider.JINA))
         }
+
+    @Test
+    fun aPageAlreadyFoundGoneIsNotOpenedAgain() =
+        runTest {
+            var reads = 0
+            val reader =
+                object : PageReaderService {
+                    override suspend fun read(
+                        pageUrl: String,
+                        apiKey: String,
+                        maxChars: Int,
+                    ): String {
+                        reads++
+                        return "410 Not Available"
+                    }
+                }
+            val store = EvidenceStore()
+            store.add(NewEvidence("seed", "Sony remote", "https://www.mercari.com/us/item/m1", "mercari"))
+            val gone = PageReadOutcome("Mercari", "https://www.mercari.com/us/item/m1", verified = false, reason = "the site says the listing is gone (sold or removed)")
+            val tool = ReadPageTool(reader, "key", "In-app browser", rejectionReason = { null }, earlierFailedRead = { url -> gone.takeIf { it.url == url } })
+
+            val outcome = tool.call(JsonObject().apply { addProperty("id", "e1") }, ToolContext(store))
+
+            assertEquals(0, reads)
+            assertTrue(outcome is ToolOutcome.Skipped)
+            assertTrue((outcome as ToolOutcome.Skipped).message.contains("gone"))
+        }
 }

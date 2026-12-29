@@ -2,11 +2,14 @@ package com.shelfsnap.app.data.remote.agent
 
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.model.MarketQuery
 import com.shelfsnap.app.data.model.MarketResearch
+import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
@@ -135,6 +138,33 @@ class ShelfSnapPriceAgentTest {
         }
 
     @Test
+    fun aBlockedMatchKeepsItsPriceButAGoneOneIsSetAside() =
+        runTest {
+            // Codex on #265: a bot check on the page says nothing against the search result's price.
+            val model = Script(call("finish", """{"matches":["e1","e2"],"summary":"ok","confidence":50}"""))
+            val agent = agent(model)
+            val reads =
+                listOf(
+                    PageReadOutcome("eBay", "https://www.ebay.com/itm/1", verified = false, reason = "bot check", unreadable = true),
+                    PageReadOutcome("eBay", "https://www.ebay.com/itm/2", verified = false, reason = "the site says the listing is gone (sold or removed)"),
+                )
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+                SearchEvidence(results = seedResults, providerKey = "searchapi", soldCapable = true, pageOutcomes = reads)
+
+            val result = agent.research(request().copy(readerProvider = ReaderProvider.IN_APP, readerKey = "in-app"))
+
+            val urls = result.research.comps.map { it.sourceUrl }
+            assertTrue(urls.contains("https://www.ebay.com/itm/1"))
+            assertFalse(urls.contains("https://www.ebay.com/itm/2"))
+            assertEquals(
+                1,
+                result.research.deepResearch!!
+                    .tally!!
+                    .gone,
+            )
+        }
+
+    @Test
     fun modelFailureFallsBackToTheStandardEstimate() =
         runTest {
             val model = Script(failAtEnd = true)
@@ -148,6 +178,77 @@ class ShelfSnapPriceAgentTest {
             assertEquals(51.0, result.research.averageSoldPrice, 0.001)
             assertNotNull(result.research.deepResearch!!.fallbackReason)
         }
+
+    @Test
+    fun searchThatNeverAnsweredSkipsTheAgent() =
+        runTest {
+            val model = Script(call("web_search", """{"query":"instant pot"}"""))
+            val down =
+                SearchEvidence(
+                    providerKey = "serper",
+                    error = "Serper.dev didn't answer all 2 searches in time.",
+                    downProviderKeys = setOf("serper"),
+                    queries =
+                        listOf(
+                            MarketQuery(label = "Serper.dev", query = "a", resultCount = 0, error = "timeout"),
+                            MarketQuery(label = "Serper.dev", query = "b", resultCount = 0, error = "timeout"),
+                        ),
+                )
+            val agent = agent(model)
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns down
+            coEvery {
+                priceService.synthesizeFromEvidence(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns PriceResearchResult(research = MarketResearch(averageSoldPrice = 40.0, searchError = down.error), suggestedValue = 40.0)
+
+            val result = agent.research(request())
+
+            // The model never ran: its searches would have failed the same way.
+            assertTrue(model.outputs.isEmpty())
+            assertEquals(down.error, result.research.searchError)
+            assertEquals(0, result.research.deepResearch!!.modelTurns)
+            assertTrue(
+                result.research.deepResearch!!
+                    .fallbackReason!!
+                    .contains("No search answered"),
+            )
+            assertTrue(
+                result.research.deepResearch!!
+                    .steps
+                    .first()
+                    .contains("none got an answer"),
+            )
+        }
+
+    @Test
+    fun agentSearchesMoveOnWhenAProviderFails() =
+        runTest {
+            val serper = FakeSearchService(SearchProvider.SERPER).apply { failure = IOException("timeout") }
+            every { resolver.resolve(SearchProvider.SERPER) } returns serper
+            val model =
+                Script(
+                    call("marketplace_search", """{"platform":"mercari","query":"Instant Pot Duo 6 qt"}"""),
+                    call("web_search", """{"query":"instant pot duo 6 qt price"}"""),
+                    call("finish", """{"matches":["e1"],"summary":"ok","confidence":40}"""),
+                )
+
+            agent(model).research(request().copy(searchProviders = listOf(SearchProvider.SERPER to "k1", SearchProvider.SEARCHAPI to "k2")))
+
+            // Serper failed once; that search and the next went to SearchAPI.
+            assertEquals(1, serper.queries.size)
+            assertEquals(2, mercariService.queries.size)
+            assertTrue(model.outputs.none { it.contains("\"error\"") })
+        }
+
+    @Test
+    fun onlyAnsweredSeedSearchesAreCharged() {
+        // Codex on #265: a first round that failed and a retry that answered aren't both billed.
+        val failed = List(6) { MarketQuery(label = "SearchAPI.io", query = "q$it", error = "timeout") }
+        val answered = List(3) { MarketQuery(label = "SearchAPI.io", query = "q$it", resultCount = 8) }
+        val serper = MarketQuery(label = "Serper.dev", query = "s", resultCount = 8)
+        val request = request().copy(searchProviders = listOf(SearchProvider.SEARCHAPI to "k", SearchProvider.SERPER to "k"), readerProvider = ReaderProvider.IN_APP)
+
+        assertEquals(0.013, seedCostUsd(SearchEvidence(queries = failed + answered + serper), request), 1e-9)
+    }
 
     @Test
     fun proRunGrantParsing() {
@@ -194,6 +295,7 @@ private class FakeSearchService(
 ) : WebSearchService {
     val queries = mutableListOf<String>()
     var extra: List<WebSearchResult> = emptyList()
+    var failure: IOException? = null
 
     override suspend fun search(
         query: String,
@@ -201,6 +303,7 @@ private class FakeSearchService(
         limit: Int,
     ): List<WebSearchResult> {
         queries.add(query)
+        failure?.let { throw it }
         return listOf(
             WebSearchResult("Instant Pot Duo 6 Qt", "https://www.mercari.com/us/item/m1", "Sold", "mercari", 50.0, true, "Sold Dec 3"),
         ) + extra

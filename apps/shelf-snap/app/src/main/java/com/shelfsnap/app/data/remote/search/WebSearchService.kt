@@ -1,6 +1,8 @@
 package com.shelfsnap.app.data.remote.search
 
 import com.shelfsnap.app.data.model.SEARCH_ONLY_MARKETPLACES
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /** A single result returned by a [WebSearchService]. */
 data class WebSearchResult(
@@ -312,4 +314,42 @@ interface WebSearchService {
         links: List<String>,
         apiKey: String,
     ): Map<String, String> = emptyMap()
+
+    /**
+     * Drops the provider's open connections, so the next search opens a fresh one. Called after
+     * a search times out: a connection that went dead (the phone changed networks, say) can hold
+     * every search sent over it until each one times out.
+     */
+    fun resetConnections() {}
 }
+
+/**
+ * The HTTP client every search provider uses. A Dec 28 phone run sent ten Serper searches at once
+ * and all ten timed out at exactly 20 s, then so did the next two: the shape of one dead HTTP/2
+ * connection that every search shared. A ping every few seconds finds such a connection and closes
+ * it, so later searches open a new one instead of waiting out the timeout.
+ *
+ * The call timeout is a hard ceiling on the whole call: the read timeout only caps the gap between
+ * reads, and a Jina response that kept trickling in once stretched the search phase to 72 s.
+ *
+ * @param callTimeoutSeconds hard ceiling on a whole call; null leaves the call uncapped.
+ */
+internal fun searchHttpClient(callTimeoutSeconds: Long? = SEARCH_CALL_TIMEOUT_SECONDS): OkHttpClient =
+    OkHttpClient
+        .Builder()
+        .connectTimeout(SEARCH_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(SEARCH_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .pingInterval(SEARCH_PING_SECONDS, TimeUnit.SECONDS)
+        .apply { callTimeoutSeconds?.let { callTimeout(it, TimeUnit.SECONDS) } }
+        .build()
+
+/** Closes [client]'s idle connections; ones in use close once their call ends or fails. */
+internal fun resetSearchConnections(client: OkHttpClient) {
+    client.connectionPool.evictAll()
+}
+
+/** How long a search may run before it counts as timed out, in seconds. */
+const val SEARCH_CALL_TIMEOUT_SECONDS = 20L
+private const val SEARCH_CONNECT_TIMEOUT_SECONDS = 15L
+private const val SEARCH_READ_TIMEOUT_SECONDS = 20L
+private const val SEARCH_PING_SECONDS = 5L

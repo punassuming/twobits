@@ -17,12 +17,14 @@ import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.ServiceUsage
+import com.shelfsnap.app.data.remote.agent.NOTHING_READ
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
 import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
+import com.shelfsnap.app.data.remote.search.SEARCH_CALL_TIMEOUT_SECONDS
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
@@ -80,6 +82,8 @@ data class SearchEvidence(
     val providerKey: String = "",
     /** Non-null when the search call itself failed. */
     val error: String? = null,
+    /** [SearchProvider.key]s whose every search failed in this run, even on a second try. */
+    val downProviderKeys: Set<String> = emptySet(),
     /** Per-query provenance log for the Market tab's Debug panel. */
     val queries: List<MarketQuery> = emptyList(),
     /** How many result pages were opened via the Jina Reader for richer evidence. */
@@ -122,6 +126,66 @@ private data class SearchAttempt(
     val results: List<WebSearchResult> = emptyList(),
     val error: String? = null,
 )
+
+/**
+ * False when [title] shares none of the words that name [item] (see [productWords]) and doesn't
+ * hold its model, so the result is about something else. Lenient by design: one shared word, even
+ * as the start of a longer one ("remotes"), is enough, and an item with no such words lets every
+ * title in.
+ */
+internal fun titleLooksRelated(
+    title: String,
+    item: Item,
+): Boolean {
+    val words = productWords(item)
+    if (words.isEmpty()) return true
+    val text = title.lowercase()
+    val model = item.model.trim().lowercase()
+    // At the start of a word: "remotes" names a remote, but "Swappa" doesn't name an app.
+    return (model.isNotEmpty() && model in text) || words.any { Regex("\\b" + Regex.escape(it.removeSuffix("s"))).containsMatchIn(text) }
+}
+
+/** True when there was at least one search and every one of them failed. */
+private fun List<SearchAttempt>.allFailed(): Boolean = isNotEmpty() && all { it.error != null }
+
+/**
+ * A plain sentence for a run whose every search failed, by provider, or null when any search got
+ * an answer (an answer with no results isn't an outage). The Market tab showed only "timeout" on
+ * the Dec 28 run, which said neither which service failed nor what to do.
+ *
+ * @param attempts each search's provider and its error, null when it got an answer.
+ */
+internal fun searchOutageMessage(attempts: List<Pair<SearchProvider, String?>>): String? {
+    if (attempts.isEmpty() || attempts.any { it.second == null }) return null
+    val byProvider = attempts.groupBy({ it.first }, { it.second.orEmpty() })
+    val timedOut = byProvider.filterValues { errors -> errors.all(::isTimeoutError) }.keys
+    val names = byProvider.keys.map { it.displayName }
+    val who = names.joinToString(" and ")
+    val count = attempts.size
+    val searches = if (count == 1) "search" else "all $count searches"
+    val what =
+        when {
+            timedOut.size == byProvider.size -> "$who didn't answer $searches in time (each waits $SEARCH_CALL_TIMEOUT_SECONDS s)."
+            else -> {
+                val reason =
+                    byProvider.values
+                        .flatten()
+                        .firstOrNull { !isTimeoutError(it) }
+                        .orEmpty()
+                "$who turned down $searches ($reason)."
+            }
+        }
+    val next =
+        if (byProvider.size == 1) {
+            "No other search service is on. Try again, or turn on another one in Settings → Services."
+        } else {
+            "Try again, or check these services in Settings → Services."
+        }
+    return "$what $next"
+}
+
+/** True for the error OkHttp gives when a call runs out of time. */
+private fun isTimeoutError(error: String): Boolean = error.equals("timeout", ignoreCase = true) || error.contains("timed out", ignoreCase = true)
 
 /**
  * Pages shorter than this are bot checks, sign-in walls or empty shells, not listings: eBay pages
@@ -721,26 +785,96 @@ class PriceResearchService
                     .map { it.url }
                     .distinct()
                     .size
-            val braveAttempts: List<List<SearchAttempt>> =
-                if (deferredBraveServices.isNotEmpty() && immediateLegitPostings < BRAVE_FALLBACK_THRESHOLD) {
+            // A provider whose every search failed is down for this run (a Dec 28 phone run had
+            // all twelve Serper searches time out). The marketplace searches it was responsible
+            // for move to a provider that is still answering, rather than being lost.
+            val downProviders =
+                immediateServices
+                    .zip(immediateAttempts)
+                    .filter { (_, attempts) -> attempts.allFailed() }
+                    .map { (service, _) -> service.first.provider }
+                    .toSet()
+            immediateServices.filter { it.first.provider in downProviders }.forEach { it.first.resetConnections() }
+            val siteProvidersDown =
+                hasSiteFilterProvider &&
+                    services.filter { it.first.provider.honorsSiteFilter }.all { it.first.provider in downProviders }
+            val fullCore = queryPlan.core + queryPlan.extraSites + queryPlan.generic
+
+            // What the recovery searches below may spend: the seed allowance less the searches
+            // that got an answer. Providers bill answered searches, so failed ones aren't counted.
+            fun affordable(
+                provider: SearchProvider,
+                queries: List<String>,
+                spent: List<List<SearchAttempt>>,
+            ): List<String> {
+                val cost = searchCostUsd(provider)
+                if (maxSearchUsd == null || cost <= 0.0) return queries
+                val used = spent.flatten().filter { it.error == null }.sumOf { searchCostUsd(it.provider) }
+                return queries.take(((maxSearchUsd - used) / cost + SEARCH_BUDGET_ROUNDING).toInt().coerceIn(0, queries.size))
+            }
+            val backupAttempts: List<List<SearchAttempt>> =
+                if (siteProvidersDown) {
                     coroutineScope {
-                        deferredBraveServices
+                        immediateServices
+                            .filter { (service, _) -> !service.provider.honorsSiteFilter && service.provider !in downProviders }
                             .map { (service, key) ->
                                 async {
-                                    runProviderQueries(
-                                        service = service,
-                                        key = key,
-                                        core = emptyList(),
-                                        broadening = queryPlan.broadening,
-                                        onQueryDone = onQueryDone,
-                                    )
+                                    val queries = affordable(service.provider, fullCore, immediateAttempts)
+                                    runProviderQueries(service, key, core = queries, broadening = emptyList(), onQueryDone = onQueryDone)
                                 }
                             }.map { it.await() }
                     }
                 } else {
                     emptyList()
                 }
-            val perProviderAttempts: List<List<SearchAttempt>> = immediateAttempts + braveAttempts
+            val braveAttempts: List<List<SearchAttempt>> =
+                if (deferredBraveServices.isNotEmpty() && (siteProvidersDown || immediateLegitPostings < BRAVE_FALLBACK_THRESHOLD)) {
+                    coroutineScope {
+                        deferredBraveServices
+                            .map { (service, key) ->
+                                async {
+                                    // With the site: providers down, Brave is the main search, and
+                                    // its marketplace and broadening searches share what's left.
+                                    val (core, broadening) =
+                                        if (siteProvidersDown) {
+                                            val allowed = affordable(service.provider, fullCore + queryPlan.broadening, immediateAttempts + backupAttempts).size
+                                            fullCore.take(allowed) to queryPlan.broadening.take((allowed - fullCore.size).coerceAtLeast(0))
+                                        } else {
+                                            emptyList<String>() to queryPlan.broadening
+                                        }
+                                    runProviderQueries(service = service, key = key, core = core, broadening = broadening, onQueryDone = onQueryDone)
+                                }
+                            }.map { it.await() }
+                    }
+                } else {
+                    emptyList()
+                }
+            // No other provider answered either: try the ones that were down once more, on a fresh
+            // connection, with one search first so a provider that is really down costs one wait.
+            val retryAttempts: List<List<SearchAttempt>> =
+                if (downProviders.isNotEmpty() && (immediateAttempts + backupAttempts + braveAttempts).all { it.allFailed() }) {
+                    // The providers retry at once, so what's left is shared out before any starts:
+                    // each takes the searches it can pay for from what the ones before it left.
+                    val spentSoFar = mutableListOf<List<SearchAttempt>>().apply { addAll(immediateAttempts + backupAttempts + braveAttempts) }
+                    val plans =
+                        immediateServices
+                            .zip(immediateAttempts)
+                            .filter { (service, _) -> service.first.provider in downProviders }
+                            .map { (service, attempts) ->
+                                val queries = affordable(service.first.provider, attempts.map { it.query }, spentSoFar)
+                                // Counted as if answered, so the next provider's share leaves room for these.
+                                spentSoFar.add(queries.map { SearchAttempt(service.first.provider, it) })
+                                service to queries
+                            }
+                    coroutineScope {
+                        plans
+                            .map { (service, queries) -> async { retryOnFreshConnection(service.first, service.second, queries, onQueryDone) } }
+                            .map { it.await() }
+                    }
+                } else {
+                    emptyList()
+                }
+            val perProviderAttempts: List<List<SearchAttempt>> = immediateAttempts + backupAttempts + braveAttempts + retryAttempts
             val allAttempts = resolveLeftoverRedirects(perProviderAttempts.flatten(), services)
             for (attempt in allAttempts) {
                 queryLog.add(
@@ -784,7 +918,8 @@ class PriceResearchService
             }
             if (merged.isEmpty()) {
                 lastError =
-                    allAttempts.firstNotNullOfOrNull { it.error }
+                    searchOutageMessage(allAttempts.map { it.provider to it.error })
+                        ?: allAttempts.firstNotNullOfOrNull { it.error }
                         ?: queryLog.firstOrNull()?.let { "No results from ${it.label}" }
             }
             val searchMs = System.currentTimeMillis() - searchStart
@@ -811,6 +946,9 @@ class PriceResearchService
                     .filter { merged[it].platformKey != null && !isSearchRedirect(merged[it].url) }
                     // Cloud readers skip Poshmark, Etsy and Swappa; the in-app browser opens them.
                     .filter { readerOpensPage(readerProvider, merged[it].url, merged[it].platformKey) }
+                    // A result that names nothing of the item isn't worth a read: Rich's Dec 28 run
+                    // opened a voice recorder and a PlayStation for a TV remote.
+                    .filter { titleLooksRelated(merged[it].title, item) }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.
@@ -860,7 +998,9 @@ class PriceResearchService
                                                             ),
                                                         )
                                                         pagesAttempted.incrementAndGet()
-                                                        val rejectionReason = confirmedListingRejectionReason(text)
+                                                        // Nothing came back at all (a timeout, say): a later read may work,
+                                                        // so it gets the same reason as an agent read that got nothing.
+                                                        val rejectionReason = if (text.isBlank()) NOTHING_READ else confirmedListingRejectionReason(text)
                                                         val isMatch = rejectionReason == null
                                                         val claimed =
                                                             isMatch && marketplaceConfirmedCount.incrementAndGet() <= READS_PER_MARKETPLACE
@@ -916,6 +1056,13 @@ class PriceResearchService
                 results = merged,
                 providerKey = primaryProviderKey,
                 error = if (merged.isEmpty()) lastError else null,
+                downProviderKeys =
+                    perProviderAttempts
+                        .flatten()
+                        .groupBy { it.provider }
+                        .filterValues { it.allFailed() }
+                        .keys
+                        .mapTo(mutableSetOf()) { it.key },
                 queries = queryLog,
                 pagesRead = pagesRead,
                 pageOutcomes = pageOutcomes,
@@ -1002,13 +1149,35 @@ class PriceResearchService
                 }
             val attempts = coreAttempts.toMutableList()
             var legitPostings = coreAttempts.sumOf { attempt -> attempt.results.count { it.platformKey != null } }
+            // When every marketplace search failed, the provider is down: its broadening searches
+            // would only fail the same way, one after another (40 s on the Dec 28 run).
+            var failuresInRow = if (coreAttempts.allFailed()) MAX_FAILURES_IN_ROW else 0
             for (query in broadening) {
-                if (legitPostings >= LEGIT_POSTINGS_PER_PROVIDER) break
+                if (legitPostings >= LEGIT_POSTINGS_PER_PROVIDER || failuresInRow >= MAX_FAILURES_IN_ROW) break
                 val attempt = runOne(query)
                 attempts.add(attempt)
                 legitPostings += attempt.results.count { it.platformKey != null }
+                failuresInRow = if (attempt.error != null) failuresInRow + 1 else 0
             }
             return attempts
+        }
+
+        /**
+         * One more try at a provider whose every search failed, after dropping its connections:
+         * [queries] runs again only when the first of them now answers, so a provider that is
+         * really down costs one more wait, not one per search.
+         */
+        private suspend fun retryOnFreshConnection(
+            service: WebSearchService,
+            key: String,
+            queries: List<String>,
+            onQueryDone: (SearchProvider, String, Int) -> Unit,
+        ): List<SearchAttempt> {
+            val probe = queries.firstOrNull() ?: return emptyList()
+            service.resetConnections()
+            val first = runProviderQueries(service, key, core = listOf(probe), broadening = emptyList(), onQueryDone = onQueryDone)
+            if (first.allFailed()) return first
+            return first + runProviderQueries(service, key, core = queries.drop(1), broadening = emptyList(), onQueryDone = onQueryDone)
         }
 
         /**
@@ -1044,7 +1213,7 @@ class PriceResearchService
         }
 
         /**
-         * A per-provider OkHttp `callTimeout` firing (see e.g. `JinaAiSearchService`'s 20s
+         * A per-provider OkHttp `callTimeout` firing (see [searchHttpClient]'s 20s
          * ceiling) surfaces here as `InterruptedIOException("timeout")` caused by
          * `IOException("Canceled")` — OkHttp's own internal shape for "the call's time budget
          * ran out", not a crash or a network-level read timeout. Accurate, but unreadable in the
@@ -1509,6 +1678,12 @@ class PriceResearchService
              * so Brave's generic search is worth the extra call and latency.
              */
             private const val BRAVE_FALLBACK_THRESHOLD = LEGIT_POSTINGS_PER_PROVIDER
+
+            /** Allows for floating-point error when counting how many searches an allowance pays for. */
+            private const val SEARCH_BUDGET_ROUNDING = 1e-6
+
+            /** Failed searches in a row after which a provider's remaining searches are skipped. */
+            private const val MAX_FAILURES_IN_ROW = 2
 
             /**
              * How many result pages the Jina Reader opens per distinct marketplace present in
