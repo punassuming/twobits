@@ -151,7 +151,9 @@ internal fun listingTally(
     val used = comps.map { it.sourceUrl }.toSet()
     val blocked = reads.filter { it.unreadable }.map { it.url }.toSet() - reads.filter { it.verified }.map { it.url }.toSet()
     val gone = evidence.goneUrls() + reads.filter { !it.verified && !it.unreadable }.map { it.url }
-    val noPrice = unusable.map { it.url }.toSet()
+    // Only matches code couldn't price count as "no price"; the rest of the unused matches had one.
+    val noPrice = unusable.filter { it.price == null }.map { it.url }.toSet()
+    val unused = unusable.filter { it.price != null }.map { it.url }.toSet()
     var counts = ListingTally(found = records.distinctBy { it.url }.size, checked = 0, priced = 0)
     records.distinctBy { it.url }.forEach { record ->
         val verdict = verdicts[record.id]
@@ -163,6 +165,7 @@ internal fun listingTally(
                 record.url in blocked -> counts.copy(unreadable = counts.unreadable + 1)
                 verdict.note.startsWith(PAGE_CHECK_NOTE) || record.url in gone -> counts.copy(gone = counts.gone + 1)
                 record.url in noPrice -> counts.copy(noPrice = counts.noPrice + 1)
+                record.url in unused -> counts.copy(unusedMatches = counts.unusedMatches + 1)
                 verdict.verdict == Verdict.NEAR_MATCH -> counts.copy(variants = counts.variants + 1)
                 verdict.verdict == Verdict.REJECT -> counts.copy(otherItems = counts.otherItems + 1)
                 else -> counts
@@ -177,6 +180,7 @@ internal fun ListingTally.describe(): String {
         listOfNotNull(
             gone.takeIf { it > 0 }?.let { "$it gone (sold or removed)" },
             noPrice.takeIf { it > 0 }?.let { "$it with no price shown" },
+            unusedMatches.takeIf { it > 0 }?.let { "$it priced match${if (it == 1) "" else "es"} not used" },
             unreadable.takeIf { it > 0 }?.let { "$it that couldn't be opened" },
             variants.takeIf { it > 0 }?.let { "$it close variant${plural(it)}" },
             otherItems.takeIf { it > 0 }?.let { "$it other item${plural(it)}" },

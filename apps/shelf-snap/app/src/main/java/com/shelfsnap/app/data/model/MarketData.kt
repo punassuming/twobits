@@ -120,6 +120,8 @@ data class ListingTally(
     val gone: Int = 0,
     /** Matches with no price that code could confirm. */
     val noPrice: Int = 0,
+    /** Matches with a price that the answer didn't use, or that aren't on a resale marketplace. */
+    val unusedMatches: Int = 0,
     /** Close variants the price doesn't use. */
     val variants: Int = 0,
     /** Listings judged to be a different item. */

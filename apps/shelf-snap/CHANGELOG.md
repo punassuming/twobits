@@ -20,7 +20,7 @@
 * Gone or blocked pages are read once, not again
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened
-* A line counts listings found, checked and priced, and why others dropped
+* A line counts listings found, checked, priced and set aside, by reason
 
 ## 1.34.15 (2026-12-28)
 
