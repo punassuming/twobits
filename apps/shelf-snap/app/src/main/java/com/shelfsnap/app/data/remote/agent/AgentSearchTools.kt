@@ -183,7 +183,19 @@ class FailoverSearchBackend(
         }
     }
 
-    override suspend fun resolveLater(links: List<String>): Map<String, String> = active.resolveLater(links)
+    /**
+     * Every provider gets a try at the links the ones before it left: a link can come from any of
+     * them, and only the provider that returned it can resolve it (Codex on #265).
+     */
+    override suspend fun resolveLater(links: List<String>): Map<String, String> {
+        val found = mutableMapOf<String, String>()
+        for (backend in backends) {
+            val left = links.filter { it !in found }
+            if (left.isEmpty()) break
+            found.putAll(runCatching { backend.resolveLater(left) }.getOrDefault(emptyMap()))
+        }
+        return found
+    }
 }
 
 /** The Pro worker's managed search (`/v1/shelfsnap/search`, SearchAPI behind it). */

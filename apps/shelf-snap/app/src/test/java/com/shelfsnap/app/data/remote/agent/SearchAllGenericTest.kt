@@ -189,6 +189,28 @@ class SearchAllGenericTest {
     }
 
     @Test
+    fun lateLinkResolutionReachesTheProviderThatReturnedTheLinks() =
+        runBlocking {
+            // Codex on #265: a fresh failover backend starts at SearchAPI, which can't resolve links.
+            val searchapi = FakeBackend("searchapi")
+            val serper =
+                object : AgentSearchBackend {
+                    override val providerKey = "serper"
+                    override val label = "Serper"
+                    override val costUsd = 0.001
+                    override val honorsSiteFilter = true
+
+                    override suspend fun search(query: String): List<WebSearchResult> = emptyList()
+
+                    override suspend fun resolveLater(links: List<String>): Map<String, String> = links.associateWith { "https://sfbay.craigslist.org/d/x/1.html" }
+                }
+
+            val resolved = FailoverSearchBackend(listOf(searchapi, serper)).resolveLater(listOf("https://www.google.com/goto?url=abc"))
+
+            assertEquals("https://sfbay.craigslist.org/d/x/1.html", resolved["https://www.google.com/goto?url=abc"])
+        }
+
+    @Test
     fun aCallIsChargedForTheSearchesItRan() {
         // Codex on #256: with no generic query a call runs 7 searches, so it costs 7, not 14.
         val backend = FakeBackend("serper")
