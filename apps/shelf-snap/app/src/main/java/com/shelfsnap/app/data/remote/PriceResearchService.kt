@@ -17,6 +17,7 @@ import com.shelfsnap.app.data.model.PageReadOutcome
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RobustPriceStats
 import com.shelfsnap.app.data.model.ServiceUsage
+import com.shelfsnap.app.data.remote.agent.NOTHING_READ
 import com.shelfsnap.app.data.remote.agent.parseWorkerResults
 import com.shelfsnap.app.data.remote.agent.searchCostUsd
 import com.shelfsnap.app.data.remote.search.GONE_LISTING_MARK
@@ -997,7 +998,9 @@ class PriceResearchService
                                                             ),
                                                         )
                                                         pagesAttempted.incrementAndGet()
-                                                        val rejectionReason = confirmedListingRejectionReason(text)
+                                                        // Nothing came back at all (a timeout, say): a later read may work,
+                                                        // so it gets the same reason as an agent read that got nothing.
+                                                        val rejectionReason = if (text.isBlank()) NOTHING_READ else confirmedListingRejectionReason(text)
                                                         val isMatch = rejectionReason == null
                                                         val claimed =
                                                             isMatch && marketplaceConfirmedCount.incrementAndGet() <= READS_PER_MARKETPLACE

@@ -3,10 +3,15 @@ package com.shelfsnap.app.data.remote
 import androidx.test.core.app.ApplicationProvider
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.Item
+import com.shelfsnap.app.data.remote.agent.NOTHING_READ
+import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.PageReaderService
+import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
@@ -142,6 +147,27 @@ class SearchFallbackTest {
 
         // Brave costs $0.002 a search, so $0.006 pays for three.
         assertEquals(3, brave.queries.size)
+    }
+
+    @Test
+    fun aSeedReadThatGotNothingCanBeTriedAgain() {
+        // Codex on #265: a read that timed out isn't a blocked page, so a later read may open it.
+        val reader = mockk<PageReaderService>(relaxed = true)
+        coEvery { reader.read(any(), any(), any()) } returns null
+        val readers = mockk<PageReaderResolver>()
+        every { readers.resolve(any()) } returns reader
+        val resolver = mockk<WebSearchResolver>()
+        val searchapi = Fake(SearchProvider.SEARCHAPI)
+        every { resolver.resolve(SearchProvider.SEARCHAPI) } returns searchapi
+        val service = PriceResearchService(ApplicationProvider.getApplicationContext(), resolver, readers, mockk(relaxed = true))
+
+        val evidence =
+            runBlocking {
+                service.gatherSeedEvidence(item, listOf(SearchProvider.SEARCHAPI to "k"), ReaderProvider.IN_APP, "in-app", null, null, {}, null)
+            }
+
+        assertTrue(evidence.pageOutcomes.isNotEmpty())
+        assertTrue(evidence.pageOutcomes.all { it.reason == NOTHING_READ })
     }
 
     @Test

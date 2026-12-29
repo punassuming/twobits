@@ -19,7 +19,7 @@
 * A page read ends once its price shows, not at the time limit
 * Five pages are read at once, up from three
 * A browser Android shuts down to free memory no longer closes the app
-* Gone or blocked pages are read once, not again
+* Gone or blocked pages are read once; a page that timed out can be retried
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened, from any search service
 * A line counts listings found, checked, priced and set aside, by reason
