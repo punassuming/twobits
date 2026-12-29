@@ -186,12 +186,53 @@ class WatchlistRecordingTest {
             var product = db.watchedProductDao().getById(id)!!
             assertEquals(PAGE_SOURCE, product.source)
             assertEquals(a, product.productUrl)
+            // The price follows the page that's left (Codex on #264).
+            assertEquals(229.0, product.currentPrice, 0.001)
             assertEquals(setOf(a), repo.watchedPages(id))
 
             repo.stopWatchingPage(id, a)
             product = db.watchedProductDao().getById(id)!!
             assertEquals("", product.source)
             assertTrue(repo.watchedPages(id).isEmpty())
+        }
+
+    @Test
+    fun `a page removed while a check reads it stays removed`() =
+        runTest {
+            // Codex on #264: the check must not write the page back.
+            val a = "https://shop-a.example.com/airpods"
+            val b = "https://shop-b.example.com/airpods"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, a, 229.0)
+            repo.watchPage(id, b, 219.0)
+            val removingReader =
+                object : PagePriceReader {
+                    override suspend fun read(
+                        url: String,
+                        onOpen: () -> Unit,
+                    ): LoadedPage? {
+                        // Pages are read cheapest first: b, then a. Remove a while b is read.
+                        if (url == b) repo.stopWatchingPage(id, a)
+                        return LoadedPage(url, ListingPageData(title = "AirPods Pro 3", price = 199.0, currency = "USD"), 200, null, "")
+                    }
+                }
+            val racing =
+                WatchlistRepository(
+                    watchedProductDao = db.watchedProductDao(),
+                    priceEventDao = db.priceEventDao(),
+                    couponDao = db.couponDao(),
+                    activityDao = db.activityDao(),
+                    offerDao = db.offerDao(),
+                    api = mockk<PriceDropApiClient>(relaxed = true),
+                    discoveryCoordinator = discovery,
+                    observationRepository = PriceObservationRepository(db.priceObservationDao()),
+                    subscriptionRepository = mockk<SubscriptionRepository>(relaxed = true),
+                    pageReader = removingReader,
+                )
+
+            racing.refreshPrice(id, force = true)
+
+            assertEquals(setOf(b), repo.watchedPages(id))
         }
 
     @Test

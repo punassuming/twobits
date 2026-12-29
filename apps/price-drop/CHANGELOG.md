@@ -8,6 +8,7 @@
 * Watch this page adds the page to the product instead of replacing the one it follows
 * each check reads every watched page, and the product's price follows the cheapest one that shows a price
 * the product page lists the watched pages with each one's last price, and Remove takes one off; removing the last goes back to searching the stores
+* after Remove, the price follows the cheapest page left, and a page removed during a check stays removed
 
 ### Improvements
 

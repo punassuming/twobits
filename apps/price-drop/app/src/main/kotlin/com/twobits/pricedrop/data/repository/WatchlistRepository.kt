@@ -492,12 +492,11 @@ class WatchlistRepository
                 val page = pageReader.read(old.url)
                 val price = page?.usdPrice()
                 val now = System.currentTimeMillis()
-                offerDao.deletePage(product.id, PAGE_SOURCE, old.url)
                 if (price == null) {
                     missed += "${old.retailer}: ${page?.trayState?.second ?: "the page didn't open"}"
-                    offerDao.insertAll(listOf(old.copy(id = 0, availability = PAGE_MISSED, lastCheckedAt = now)))
+                    offerDao.markPageMissed(product.id, PAGE_SOURCE, old.url, PAGE_MISSED, now)
                 } else {
-                    offerDao.insertAll(listOf(pageOffer(product.id, old.url, price, now)))
+                    offerDao.updatePage(product.id, PAGE_SOURCE, old.url, price, "unknown", now)
                 }
             }
             val cheapest = followCheapestPage(product.id)
@@ -595,7 +594,9 @@ class WatchlistRepository
             if (left.isEmpty()) {
                 watchedProductDao.update(product.copy(source = ""))
             } else {
-                cheapestPage(left)?.let { watchedProductDao.update(product.copy(productUrl = it.url)) }
+                // The price follows the cheapest page left, as its last read showed it; this isn't a
+                // new reading, so no price is recorded (Codex on #264).
+                cheapestPage(left)?.let { watchedProductDao.update(product.copy(productUrl = it.url, currentPrice = it.effectivePrice)) }
             }
         }
 
