@@ -852,16 +852,23 @@ class PriceResearchService
             // connection, with one search first so a provider that is really down costs one wait.
             val retryAttempts: List<List<SearchAttempt>> =
                 if (downProviders.isNotEmpty() && (immediateAttempts + backupAttempts + braveAttempts).all { it.allFailed() }) {
-                    coroutineScope {
+                    // The providers retry at once, so what's left is shared out before any starts:
+                    // each takes the searches it can pay for from what the ones before it left.
+                    val spentSoFar = mutableListOf<List<SearchAttempt>>().apply { addAll(immediateAttempts + backupAttempts + braveAttempts) }
+                    val plans =
                         immediateServices
                             .zip(immediateAttempts)
                             .filter { (service, _) -> service.first.provider in downProviders }
                             .map { (service, attempts) ->
-                                async {
-                                    val queries = affordable(service.first.provider, attempts.map { it.query }, immediateAttempts + backupAttempts + braveAttempts)
-                                    retryOnFreshConnection(service.first, service.second, queries, onQueryDone)
-                                }
-                            }.map { it.await() }
+                                val queries = affordable(service.first.provider, attempts.map { it.query }, spentSoFar)
+                                // Counted as if answered, so the next provider's share leaves room for these.
+                                spentSoFar.add(queries.map { SearchAttempt(service.first.provider, it) })
+                                service to queries
+                            }
+                    coroutineScope {
+                        plans
+                            .map { (service, queries) -> async { retryOnFreshConnection(service.first, service.second, queries, onQueryDone) } }
+                            .map { it.await() }
                     }
                 } else {
                     emptyList()

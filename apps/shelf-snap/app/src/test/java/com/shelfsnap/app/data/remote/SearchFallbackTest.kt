@@ -114,6 +114,25 @@ class SearchFallbackTest {
     }
 
     @Test
+    fun providersRetryingTogetherShareTheSeedAllowance() {
+        // Codex on #265: two providers retrying at once mustn't each get the whole allowance.
+        val providers = listOf(SearchProvider.SEARCHAPI to "k", SearchProvider.SERPER to "k")
+        val downApi = Fake(SearchProvider.SEARCHAPI, failFirst = -1)
+        val downSerper = Fake(SearchProvider.SERPER, failFirst = -1)
+        seed(service(downApi, downSerper), providers, maxSearchUsd = 0.012)
+        val apiFirstRound = downApi.queries.size - 1
+        val serperFirstRound = downSerper.queries.size
+        val searchapi = Fake(SearchProvider.SEARCHAPI, failFirst = apiFirstRound)
+        val serper = Fake(SearchProvider.SERPER, failFirst = -1)
+
+        seed(service(searchapi, serper), providers, maxSearchUsd = 0.012)
+
+        // SearchAPI is shared out first and takes all $0.012 (three searches); Serper gets no retry.
+        assertEquals(3, searchapi.queries.size - apiFirstRound)
+        assertEquals(serperFirstRound, serper.queries.size)
+    }
+
+    @Test
     fun braveTakingOverStaysWithinTheSeedAllowance() {
         // Codex on #265: Brave's marketplace and broadening searches share what's left.
         val serper = Fake(SearchProvider.SERPER, failFirst = -1)

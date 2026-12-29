@@ -10,7 +10,7 @@
 
 **Search fallback** — when a search service stops answering:
 * Searches move to another service you have on, within budget
-* With no other service on, one more try on a fresh connection
+* With no other service on, one more try on a fresh connection, within budget
 * Dead connections are found and closed sooner
 * The Market tab names the failed service and what to do
 * Deep research skips its own searches when no search works
