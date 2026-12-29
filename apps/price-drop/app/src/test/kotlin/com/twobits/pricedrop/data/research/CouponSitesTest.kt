@@ -72,6 +72,15 @@ class CouponSitesTest {
     }
 
     @Test
+    fun aDealForAnotherModelIsNotKept() {
+        // Codex on #266.
+        val headphones = WatchedProduct(title = "Sony WH-1000XM5 Wireless Headphones", brand = "Sony", model = "WH-1000XM5")
+        val text = "Sony WH-1000XM4 Wireless Headphones with code SAVE20\nSony WH1000XM5 Wireless Headphones with code XM5DEAL"
+
+        assertEquals(listOf("XM5DEAL"), codesOnPage(CouponSite.DEALNEWS, text, headphones).map { it.code })
+    }
+
+    @Test
     fun plainWordsAreNotCodes() {
         assertFalse(looksLikeCode("FREE"))
         assertFalse(looksLikeCode("2026"))

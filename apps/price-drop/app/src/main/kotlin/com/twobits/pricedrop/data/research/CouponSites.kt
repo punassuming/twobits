@@ -164,14 +164,16 @@ internal fun looksLikeCode(token: String): Boolean =
         token.any { it.isLetter() } &&
         token !in NOT_CODES
 
-/** The line names the product: its model, or at least two words of its title. */
+/** The line names the product: its model when it has one, else at least two words of its title. */
 internal fun namesProduct(
     context: String,
     product: WatchedProduct,
 ): Boolean {
     val line = context.lowercase()
-    val model = product.model.trim().lowercase()
-    if (model.length >= MIN_MODEL_CHARS && line.contains(model)) return true
+    // With a known model, only that model counts: a deal for the XM4 shares every title word
+    // with the XM5 (Codex on #266). Compared without spaces and dashes, so WH1000XM5 matches.
+    val model = alnum(product.model)
+    if (model.length >= MIN_MODEL_CHARS) return alnum(context).contains(model)
     val words = significantWords(product.title)
     if (words.isEmpty()) return false
     val shared = words.count { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(line) }
@@ -193,6 +195,8 @@ internal fun namesAnotherStore(
             .filter { it.isNotEmpty() }
     return ours.none { it.startsWith(named) || named.startsWith(it) }
 }
+
+private fun alnum(text: String): String = text.lowercase().replace(Regex("[^a-z0-9]"), "")
 
 private fun significantWords(title: String): List<String> =
     title
