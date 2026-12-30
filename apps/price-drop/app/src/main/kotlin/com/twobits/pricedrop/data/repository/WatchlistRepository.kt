@@ -693,6 +693,8 @@ class WatchlistRepository
             val product = watchedProductDao.getById(productId) ?: return
             adoptLegacyPage(product)
             offerDao.deletePage(productId, PAGE_SOURCE, url)
+            // The checks read a watched page from now on, so research's price for it goes (Codex on #269).
+            offerDao.deletePage(productId, RESEARCH_SOURCE, url.trim())
             offerDao.insertAll(listOf(pageOffer(productId, url, price)))
             if (product.source != PAGE_SOURCE) {
                 // Store-search offers don't describe the pages you chose, so they go.

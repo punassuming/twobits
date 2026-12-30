@@ -15,6 +15,7 @@
 **Research saves prices** — prices read on store pages show under Other sellers:
 * marked as read by research, with when
 * checks keep them; the next research run replaces them
+* watching such a page hands its price to the checks
 * each page and run also shows in Debug info's log
 
 ### Fixes
