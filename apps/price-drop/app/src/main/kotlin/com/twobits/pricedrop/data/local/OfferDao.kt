@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.twobits.pricedrop.data.model.Offer
+import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -22,8 +23,11 @@ interface OfferDao {
     @Query("DELETE FROM offers WHERE productId = :productId")
     suspend fun deleteForProduct(productId: Long)
 
-    /** Clears the offers store searches found, keeping the pages you chose to watch. */
-    @Query("DELETE FROM offers WHERE productId = :productId AND source != :pageSource")
+    /**
+     * Clears the offers store searches found, keeping the pages you chose to watch and the prices
+     * research read from store pages, which a check doesn't read again.
+     */
+    @Query("DELETE FROM offers WHERE productId = :productId AND source != :pageSource AND source != '" + RESEARCH_SOURCE + "'")
     suspend fun deleteSearchOffers(
         productId: Long,
         pageSource: String,

@@ -13,6 +13,8 @@ import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
+import com.twobits.pricedrop.data.research.ResearchRunLog
+import com.twobits.pricedrop.data.research.ResearchRunStore
 import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.webresearch.ListingPageData
@@ -46,6 +48,8 @@ data class ProductDetailUiState(
     val researchMessage: String? = null,
     /** True when Deep research can run: your own OpenAI key is set. */
     val canDeepResearch: Boolean = false,
+    /** True when a research run is saved for this product, so its details can be shared. */
+    val hasResearchRun: Boolean = false,
 )
 
 /** A research tray row for a page the hidden browser read. */
@@ -95,12 +99,27 @@ internal fun readingMessage(pages: Int): String = "Reading ${if (pages == 1) "1 
  * What a research run found, in a line: pages with this product's price, and pages set aside as
  * another product, which aren't counted as prices.
  */
-internal fun researchSummary(tabs: List<ResearchTab>): String {
+internal fun researchSummary(
+    tabs: List<ResearchTab>,
+    saved: Int = 0,
+): String {
     val priced = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE }
     val other = tabs.count { it.state == ResearchTabState.SET_ASIDE }
     val head = "$priced of ${tabs.size} pages showed this product's price."
-    return if (other == 0) head else "$head ${if (other == 1) "1 page was" else "$other pages were"} another product."
+    val withOther = if (other == 0) head else "$head ${if (other == 1) "1 page was" else "$other pages were"} another product."
+    return withOther + savedLine(saved)
 }
+
+/** What a run saved, in a sentence after its summary; nothing when it saved nothing. */
+internal fun savedLine(saved: Int): String =
+    when (saved) {
+        0 -> ""
+        1 -> " Saved its price under Other sellers."
+        else -> " Saved $saved prices under Other sellers."
+    }
+
+/** The pages a research run read a price for that may be saved: priced, about this product, not set aside. */
+internal fun researchFinds(tabs: List<ResearchTab>): List<ResearchTab> = tabs.filter { it.state == ResearchTabState.PRICED && it.price != null }
 
 /** [tab] once the watched pages are [watchedUrls]: each of those is watched, any other isn't. */
 internal fun rewatched(
@@ -134,6 +153,7 @@ class ProductDetailViewModel
         private val priceCheckProgressTracker: PriceCheckProgressTracker,
         private val pageReader: PagePriceReader,
         private val researchAgent: PriceResearchAgent,
+        private val researchRuns: ResearchRunStore,
     ) : ViewModel() {
         private val _product = MutableStateFlow<WatchedProduct?>(null)
         val product: StateFlow<WatchedProduct?> = _product
@@ -144,7 +164,8 @@ class ProductDetailViewModel
         fun load(productId: Long) {
             viewModelScope.launch {
                 val canRun = runCatching { researchAgent.canRun() }.getOrDefault(false)
-                _uiState.update { it.copy(canDeepResearch = canRun) }
+                val hasRun = runCatching { researchRuns.hasRun(productId) }.getOrDefault(false)
+                _uiState.update { it.copy(canDeepResearch = canRun, hasResearchRun = hasRun) }
             }
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId)
@@ -228,10 +249,14 @@ class ProductDetailViewModel
             if (_uiState.value.isResearching) return
             viewModelScope.launch {
                 _uiState.update { it.copy(isResearching = true, researchMessage = null, researchTabs = emptyList()) }
+                val product = watchlistRepo.getById(productId)
+                val log = product?.let { researchRuns.start("research", it) }
                 try {
-                    val urls = watchlistRepo.researchPages(productId)
+                    val urls = watchlistRepo.researchCandidates(productId, log).map { it.url }
                     if (urls.isEmpty()) {
-                        _uiState.update { it.copy(researchMessage = "No store pages turned up for this product yet.") }
+                        val message = "No store pages turned up for this product yet."
+                        _uiState.update { it.copy(researchMessage = message) }
+                        log?.let { saveRun(productId, it, message, emptyList()) }
                         return@launch
                     }
                     // The browser reads out of sight; say so, since Rich saw no browser (Dec 29).
@@ -244,14 +269,19 @@ class ProductDetailViewModel
                     coroutineScope {
                         urls.forEach { url ->
                             launch {
+                                val started = System.currentTimeMillis()
                                 val page = runCatching { pageReader.read(url) }.getOrNull()
-                                val tab = researchTabFor(url, page, _uiState.value.watchedPages, _uiState.value.product)
+                                val tab = researchTabFor(url, page, _uiState.value.watchedPages, product ?: _uiState.value.product)
                                 _uiState.update { state -> state.copy(researchTabs = state.researchTabs.map { if (it.url == url) tab else it }) }
+                                log?.let { researchRuns.pageRead(it, url, started, System.currentTimeMillis(), page, tab) }
                             }
                         }
                     }
                     val tabs = _uiState.value.researchTabs
-                    _uiState.update { it.copy(researchMessage = researchSummary(tabs)) }
+                    val saved = runCatching { watchlistRepo.recordResearchPrices(productId, researchFinds(tabs), log) }.getOrDefault(0)
+                    val message = researchSummary(tabs, saved)
+                    _uiState.update { it.copy(researchMessage = message) }
+                    log?.let { saveRun(productId, it, message, tabs) }
                 } finally {
                     _uiState.update { it.copy(isResearching = false) }
                 }
@@ -273,23 +303,52 @@ class ProductDetailViewModel
                         researchTabs = emptyList(),
                     )
                 }
+                val log = researchRuns.start("deep", product)
                 try {
                     val outcome =
-                        researchAgent.research(product, onPage = { tab ->
-                            _uiState.update { state -> state.copy(researchTabs = state.researchTabs.filterNot { it.url == tab.url } + tab) }
-                        })
-                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = outcome.message) }
+                        researchAgent.research(
+                            product,
+                            onPage = { tab ->
+                                _uiState.update { state -> state.copy(researchTabs = state.researchTabs.filterNot { it.url == tab.url } + tab) }
+                            },
+                            log = log,
+                            onPageRead = { read -> researchRuns.pageRead(log, read.url, read.startMs, read.endMs, read.page, read.tab) },
+                        )
+                    val saved = runCatching { watchlistRepo.recordResearchPrices(productId, outcome.matches, log) }.getOrDefault(0)
+                    val message = outcome.message + savedLine(saved)
+                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = message) }
+                    saveRun(productId, log, message, outcome.tabs)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
-                    _uiState.update { it.copy(researchMessage = "Deep research failed: ${e.message ?: e.javaClass.simpleName}") }
+                    val message = "Deep research failed: ${e.message ?: e.javaClass.simpleName}"
+                    _uiState.update { it.copy(researchMessage = message) }
+                    saveRun(productId, log, message, _uiState.value.researchTabs)
                 } finally {
                     _uiState.update { it.copy(isResearching = false) }
                 }
             }
         }
+
+        /** Keeps [log] as the product's last run, for the export, once the run has ended. */
+        private suspend fun saveRun(
+            productId: Long,
+            log: ResearchRunLog,
+            message: String,
+            tabs: List<ResearchTab>,
+        ) {
+            log.finish(message, tabs)
+            runCatching { researchRuns.save(productId, log, message) }
+            _uiState.update { it.copy(hasResearchRun = true) }
+        }
+
+        /** The product's last research run as a JSON file to share; null when there's none. */
+        suspend fun researchExport(
+            productId: Long,
+            cacheDir: java.io.File,
+        ): java.io.File? = researchRuns.exportFile(productId, cacheDir)
 
         /** Watches the page a research tray row shows, at its price. */
         fun watchPage(

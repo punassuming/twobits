@@ -4,9 +4,21 @@
 
 ### Features
 
+**Share research details** — after research or Deep research, a link under the tray shares the whole run as one file:
+* every search with each service's answer and each result kept or left out, with why
+* each page read with how long it took, what the reader found on it and where the price came from, or why it found none
+* what Deep research's AI decided about each result and why, and what the run saved
+* each page read and each run also shows in Debug info's log, so a shared debug log includes them
+
 ### Improvements
 
+**Research saves the prices it reads** — research and Deep research save each price they read on a store page about this product under Other sellers, marked as read by research and when; a check keeps them, and the next research run replaces them
+
 ### Fixes
+
+**Store pages showed no price** — research read Best Buy's and Target's AirPods Pro 3 pages as "no price on the page" though both showed $199.99:
+* the reader took prices only from a page's hidden data; it now also reads the price the page shows, the largest dollar amount near its heading, even when it's split as $, 199 and a raised 99
+* struck-out prices, hidden text, instalments shown smaller and amounts far from the heading aren't taken
 
 ## 0.26.1 (2026-12-30)
 

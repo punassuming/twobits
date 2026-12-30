@@ -13,6 +13,8 @@ import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.research.CouponSite
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
+import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.couponSitePages
 import com.twobits.pricedrop.di.migratePriceDrop6To7
 import com.twobits.pricedrop.di.migratePriceDrop7To8
@@ -33,6 +35,8 @@ import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
+import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
@@ -100,6 +104,39 @@ class WatchlistRecordingTest {
             val activity = db.activityDao().observeForProduct(id).first()
             assertEquals(1, activity.count { it.type == ActivityType.CHECK_MISSED.value })
             assertEquals(0.0, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+        }
+
+    @Test
+    fun `research saves the prices it read under Other sellers and checks keep them`() =
+        runTest {
+            // Rich, Dec 30: research found $199.99 at Best Buy and Target and the watch never showed it.
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, "https://www.apple.com/p/1", 249.0)
+            val finds =
+                listOf(
+                    ResearchTab("https://www.bestbuy.com/site/1", "bestbuy.com", state = ResearchTabState.PRICED, price = 199.99),
+                    ResearchTab("https://www.target.com/p/2", "target.com", state = ResearchTabState.PRICED, price = 199.99),
+                    // A watched page is left to the checks.
+                    ResearchTab("https://www.apple.com/p/1", "apple.com", state = ResearchTabState.PRICED, price = 249.0),
+                )
+            val log = ResearchRunLog("research", db.watchedProductDao().getById(id)!!)
+
+            assertEquals(2, repo.recordResearchPrices(id, finds, log))
+            // A second run replaces a page's research price rather than adding another.
+            repo.recordResearchPrices(id, listOf(finds[0].copy(price = 189.99)))
+            // A check clears what store searches found, not what research read.
+            db.offerDao().deleteSearchOffers(id, PAGE_SOURCE)
+
+            val research = db.offerDao().getForProduct(id).filter { it.source == RESEARCH_SOURCE }
+            assertEquals(listOf("bestbuy.com" to 189.99, "target.com" to 199.99), research.map { it.retailer to it.effectivePrice })
+            assertTrue(
+                db
+                    .activityDao()
+                    .observeForProduct(id)
+                    .first()
+                    .any { it.type == ActivityType.RESEARCHED.value && it.detail.contains("$199.99 at bestbuy.com") },
+            )
+            assertTrue(log.toJson().contains("\"how\": \"Other sellers\""))
         }
 
     @Test

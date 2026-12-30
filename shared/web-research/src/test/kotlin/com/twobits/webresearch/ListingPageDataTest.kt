@@ -15,6 +15,7 @@ class ListingPageDataTest {
         meta: Map<String, String> = emptyMap(),
         title: String = "Page",
         text: String = "Listing text",
+        shown: String? = null,
     ): String =
         JsonObject()
             .apply {
@@ -22,7 +23,49 @@ class ListingPageDataTest {
                 add("jsonld", JsonArray().apply { jsonld.forEach { add(it) } })
                 add("meta", JsonObject().apply { meta.forEach { (k, v) -> addProperty(k, v) } })
                 addProperty("text", text)
+                shown?.let { add("shown", JsonObject().apply { addProperty("price", it) }) }
             }.toString()
+
+    @Test
+    fun priceShownOnThePageCountsWhenItsDataHasNone() {
+        // Rich's Dec 30 run: Best Buy's AirPods Pro 3 page showed $199.99 with no price in its data.
+        val ld = """{"@context":"https://schema.org","@type":"Product","name":"Apple - AirPods Pro 3"}"""
+        val data = parseListingPage(page(jsonld = listOf(ld), text = "Apple - AirPods Pro 3\nModel: MFHP4LL/A\n4.8 (13,825)\n$199\n99\nSave $50", shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals("USD", data.currency)
+        assertEquals(PriceSource.SHOWN, data.priceFrom)
+    }
+
+    @Test
+    fun pageDataPriceWinsOverTheShownPrice() {
+        val ld = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","price":"18.00","priceCurrency":"USD"}}"""
+        val data = parseListingPage(page(jsonld = listOf(ld), shown = "50.00"))
+        assertEquals(18.0, data.price!!, 0.001)
+        assertEquals(PriceSource.LISTING_DATA, data.priceFrom)
+        assertTrue(describeListingPage(page(jsonld = listOf(ld), shown = "50.00")).contains("price \$18.00 from ${PriceSource.LISTING_DATA}"))
+    }
+
+    @Test
+    fun aShownPriceThatIsNoNumberIsLeftOut() {
+        val data = parseListingPage(page(shown = "free"))
+        assertNull(data.price)
+        assertNull(data.priceFrom)
+    }
+
+    @Test
+    fun aMalformedShownValueDoesNotLoseTheRestOfThePage() {
+        val json =
+            JsonObject()
+                .apply {
+                    addProperty("title", "Remote")
+                    add("meta", JsonObject().apply { addProperty("og:price:amount", "12.50") })
+                    addProperty("text", "Remote")
+                    addProperty("shown", "199.99")
+                }.toString()
+        val data = parseListingPage(json)
+        assertEquals(12.5, data.price!!, 0.001)
+        assertEquals(PriceSource.META_TAGS, data.priceFrom)
+    }
 
     @Test
     fun productOfferGivesPriceConditionAndStatus() {

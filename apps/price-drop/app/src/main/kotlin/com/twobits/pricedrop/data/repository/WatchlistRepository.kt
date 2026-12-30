@@ -22,6 +22,9 @@ import com.twobits.pricedrop.data.remote.model.SearchHit
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
+import com.twobits.pricedrop.data.research.ResearchRunLog
+import com.twobits.pricedrop.data.research.ResearchSearchNote
 import com.twobits.pricedrop.data.research.cheapestPage
 import com.twobits.pricedrop.data.research.codesOnPage
 import com.twobits.pricedrop.data.research.couponSitePages
@@ -34,9 +37,11 @@ import com.twobits.pricedrop.data.research.watchedPageUrls
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.pricedrop.domain.product.MatchClassification
+import com.twobits.pricedrop.domain.product.ProductDiscoveryResult
 import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
+import com.twobits.webresearch.ResearchTab
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -83,6 +88,44 @@ internal fun researchPageOrder(
         .filterNot { isSearchEnginePage(it) }
         .distinct()
         .take(WatchlistRepository.MAX_RESEARCH_PAGES)
+
+/**
+ * A research run's store search for the debug export: every service's answer, and each result
+ * kept or left out, with why.
+ */
+internal fun researchSearchNote(
+    by: String,
+    query: String,
+    discovery: ProductDiscoveryResult,
+    kept: List<ResolvedProduct>,
+): ResearchSearchNote =
+    ResearchSearchNote(
+        by = by,
+        query = query,
+        services =
+            discovery.providerDiagnostics.map {
+                ResearchSearchNote.Service(it.provider, it.status.name, it.resultCount, it.latencyMs, it.message)
+            },
+        results =
+            discovery.products.take(MAX_LOGGED_RESULTS).map { resolved ->
+                val isKept = kept.any { it === resolved }
+                ResearchSearchNote.Result(
+                    title = resolved.candidate.title,
+                    url = storePageUrl(resolved.offers.firstOrNull()?.productUrl ?: resolved.candidate.sourceUrl),
+                    price =
+                        resolved.offers
+                            .firstOrNull()
+                            ?.totalPrice
+                            ?.amountMinor
+                            ?.div(100.0),
+                    match = resolved.assessment.classification.name,
+                    kept = isKept,
+                    why = if (isKept) null else "not about this product",
+                )
+            },
+    )
+
+private const val MAX_LOGGED_RESULTS = 30
 
 /** Outcome of attempting to add a product to the watchlist. */
 sealed interface AddResult {
@@ -533,7 +576,10 @@ class WatchlistRepository
          * a fresh search finds, then offers saved earlier, each with the title and price its
          * source gave. At most [MAX_RESEARCH_PAGES].
          */
-        suspend fun researchCandidates(productId: Long): List<ResearchCandidate> {
+        suspend fun researchCandidates(
+            productId: Long,
+            log: ResearchRunLog? = null,
+        ): List<ResearchCandidate> {
             unwrapWatchedPages(productId)
             val product = watchedProductDao.getById(productId) ?: return emptyList()
             val found =
@@ -564,18 +610,74 @@ class WatchlistRepository
                             other !== matched && isResearchResult(other.assessment.classification, other.candidate.title, product)
                         }
                     val products = listOfNotNull(matched) + others
+                    log?.search(researchSearchNote("research", product.title, discovery, kept = products))
                     products.flatMap { resolved ->
                         resolved.offers.map { offer ->
                             ResearchCandidate(storePageUrl(offer.productUrl), resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
                         }
                     }
-                }.getOrDefault(emptyList())
+                }.getOrElse {
+                    log?.search(ResearchSearchNote("research", product.title, problem = "search failed: ${it.message ?: it.javaClass.simpleName}"))
+                    emptyList()
+                }
             // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
             val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
             val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
             val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
             val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
-            return order.mapNotNull { byUrl[it]?.first()?.copy(url = it) }
+            val foundUrls = found.map { it.url.trim() }.toSet()
+            val savedUrls = saved.map { it.url.trim() }.toSet()
+            return order.mapNotNull { url ->
+                byUrl[url]?.first()?.copy(url = url)?.also { candidate ->
+                    val from =
+                        when (url) {
+                            current.url.trim() -> "current"
+                            in foundUrls -> "search"
+                            in savedUrls -> "saved"
+                            else -> "other"
+                        }
+                    log?.candidate(url, from, candidate.title, candidate.price)
+                }
+            }
+        }
+
+        /**
+         * Saves the prices a research run read from store pages under Other sellers (Dec 30: Rich's
+         * run found $199.99 at Best Buy and Target and the watch never showed it). Each page's
+         * earlier research price is replaced; pages the checks already read are left to them. The
+         * watch's own price, its history and its alerts stay with its checks.
+         */
+        suspend fun recordResearchPrices(
+            productId: Long,
+            finds: List<ResearchTab>,
+            log: ResearchRunLog? = null,
+        ): Int {
+            val watched = watchedPages(productId)
+            val now = System.currentTimeMillis()
+            val kept =
+                finds
+                    .filter { (it.price ?: 0.0) > 0.0 && it.url.trim() !in watched }
+                    .distinctBy { it.url.trim() }
+            if (kept.isEmpty()) return 0
+            kept.forEach { offerDao.deletePage(productId, RESEARCH_SOURCE, it.url.trim()) }
+            offerDao.insertAll(
+                kept.map { tab ->
+                    val price = tab.price ?: 0.0
+                    Offer(
+                        productId = productId,
+                        retailer = retailerOf(tab.url),
+                        basePrice = price,
+                        effectivePrice = price,
+                        url = tab.url.trim(),
+                        source = RESEARCH_SOURCE,
+                        lastCheckedAt = now,
+                    )
+                },
+            )
+            kept.forEach { log?.saved(it.url.trim(), it.price ?: 0.0, "Other sellers") }
+            val detail = kept.sortedBy { it.price }.joinToString("; ") { "${formatUsd(it.price ?: 0.0)} at ${retailerOf(it.url)}" }
+            activityDao.insert(Activity(productId = productId, type = ActivityType.RESEARCHED.value, detail = detail))
+            return kept.size
         }
 
         /**

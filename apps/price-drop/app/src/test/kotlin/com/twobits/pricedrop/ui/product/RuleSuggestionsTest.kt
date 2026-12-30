@@ -42,6 +42,12 @@ class RuleSuggestionsTest {
         assertEquals(false, tabs[0].canAdd)
         assertEquals(ResearchTabState.PRICED, tabs[1].state)
         assertEquals("1 of 2 pages showed this product's price. 1 page was another product.", researchSummary(tabs))
+        assertEquals(
+            "1 of 2 pages showed this product's price. 1 page was another product. Saved its price under Other sellers.",
+            researchSummary(tabs, saved = 1),
+        )
+        // Only priced pages about this product are saved, never one set aside.
+        assertEquals(listOf(apple.url), researchFinds(tabs).map { it.url })
     }
 
     @Test

@@ -26,6 +26,7 @@ import com.twobits.pricedrop.data.provider.PriceDropProvider
 import com.twobits.pricedrop.data.provider.ProviderSettingsStore
 import com.twobits.pricedrop.data.repository.ResearchCandidate
 import com.twobits.pricedrop.data.repository.WatchlistRepository
+import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
 import okhttp3.OkHttpClient
@@ -73,25 +74,27 @@ class PriceResearchAgent
             product: WatchedProduct,
             onPage: (ResearchTab) -> Unit = {},
             onProgress: (String) -> Unit = {},
+            log: ResearchRunLog? = null,
+            onPageRead: suspend (PageRead) -> Unit = {},
         ): PriceResearchOutcome {
             val key = openAiKey() ?: return PriceResearchOutcome(emptyList(), "Deep research runs on your own OpenAI key: add one in Settings.", null)
             val model = providerSettings.getFeatureModel(AiFeature.SEARCH).ifBlank { DEFAULT_MODEL }
             onProgress("Searching the stores")
             val evidence = EvidenceStore()
-            watchlistRepo.researchCandidates(product.id).forEach { evidence.add(it.toEvidence()) }
+            watchlistRepo.researchCandidates(product.id, log).forEach { evidence.add(it.toEvidence()) }
             val reads = mutableMapOf<String, ResearchTab>()
             val readTool =
-                ReadStorePageTool(pageReader) { tab ->
+                ReadStorePageTool(pageReader, onRead = { tab ->
                     synchronized(reads) { reads[tab.url] = tab }
                     onPage(tab)
-                }
+                }, onPageRead = onPageRead)
             val run =
                 AgentHarness(adapterFactory(key, model)).run(
                     request =
                         AgentRunRequest(
                             systemPrompt = PRICE_RESEARCH_PROMPT,
                             userMessage = userMessage(product, evidence),
-                            tools = listOf(SearchStoresTool(watchlistRepo), readTool),
+                            tools = listOf(SearchStoresTool(watchlistRepo, log), readTool),
                             finishSpec = FINISH_SPEC,
                             budget = BUDGET,
                             modelPrice = modelPriceFor(model),
@@ -99,6 +102,7 @@ class PriceResearchAgent
                         ),
                     onProgress = onProgress,
                 )
+            log?.agent(run, model)
             return outcomeOf(run, synchronized(reads) { reads.toMap() }, product, watchlistRepo.watchedPages(product.id))
         }
 
@@ -133,6 +137,17 @@ data class PriceResearchOutcome(
     val message: String,
     /** The cheapest page the run judged the same product, with a price its own data shows. */
     val best: ResearchTab?,
+    /** Every page the run judged the same product with a price read from the page, cheapest first. */
+    val matches: List<ResearchTab> = listOfNotNull(best),
+)
+
+/** One page the hidden browser read during a run, with when it started and ended. */
+data class PageRead(
+    val url: String,
+    val startMs: Long,
+    val endMs: Long,
+    val page: LoadedPage?,
+    val tab: ResearchTab,
 )
 
 /**
@@ -185,6 +200,7 @@ internal fun outcomeOf(
                     canAdd = price != null && !watched,
                 ) to match
             }.sortedWith(compareBy({ !it.second }, { it.first.price ?: Double.MAX_VALUE }))
+    val matches = tabs.filter { (tab, match) -> match && tab.price != null && tab.state == ResearchTabState.PRICED }.map { it.first }
     val best = tabs.firstOrNull { (tab, match) -> match && tab.price != null }?.first
     val summary =
         run.finish
@@ -199,12 +215,13 @@ internal fun outcomeOf(
             best != null -> "Cheapest match: $%.2f at %s.".format(best.price, best.marketplace) + if (summary.isNotBlank()) " $summary" else ""
             else -> summary.ifBlank { "No page showed this same product with a price." }
         }
-    return PriceResearchOutcome(tabs.map { it.first }, message, best)
+    return PriceResearchOutcome(tabs.map { it.first }, message, best, matches)
 }
 
 /** Searches the stores for a query, through PriceDrop's own shopping search providers. */
 internal class SearchStoresTool(
     private val repo: WatchlistRepository,
+    private val log: ResearchRunLog? = null,
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -222,14 +239,41 @@ internal class SearchStoresTool(
         context: ToolContext,
     ): ToolOutcome {
         val query = args.stringArg("query") ?: return ToolOutcome.Failed("query is required", retryable = false)
-        val hits = repo.searchProducts(query)
+        val outcome = repo.searchProductsWithStatus(query)
+        val hits = outcome.hits
         // A search engine's own page shows no store's price, so it's no result (Dec 29).
-        val added =
+        val usable =
             hits
                 .map { it to storePageUrl(it.url) }
                 .filter { (_, url) -> url.startsWith("http") && !isSearchEnginePage(url) }
                 .take(MAX_SEARCH_RESULTS)
-                .map { (hit, url) -> context.evidence.add(NewEvidence("search_stores", hit.title, url, siteOf(url), hit.price)) }
+        val added = usable.map { (hit, url) -> context.evidence.add(NewEvidence("search_stores", hit.title, url, siteOf(url), hit.price)) }
+        log?.search(
+            ResearchSearchNote(
+                by = "ai",
+                query = query,
+                problem = outcome.problem?.toString(),
+                results =
+                    hits.map { hit ->
+                        val url = storePageUrl(hit.url)
+                        val kept = usable.any { it.first === hit }
+                        ResearchSearchNote.Result(
+                            title = hit.title,
+                            url = url,
+                            price = hit.price,
+                            match = null,
+                            kept = kept,
+                            why =
+                                when {
+                                    kept -> null
+                                    !url.startsWith("http") -> "no web page"
+                                    isSearchEnginePage(url) -> "a search engine's page"
+                                    else -> "over the $MAX_SEARCH_RESULTS-result limit"
+                                },
+                        )
+                    },
+            ),
+        )
         return ToolOutcome.Ok(compactEvidenceJson(added), "Searched the stores for \"$query\": ${added.size} results")
     }
 }
@@ -237,6 +281,7 @@ internal class SearchStoresTool(
 /** Opens a result's page in the phone's hidden browser and reads the price its own data shows. */
 internal class ReadStorePageTool(
     private val reader: PagePriceReader,
+    private val onPageRead: suspend (PageRead) -> Unit = {},
     private val onRead: (ResearchTab) -> Unit,
 ) : AgentTool {
     override val spec =
@@ -256,6 +301,7 @@ internal class ReadStorePageTool(
     ): ToolOutcome {
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = false)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("no result $id", retryable = false)
+        val started = System.currentTimeMillis()
         val page = reader.read(record.url) ?: return ToolOutcome.Skipped("$id isn't a web page")
         val price = page.usdPrice()
         val (state, note) = page.trayState
@@ -276,7 +322,7 @@ internal class ReadStorePageTool(
                         .orEmpty(),
             )
         }
-        onRead(
+        val tab =
             ResearchTab(
                 url = record.url,
                 marketplace = siteOf(record.url),
@@ -284,8 +330,9 @@ internal class ReadStorePageTool(
                 state = if (price == null && state == ResearchTabState.PRICED) ResearchTabState.NO_PRICE else state,
                 price = price,
                 note = note,
-            ),
-        )
+            )
+        onRead(tab)
+        onPageRead(PageRead(record.url, started, System.currentTimeMillis(), page, tab))
         val result =
             JsonObject().apply {
                 addProperty("id", id)

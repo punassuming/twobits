@@ -25,7 +25,17 @@ data class ListingPageData(
     /** "sold" or "available" when the page says so. */
     val availability: String? = null,
     val text: String = "",
+    /** Where [price] came from, for Debug info: [PriceSource]'s words. Null with no price. */
+    val priceFrom: String? = null,
 )
+
+/** Where a page's price was read from, in the words Debug info and the research export show. */
+object PriceSource {
+    const val LISTING_DATA = "the page's listing data"
+    const val META_TAGS = "the page's price tags"
+    const val SHOWN = "the price shown on the page"
+    const val UNDER_TITLE = "the line under the title"
+}
 
 /**
  * A few words on what a page held, for Debug info: its title, how much listing data it carried
@@ -58,7 +68,8 @@ fun describeListingPage(json: String): String {
     val price =
         data.price?.let {
             val shown = String.format(Locale.US, "%.2f", it)
-            if (data.currency == null || data.currency.equals("USD", ignoreCase = true)) "price \$$shown" else "price $shown ${data.currency}"
+            val amount = if (data.currency == null || data.currency.equals("USD", ignoreCase = true)) "price \$$shown" else "price $shown ${data.currency}"
+            data.priceFrom?.let { "$amount from $it" } ?: amount
         } ?: "no listing price"
     // With no price, what follows the title in the page text, so a phone run shows where a price
     // that's on the page sits (Facebook pages showed none on Dec 25).
@@ -130,14 +141,20 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
     val title = product?.title ?: meta["og:title"]?.takeIf { it.isNotBlank() } ?: obj.get("title").stringOrNull()
     val text = obj.get("text").stringOrNull().orEmpty()
     // A page whose own offers disagree on price gets no price from its meta tags either.
+    val metaUsed = product?.price == null && product?.ambiguousPrice != true && metaPrice != null
     val structuredPrice = product?.price ?: metaPrice.takeUnless { product?.ambiguousPrice == true }
+    // No price in the page's data: the price the page shows, the largest dollar amount near its
+    // heading. Best Buy's AirPods Pro 3 page showed $199.99 with no price in its data, so the
+    // reader said "no price on the page" (Rich's Dec 30 run).
+    val shownPrice = if (structuredPrice == null) shownPrice(obj) else null
     // No structured price and no offers at all: the dollar line under the listing's title.
-    val textPrice = if (structuredPrice == null && offers.isEmpty()) priceUnderTitle(text, title) else null
+    val textPrice = if (structuredPrice == null && shownPrice == null && offers.isEmpty()) priceUnderTitle(text, title) else null
+    val pagePrice = shownPrice ?: textPrice
     return ListingPageData(
         title = title,
-        price = structuredPrice ?: textPrice,
+        price = structuredPrice ?: pagePrice,
         currency =
-            if (structuredPrice == null && textPrice != null) {
+            if (structuredPrice == null && pagePrice != null) {
                 "USD"
             } else {
                 product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null }
@@ -145,8 +162,26 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
         condition = product?.condition,
         availability = product?.availability,
         text = text,
+        priceFrom =
+            when {
+                structuredPrice != null && metaUsed -> PriceSource.META_TAGS
+                structuredPrice != null -> PriceSource.LISTING_DATA
+                shownPrice != null -> PriceSource.SHOWN
+                textPrice != null -> PriceSource.UNDER_TITLE
+                else -> null
+            },
     )
 }
+
+/** The price [LISTING_EXTRACT_SCRIPT] found shown on the page, in dollars, or null. */
+private fun shownPrice(obj: JsonObject): Double? =
+    obj
+        .get("shown")
+        ?.takeIf { it.isJsonObject }
+        ?.asJsonObject
+        ?.get("price")
+        .stringOrNull()
+        ?.let(::priceNumber)
 
 /**
  * The price a listing page shows on the line right under its title, for pages with no structured
@@ -438,6 +473,84 @@ private const val MAX_CONDITION_CHARS = 40
  */
 const val LISTING_EXTRACT_SCRIPT = """
 (function () {
+  // The price the page shows a shopper: the largest dollar amount near the page's heading. A
+  // price split over elements ("$", "199", superscript "99") is read as one; struck-out prices,
+  // hidden text and amounts far from the heading are left out. Never throws.
+  function shownPrice() {
+    try {
+      var body = document.body;
+      if (!body) return null;
+      var laidOut = body.getBoundingClientRect().height > 0;
+      var h1 = document.querySelector('h1');
+      var h1Top = h1 && laidOut ? h1.getBoundingClientRect().top : null;
+      var fontOf = function (el) { return parseFloat(getComputedStyle(el).fontSize) || 0; };
+      var hidden = function (el) {
+        var style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.opacity === '0' || style.display === 'none') return true;
+        if ((style.clip && style.clip !== 'auto') || (style.clipPath && style.clipPath !== 'none')) return true;
+        if (laidOut) {
+          if (el.getClientRects().length === 0) return true;
+          var rect = el.getBoundingClientRect();
+          if (rect.width <= 2 || rect.height <= 2) return true;
+        }
+        return false;
+      };
+      var struck = function (el) {
+        for (var a = el, i = 0; a && i < 5; a = a.parentElement, i++) {
+          var tag = a.tagName;
+          if (tag === 'S' || tag === 'DEL' || tag === 'STRIKE') return true;
+          var style = getComputedStyle(a);
+          if ((style.textDecorationLine || style.textDecoration || '').indexOf('line-through') >= 0) return true;
+        }
+        return false;
+      };
+      // The page's text runs in order, so a price split over elements ("$", "199", "99") is put
+      // back together however the page wraps it.
+      var runs = [];
+      var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      var node;
+      while ((node = walker.nextNode()) && runs.length < 20000) {
+        var t = (node.nodeValue || '').trim();
+        var holder = node.parentElement;
+        if (!t || !holder) continue;
+        var tag = holder.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'OPTION' || tag === 'TEMPLATE') continue;
+        runs.push({ t: t, el: holder });
+      }
+      var whole = /^\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/;
+      var dollars = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/;
+      var cents = /^\.?(\d{2})$/;
+      var best = null;
+      for (var i = 0; i < runs.length; i++) {
+        var whole0 = runs[i].t.match(whole);
+        var main = null;
+        var value = null;
+        if (whole0) {
+          main = runs[i].el;
+          value = whole0[1] + (whole0[2] ? '.' + whole0[2] : '');
+          // "$199" with its cents after it, as a superscript.
+          if (!whole0[2] && i + 1 < runs.length && cents.test(runs[i + 1].t)) value += '.' + runs[i + 1].t.match(cents)[1];
+        } else if (runs[i].t === '$' && i + 1 < runs.length) {
+          var d = runs[i + 1].t.match(dollars);
+          if (!d) continue;
+          main = runs[i + 1].el;
+          value = d[1] + (d[2] ? '.' + d[2] : '');
+          if (!d[2] && i + 2 < runs.length && cents.test(runs[i + 2].t)) value += '.' + runs[i + 2].t.match(cents)[1];
+        } else {
+          continue;
+        }
+        var font = fontOf(main);
+        if (font < 14 || hidden(main) || struck(main)) continue;
+        var top = laidOut ? main.getBoundingClientRect().top : null;
+        if (top !== null && h1Top !== null && (top < h1Top - 400 || top > h1Top + 2000)) continue;
+        var near = top !== null && h1Top !== null ? Math.abs(top - h1Top) : i;
+        if (!best || font > best.font || (font === best.font && near < best.near)) {
+          best = { price: value.replace(/,/g, ''), font: font, near: near };
+        }
+      }
+      return best ? { price: best.price, font: best.font } : null;
+    } catch (e) { return null; }
+  }
   try {
     var ld = [];
     document.querySelectorAll('script[type="application/ld+json"]').forEach(function (s) { ld.push(s.textContent || ''); });
@@ -465,7 +578,7 @@ const val LISTING_EXTRACT_SCRIPT = """
       }
     }
     var text = (document.body && document.body.innerText) || '';
-    return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000) });
+    return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000), shown: shownPrice() });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
 })();
 """
