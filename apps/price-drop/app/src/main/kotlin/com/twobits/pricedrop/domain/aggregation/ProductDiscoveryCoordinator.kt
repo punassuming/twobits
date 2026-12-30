@@ -40,103 +40,16 @@ class ProductDiscoveryCoordinator
         suspend fun discover(request: ProductSearchRequest): ProductDiscoveryResult =
             coroutineScope {
                 val providers = registry.searchProviders()
-                val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
+                val first = runProviders(providers, request)
+                // Every service that is on failed (a used-up SearchAPI quota on Rich's Dec 30 run):
+                // any other service with a key saved takes over before Search gives up.
                 val outcomes =
-                    providers
-                        .map { provider ->
-                            async {
-                                val started = System.currentTimeMillis()
-                                val result =
-                                    runCatching {
-                                        withTimeout(PROVIDER_TIMEOUT_MS) {
-                                            semaphore.withPermit { provider.search(request) }
-                                        }
-                                    }
-                                val latency = System.currentTimeMillis() - started
-                                when {
-                                    result.isFailure -> {
-                                        debugLogStore?.record(
-                                            DebugLogEntry(
-                                                timestampMs = System.currentTimeMillis(),
-                                                type = DebugLogEntryType.SERVICE_CALL,
-                                                op = "product-search",
-                                                endpoint = provider.descriptor.id,
-                                                requestSummary = request.query,
-                                                success = false,
-                                                responseSnippet = result.exceptionOrNull()?.message ?: "timeout",
-                                                durationMs = latency,
-                                                stackTrace = result.exceptionOrNull()?.stackTraceToString(),
-                                            ),
-                                        )
-                                        ProviderOutcome(
-                                            emptyList(),
-                                            listOf(
-                                                ProviderDiagnostic(
-                                                    provider.descriptor.id,
-                                                    ProviderStatus.TIMEOUT,
-                                                    latency,
-                                                    0,
-                                                    result.exceptionOrNull()?.message,
-                                                ),
-                                            ),
-                                        )
-                                    }
-
-                                    result.getOrNull() is ProviderResult.Success -> {
-                                        val candidates = (result.getOrNull() as ProviderResult.Success<List<ProductCandidate>>).value
-                                        debugLogStore?.record(
-                                            DebugLogEntry(
-                                                timestampMs = System.currentTimeMillis(),
-                                                type = DebugLogEntryType.SERVICE_CALL,
-                                                op = "product-search",
-                                                endpoint = provider.descriptor.id,
-                                                requestSummary = request.query,
-                                                success = true,
-                                                responseSnippet = "${candidates.size} candidates",
-                                                durationMs = latency,
-                                            ),
-                                        )
-                                        ProviderOutcome(
-                                            candidates,
-                                            successDiagnostics(
-                                                result.getOrNull() as ProviderResult.Success<List<ProductCandidate>>,
-                                                provider.descriptor.id,
-                                                latency,
-                                            ),
-                                        )
-                                    }
-
-                                    else -> {
-                                        val failure = result.getOrNull() as ProviderResult.Failure
-                                        debugLogStore?.record(
-                                            DebugLogEntry(
-                                                timestampMs = System.currentTimeMillis(),
-                                                type = DebugLogEntryType.SERVICE_CALL,
-                                                op = "product-search",
-                                                endpoint = provider.descriptor.id,
-                                                requestSummary = request.query,
-                                                success = false,
-                                                responseSnippet = failure.message,
-                                                durationMs = latency,
-                                                stackTrace = failure.cause?.stackTraceToString(),
-                                            ),
-                                        )
-                                        ProviderOutcome(
-                                            emptyList(),
-                                            listOf(
-                                                ProviderDiagnostic(
-                                                    provider.descriptor.id,
-                                                    ProviderStatus.ERROR,
-                                                    latency,
-                                                    0,
-                                                    failure.message,
-                                                ),
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }.awaitAll()
+                    if (providers.isNotEmpty() && first.none { it.answered }) {
+                        val fallback = registry.fallbackSearchProviders().filterNot { it in providers }
+                        first + runProviders(fallback, request)
+                    } else {
+                        first
+                    }
                 val assessed = outcomes.flatMap { it.candidates }.map { it to resolver.assess(request, it) }
                 val (kept, setAside) = assessed.partition { (_, assessment) -> assessment.classification != MatchClassification.UNRELATED }
                 ProductDiscoveryResult(
@@ -147,6 +60,109 @@ class ProductDiscoveryCoordinator
                     looseMatches = cluster(setAside.filter { (_, assessment) -> assessment.conflicts.isEmpty() && assessment.score > 0.0 }),
                     switchedOff = if (providers.isEmpty()) registry.searchProvidersSwitchedOff() else emptyList(),
                 )
+            }
+
+        private suspend fun runProviders(
+            providers: List<com.twobits.pricedrop.data.provider.contracts.ProductSearchProvider>,
+            request: ProductSearchRequest,
+        ): List<ProviderOutcome> =
+            coroutineScope {
+                val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
+                providers
+                    .map { provider ->
+                        async {
+                            val started = System.currentTimeMillis()
+                            val result =
+                                runCatching {
+                                    withTimeout(PROVIDER_TIMEOUT_MS) {
+                                        semaphore.withPermit { provider.search(request) }
+                                    }
+                                }
+                            val latency = System.currentTimeMillis() - started
+                            when {
+                                result.isFailure -> {
+                                    debugLogStore?.record(
+                                        DebugLogEntry(
+                                            timestampMs = System.currentTimeMillis(),
+                                            type = DebugLogEntryType.SERVICE_CALL,
+                                            op = "product-search",
+                                            endpoint = provider.descriptor.id,
+                                            requestSummary = request.query,
+                                            success = false,
+                                            responseSnippet = result.exceptionOrNull()?.message ?: "timeout",
+                                            durationMs = latency,
+                                            stackTrace = result.exceptionOrNull()?.stackTraceToString(),
+                                        ),
+                                    )
+                                    ProviderOutcome(
+                                        emptyList(),
+                                        listOf(
+                                            ProviderDiagnostic(
+                                                provider.descriptor.id,
+                                                ProviderStatus.TIMEOUT,
+                                                latency,
+                                                0,
+                                                result.exceptionOrNull()?.message,
+                                            ),
+                                        ),
+                                    )
+                                }
+
+                                result.getOrNull() is ProviderResult.Success -> {
+                                    val candidates = (result.getOrNull() as ProviderResult.Success<List<ProductCandidate>>).value
+                                    debugLogStore?.record(
+                                        DebugLogEntry(
+                                            timestampMs = System.currentTimeMillis(),
+                                            type = DebugLogEntryType.SERVICE_CALL,
+                                            op = "product-search",
+                                            endpoint = provider.descriptor.id,
+                                            requestSummary = request.query,
+                                            success = true,
+                                            responseSnippet = "${candidates.size} candidates",
+                                            durationMs = latency,
+                                        ),
+                                    )
+                                    ProviderOutcome(
+                                        candidates,
+                                        successDiagnostics(
+                                            result.getOrNull() as ProviderResult.Success<List<ProductCandidate>>,
+                                            provider.descriptor.id,
+                                            latency,
+                                        ),
+                                    )
+                                }
+
+                                else -> {
+                                    val failure = result.getOrNull() as ProviderResult.Failure
+                                    debugLogStore?.record(
+                                        DebugLogEntry(
+                                            timestampMs = System.currentTimeMillis(),
+                                            type = DebugLogEntryType.SERVICE_CALL,
+                                            op = "product-search",
+                                            endpoint = provider.descriptor.id,
+                                            requestSummary = request.query,
+                                            success = false,
+                                            responseSnippet = failure.message,
+                                            durationMs = latency,
+                                            stackTrace = failure.cause?.stackTraceToString(),
+                                        ),
+                                    )
+                                    ProviderOutcome(
+                                        emptyList(),
+                                        listOf(
+                                            ProviderDiagnostic(
+                                                provider.descriptor.id,
+                                                ProviderStatus.ERROR,
+                                                latency,
+                                                0,
+                                                failure.message,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }.awaitAll()
             }
 
         private fun cluster(assessed: List<Pair<ProductCandidate, MatchAssessment>>): List<ResolvedProduct> =
@@ -208,7 +224,10 @@ class ProductDiscoveryCoordinator
         private data class ProviderOutcome(
             val candidates: List<ProductCandidate>,
             val diagnostics: List<ProviderDiagnostic>,
-        )
+        ) {
+            /** The service answered, with results or none. */
+            val answered: Boolean get() = diagnostics.any { it.status == ProviderStatus.SUCCESS || it.status == ProviderStatus.PARTIAL }
+        }
 
         private companion object {
             const val MAX_CONCURRENT_PROVIDERS = 3

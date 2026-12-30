@@ -4,9 +4,22 @@
 
 ### Features
 
+**Research searches each store** — research fans out over Google, like Shelf Snap:
+* a search for the product on Amazon, Best Buy, Target, Walmart and six more stores
+* plus one general search, then up to 20 store pages read in the app
+* other products and non-product pages are left out before reading
+* each search shows in Share research details
+
 ### Improvements
 
+**Search stand-ins** — when every search service fails, a saved one that's off takes over
+
 ### Fixes
+
+**Ask** — answered "hello" with "Request failed (400)":
+* Ask now uses OpenAI's current API for gpt-5 and gpt-6 models
+* reading a pasted product link does too
+* a failed request shows the service's own reason
 
 ## 0.26.2 (2026-12-30)
 

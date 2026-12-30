@@ -25,6 +25,12 @@ interface ProviderRegistry {
 
     /** Names of search services that have a key saved but are switched off for search. */
     suspend fun searchProvidersSwitchedOff(): List<String> = emptyList()
+
+    /**
+     * Search services with a key saved that [searchProviders] leaves out (switched off for search),
+     * tried when every service that is on failed.
+     */
+    suspend fun fallbackSearchProviders(): List<ProductSearchProvider> = emptyList()
 }
 
 @Singleton
@@ -48,6 +54,17 @@ class DefaultProviderRegistry
                 // Same SearchAPI key; runs only for the stores a request names.
                 addIfEnabled(PriceDropProvider.SHOPPING, enabled, searchApiRetail)
                 addIfEnabled(PriceDropProvider.WEB_SEARCH, enabled, jina)
+            }
+        }
+
+        override suspend fun fallbackSearchProviders(): List<ProductSearchProvider> {
+            if (settings.getFeatureSource(AiFeature.SEARCH) == ExecutionMode.PRO) return emptyList()
+            val enabled = settings.getFeatureProviders(AiFeature.SEARCH)
+            val off = SEARCH_SERVICES.filter { it.key !in enabled }.map { it.key }.toSet()
+            return buildList {
+                addIfEnabled(PriceDropProvider.SERPER, off, serper)
+                addIfEnabled(PriceDropProvider.SHOPPING, off, searchApi)
+                addIfEnabled(PriceDropProvider.WEB_SEARCH, off, jina)
             }
         }
 

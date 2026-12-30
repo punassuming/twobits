@@ -196,6 +196,11 @@ class PriceDropApiClient
                         )
                     }
                 }
+            // gpt-5 and gpt-6 models take OpenAI's Responses API, not chat completions: sent to the
+            // older endpoint, Ask failed with HTTP 400 on "hello" (Rich, Dec 30).
+            if (!isProMode && usesResponsesApi(model)) {
+                return chatResponses(baseUrl, authHeader, model, systemPrompt + groundingContext, history, searchStores)
+            }
             // With your own key, the model can search the stores through PriceDrop's own search
             // (Rich, Dec 29: Ask said it couldn't look for prices). Pro's gateway takes no tools.
             val tools = if (!isProMode && searchStores != null) storeSearchTools() else null
@@ -249,6 +254,77 @@ class PriceDropApiClient
             }
             return ""
         }
+
+        /**
+         * Ask on the Responses API: the conversation as input items, the store search as a
+         * function tool, and each turn's output items (reasoning included) replayed with the
+         * tool's results, as the API asks of reasoning models that call functions.
+         */
+        private suspend fun chatResponses(
+            baseUrl: String,
+            authHeader: String,
+            model: String,
+            instructions: String,
+            history: List<com.twobits.pricedrop.ui.ask.ChatMessage>,
+            searchStores: (suspend (String) -> String)?,
+        ): String {
+            val input =
+                JsonArray().apply {
+                    history.forEach { msg ->
+                        add(
+                            JsonObject().apply {
+                                addProperty("role", msg.role)
+                                addProperty("content", msg.content)
+                            },
+                        )
+                    }
+                }
+            val system = instructions + if (searchStores != null) STORE_SEARCH_PROMPT else ""
+            repeat(MAX_TOOL_ROUNDS + 1) { round ->
+                val withTools = searchStores != null && round < MAX_TOOL_ROUNDS
+                val reply =
+                    post(
+                        "$baseUrl/v1/responses",
+                        responsesBody(model, system, input, if (withTools) responsesStoreSearchTools() else null),
+                        JsonObject::class.java,
+                        authHeader,
+                        op = "chat",
+                        logType = DebugLogEntryType.AI_CALL,
+                    )
+                val calls = responsesCalls(reply)
+                if (calls.isEmpty() || searchStores == null) return responsesText(reply)
+                reply.getAsJsonArray("output")?.forEach { input.add(it) }
+                calls.forEach { (callId, arguments) ->
+                    val query = storeSearchQuery(arguments)
+                    val result = if (query.isBlank()) "Give a query to search for." else runCatching { searchStores(query) }.getOrElse { "Store search failed: ${it.message}" }
+                    input.add(
+                        JsonObject().apply {
+                            addProperty("type", "function_call_output")
+                            addProperty("call_id", callId)
+                            addProperty("output", result)
+                        },
+                    )
+                }
+            }
+            return ""
+        }
+
+        /** Ask's store search as a Responses API function tool. */
+        private fun responsesStoreSearchTools(): JsonArray =
+            JsonArray().apply {
+                storeSearchTools().forEach { tool ->
+                    val function = tool.asJsonObject.getAsJsonObject("function")
+                    add(
+                        JsonObject().apply {
+                            addProperty("type", "function")
+                            addProperty("name", function.get("name").asString)
+                            addProperty("description", function.get("description").asString)
+                            add("parameters", function.get("parameters"))
+                            addProperty("strict", false)
+                        },
+                    )
+                }
+            }
 
         /** The one tool Ask's model gets: PriceDrop's store search. */
         private fun storeSearchTools(): JsonArray =
@@ -801,6 +877,21 @@ class PriceDropApiClient
                 }
             val selectedModel = providerSettings.getFeatureModel(AiFeature.SEARCH)
             val model = selectedModel.ifBlank { if (isProMode) PRO_CHAT_MODEL else BYOK_CHAT_MODEL }
+            if (!isProMode && usesResponsesApi(model)) {
+                return runCatching {
+                    val input =
+                        JsonArray().apply {
+                            add(
+                                JsonObject().apply {
+                                    addProperty("role", "user")
+                                    addProperty("content", pageContent.take(3_000))
+                                },
+                            )
+                        }
+                    val reply = post("$baseUrl/v1/responses", responsesBody(model, EXTRACT_PRODUCT_PROMPT, input, null), JsonObject::class.java, authHeader, op = "extract-product", logType = DebugLogEntryType.AI_CALL)
+                    productFromJson(responsesText(reply))
+                }.getOrDefault(URL_FALLBACK_TITLE to null)
+            }
             return runCatching {
                 val body =
                     JsonObject().apply {
@@ -837,19 +928,29 @@ class PriceDropApiClient
                         op = "extract-product",
                         logType = DebugLogEntryType.AI_CALL,
                     )
-                val json =
-                    gson.fromJson(
-                        dto.choices
-                            .firstOrNull()
-                            ?.message
-                            ?.content
-                            .orEmpty(),
-                        JsonObject::class.java,
-                    )
-                val title = json["title"]?.asString?.takeIf { it.isNotBlank() } ?: URL_FALLBACK_TITLE
-                val price = json["price"]?.let { runCatching { it.asDouble }.getOrNull() }
-                title to price
+                productFromJson(
+                    dto.choices
+                        .firstOrNull()
+                        ?.message
+                        ?.content
+                        .orEmpty(),
+                )
             }.getOrDefault(URL_FALLBACK_TITLE to null)
+        }
+
+        private fun productFromJson(text: String): Pair<String, Double?> {
+            val json =
+                gson.fromJson(
+                    text
+                        .trim()
+                        .removePrefix("```json")
+                        .removePrefix("```")
+                        .removeSuffix("```"),
+                    JsonObject::class.java,
+                )
+            val title = json["title"]?.asString?.takeIf { it.isNotBlank() } ?: URL_FALLBACK_TITLE
+            val price = json["price"]?.let { runCatching { it.asDouble }.getOrNull() }
+            return title to price
         }
 
         // ---------------------------------------------------------------------------
@@ -957,8 +1058,7 @@ class PriceDropApiClient
                 }
 
                 else -> {
-                    runCatching { gson.fromJson(body, JsonObject::class.java)?.get("error")?.asString }
-                        .getOrNull() ?: "Request failed ($code)."
+                    errorMessage(body)?.let { "Request failed ($code): $it" } ?: "Request failed ($code)."
                 }
             }
 
@@ -970,6 +1070,9 @@ class PriceDropApiClient
             private const val PRO_CHAT_MODEL = "gpt-6-luna"
             private const val BYOK_CHAT_MODEL = "gpt-6-luna"
             private const val MAX_TOOL_ROUNDS = 2
+            private const val EXTRACT_PRODUCT_PROMPT =
+                "Extract the product name and current price from this page content. " +
+                    "Respond with ONLY valid JSON: {\"title\":\"...\",\"price\":number_or_null}"
             private const val STORE_SEARCH_PROMPT =
                 "\n\nYou can search the stores with the search_stores tool. When the user asks where to buy " +
                     "something, for prices or for links, search for the product (use the product named earlier " +
@@ -978,6 +1081,85 @@ class PriceDropApiClient
                     "If the search finds nothing or fails, say so plainly."
         }
     }
+
+/** True for models OpenAI serves on the Responses API only: gpt-5 and gpt-6, as Shelf Snap sends them. */
+internal fun usesResponsesApi(model: String): Boolean = model.startsWith("gpt-5") || model.startsWith("gpt-6")
+
+/** A Responses API request: stateless, reasoning replayed, low effort, room for a short answer. */
+internal fun responsesBody(
+    model: String,
+    instructions: String,
+    input: JsonArray,
+    tools: JsonArray?,
+): JsonObject =
+    JsonObject().apply {
+        addProperty("model", model)
+        addProperty("instructions", instructions)
+        add("input", input.deepCopy())
+        if (tools != null) {
+            add("tools", tools)
+            addProperty("tool_choice", "auto")
+        }
+        addProperty("store", false)
+        add("include", JsonArray().apply { add("reasoning.encrypted_content") })
+        add("reasoning", JsonObject().apply { addProperty("effort", "low") })
+        addProperty("max_output_tokens", 2_000)
+    }
+
+/** The text of a Responses API reply: every output_text part of its message items. */
+internal fun responsesText(root: JsonObject): String =
+    root
+        .getAsJsonArray("output")
+        ?.filter { it.isJsonObject && it.asJsonObject.get("type")?.asString == "message" }
+        ?.flatMap {
+            it.asJsonObject
+                .getAsJsonArray("content")
+                ?.toList()
+                .orEmpty()
+        }?.filter { it.isJsonObject && it.asJsonObject.get("type")?.asString == "output_text" }
+        ?.joinToString("") {
+            it.asJsonObject
+                .get("text")
+                ?.asString
+                .orEmpty()
+        }.orEmpty()
+
+/** Each function call of a Responses API reply: its call id and its arguments' JSON text. */
+internal fun responsesCalls(root: JsonObject): List<Pair<String, String>> =
+    root
+        .getAsJsonArray("output")
+        ?.filter { it.isJsonObject && it.asJsonObject.get("type")?.asString == "function_call" }
+        ?.map {
+            it.asJsonObject
+                .get("call_id")
+                ?.asString
+                .orEmpty() to (it.asJsonObject.get("arguments")?.asString ?: "{}")
+        }.orEmpty()
+
+/**
+ * The error a service gave in its body: OpenAI's `{"error":{"message":…}}`, or a plain
+ * `{"error":"…"}`. It was dropped before, so Ask showed only "Request failed (400)".
+ */
+internal fun errorMessage(body: String): String? =
+    runCatching {
+        val error =
+            com.google.gson.JsonParser
+                .parseString(body)
+                .asJsonObject
+                .get("error")
+        when {
+            error == null || error.isJsonNull -> null
+            error.isJsonPrimitive -> error.asString
+            error.isJsonObject ->
+                error.asJsonObject
+                    .get("message")
+                    ?.takeIf { it.isJsonPrimitive }
+                    ?.asString
+            else -> null
+        }?.trim()?.take(MAX_ERROR_CHARS)?.ifBlank { null }
+    }.getOrNull()
+
+private const val MAX_ERROR_CHARS = 200
 
 /** The query from a search_stores call's arguments, e.g. `{"query":"AirPods Pro 3"}`; blank when absent. */
 internal fun storeSearchQuery(arguments: String?): String =
