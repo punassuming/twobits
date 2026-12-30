@@ -9,6 +9,7 @@ import com.shelfsnap.app.data.remote.PriceResearchResult
 import com.shelfsnap.app.data.remote.PriceResearchService
 import com.shelfsnap.app.data.remote.SearchEvidence
 import com.shelfsnap.app.data.remote.search.PageReaderResolver
+import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.ReaderProvider
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
@@ -162,6 +163,74 @@ class ShelfSnapPriceAgentTest {
                     .tally!!
                     .gone,
             )
+        }
+
+    @Test
+    fun aListingTheSeedAlreadyReadIsNotOpenedAgainAndKeepsItsPagePrice() =
+        runTest {
+            // Rich's Dec 29 run opened an eBay and a Poshmark page twice: the seed had read them.
+            val unpriced = WebSearchResult("Instant Pot Duo 6qt", "https://www.mercari.com/us/item/m7", "", "mercari", null, false)
+            val pageReader = mockk<PageReaderService>(relaxed = true)
+            every { readers.resolve(any()) } returns pageReader
+            val model = Script(call("finish", """{"matches":["e1","e5"],"summary":"ok","confidence":50}"""))
+            val agent = agent(model)
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+                SearchEvidence(
+                    results = seedResults + unpriced,
+                    providerKey = "searchapi",
+                    pageOutcomes = listOf(PageReadOutcome("Mercari", "https://www.mercari.com/us/item/m7", verified = true, pagePrice = 31.0)),
+                )
+
+            val result = agent.research(request().copy(readerProvider = ReaderProvider.IN_APP, readerKey = "in-app"))
+
+            coVerify(exactly = 0) { pageReader.read("https://www.mercari.com/us/item/m7", any(), any()) }
+            val comp = result.research.comps.single { it.sourceUrl == "https://www.mercari.com/us/item/m7" }
+            assertEquals(31.0, comp.price, 0.001)
+        }
+
+    @Test
+    fun aSeedReadThatLeftNoPriceCanBeReadAgain() =
+        runTest {
+            // Codex on #268: the seed keeps page text for a few reads only, so a live read with no
+            // price kept must not block the page from being read again.
+            val unpriced = WebSearchResult("Instant Pot Duo 6qt", "https://www.mercari.com/us/item/m8", "", "mercari", null, false)
+            val pageReader = mockk<PageReaderService>(relaxed = true)
+            coEvery { pageReader.read(any(), any(), any()) } returns "Instant Pot Duo 6qt  Price: \$33.00  Buy now"
+            every { readers.resolve(any()) } returns pageReader
+            val model = Script(call("finish", """{"matches":["e1","e5"],"summary":"ok","confidence":50}"""))
+            val agent = agent(model)
+            coEvery { priceService.gatherSeedEvidence(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+                SearchEvidence(
+                    results = seedResults + unpriced,
+                    providerKey = "searchapi",
+                    pageOutcomes = listOf(PageReadOutcome("Mercari", "https://www.mercari.com/us/item/m8", verified = true)),
+                )
+            every { priceService.confirmedListingRejectionReason(any()) } returns null
+
+            agent.research(request().copy(readerProvider = ReaderProvider.IN_APP, readerKey = "in-app"))
+
+            coVerify(exactly = 1) { pageReader.read("https://www.mercari.com/us/item/m8", any(), any()) }
+        }
+
+    @Test
+    fun theSameListingWithADifferentTrackingTagCountsOnce() =
+        runTest {
+            // Google tags each search's link with its own srsltid; the Dec 29 run counted a
+            // Poshmark listing twice because of it.
+            mercariService.extra =
+                listOf(WebSearchResult("Instant Pot Duo 6 Qt", "https://www.mercari.com/us/item/m1?srsltid=AY6E96abc", "", "mercari", 50.0, true))
+            val model =
+                Script(
+                    call("marketplace_search", """{"platform":"mercari","query":"Instant Pot Duo 6 qt"}"""),
+                    call("finish", """{"matches":["e1","e2","e5"],"summary":"ok","confidence":60}"""),
+                )
+
+            val result = agent(model).research(request())
+
+            assertTrue(model.outputs[0].contains("\"e5\""))
+            assertFalse(model.outputs[0].contains("\"e6\""))
+            assertEquals(3, result.research.comps.size)
+            assertEquals(1, result.research.comps.count { it.sourceUrl.startsWith("https://www.mercari.com/us/item/m1") })
         }
 
     @Test

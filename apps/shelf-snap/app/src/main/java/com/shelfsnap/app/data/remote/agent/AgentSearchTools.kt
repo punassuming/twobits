@@ -13,12 +13,13 @@ import com.shelfsnap.app.data.remote.search.PageReaderService
 import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.cleanResultUrl
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchOnlyMarketplace
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
-import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
+import com.shelfsnap.app.data.remote.search.stripTrackingParams
 import com.shelfsnap.app.data.remote.withBackfilledPlatform
 import com.twobits.agent.AgentTool
 import com.twobits.agent.Evidence
@@ -240,7 +241,7 @@ internal fun parseWorkerResults(body: String): List<WebSearchResult> {
         val r = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
         WebSearchResult(
             title = r.get("title")?.asString.orEmpty(),
-            url = r.get("url")?.asString.orEmpty(),
+            url = stripTrackingParams(r.get("url")?.asString.orEmpty()),
             snippet = r.get("description")?.asString.orEmpty(),
             platformKey = r.get("platform")?.takeIf { it.isJsonPrimitive }?.asString,
             price = r.get("price")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() },
@@ -258,7 +259,7 @@ internal fun parseWorkerResults(body: String): List<WebSearchResult> {
 }
 
 /** Turns a search result into evidence; marketplace keys are filled from the URL when missing. */
-internal fun WebSearchResult.toEvidence(source: String): NewEvidence = toEvidenceAt(source, unwrapSearchRedirect(url))
+internal fun WebSearchResult.toEvidence(source: String): NewEvidence = toEvidenceAt(source, cleanResultUrl(url))
 
 private fun WebSearchResult.toEvidenceAt(
     source: String,
@@ -637,6 +638,11 @@ class ReadPageTool(
         if (!inAppBrowser && (record.platform in SEARCH_ONLY_MARKETPLACES || isSearchOnlyMarketplace(record.url))) {
             // A rule, not a failure: it costs nothing and doesn't count against the reader.
             return ToolOutcome.Skipped("${platformName(record)} pages aren't opened; judge the listing from its title, snippet and price.")
+        }
+        if (record.pageVerified) {
+            // Already read in this run (by the first pass or an earlier read_page): opening it
+            // again shows the same page and spends a read slot.
+            return ToolOutcome.Skipped("That page was already read in this run and is a live listing. Judge it from what it showed.")
         }
         earlierFailedRead(record.url)?.let { earlier ->
             // Rich's Dec 28 run opened three gone Mercari pages and a gone Poshmark page twice.

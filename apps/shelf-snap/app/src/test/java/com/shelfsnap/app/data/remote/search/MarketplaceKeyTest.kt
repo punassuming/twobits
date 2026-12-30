@@ -143,4 +143,21 @@ class MarketplaceKeyTest {
         assertFalse(isSearchOnlyMarketplace("https://www.mercari.com/us/item/m40688750954/"))
         assertEquals("swappa", listingScopeKey("\"Sony\" remote site:swappa.com/listing/view"))
     }
+
+    @Test
+    fun `tracking tags come off a result link and the rest of it stays`() {
+        val posh = "https://poshmark.com/listing/Sony-Remote-6a9eb6e4"
+        assertEquals(posh, stripTrackingParams("$posh?srsltid=AY6E961XSne"))
+        assertEquals("$posh?size=L#top", stripTrackingParams("$posh?utm_source=g&size=L&gclid=x#top"))
+        assertEquals("https://www.ebay.com/itm/1?var=2", stripTrackingParams("https://www.ebay.com/itm/1?_trksid=p1&var=2&_trkparms=a"))
+        assertEquals("https://www.mercari.com/us/item/m1/", stripTrackingParams("https://www.mercari.com/us/item/m1/"))
+        assertEquals("https://example.com/#a?srsltid=x", stripTrackingParams("https://example.com/#a?srsltid=x"))
+        assertEquals(posh, cleanResultUrl("https://www.google.com/url?q=" + java.net.URLEncoder.encode("$posh?srsltid=abc", "UTF-8")))
+    }
+
+    @Test
+    fun `serper results come back without google's tracking tag`() {
+        val json = """{"organic":[{"title":"Sony remote","link":"https://poshmark.com/listing/Sony-Remote-1?srsltid=AY6E96","snippet":"$27"}]}"""
+        assertEquals("https://poshmark.com/listing/Sony-Remote-1", parseSerperResults(json, 5).single().url)
+    }
 }

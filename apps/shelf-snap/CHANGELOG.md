@@ -8,6 +8,10 @@
 
 ### Fixes
 
+**Duplicate listings** — the same listing no longer counts twice in market research:
+* Tracking tags are dropped from search result links
+* Priced pages from the first pass aren't opened again by Deep research
+
 ## 1.35.2 (2026-12-30)
 
 ### Features

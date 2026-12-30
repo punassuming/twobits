@@ -22,6 +22,7 @@ import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.readerOpensPage
+import com.shelfsnap.app.data.remote.search.stripTrackingParams
 import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
@@ -128,6 +129,7 @@ class ShelfSnapPriceAgent
                 )
             val evidence = EvidenceStore()
             seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
+            markSeedReads(evidence, seed.pageOutcomes)
             val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
             if (searchIsDown(seed)) {
                 // Every search failed, even on a second try, so the agent's own searches would
@@ -480,6 +482,29 @@ class ShelfSnapPriceAgent
         ): PageReadOutcome? {
             val earlier = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() }
             return earlier.lastOrNull { it.url == url && !it.verified && it.reason != null && it.reason != NOTHING_READ }
+        }
+
+        /**
+         * Marks each listing the seed's page reads found live, and that has a price, as read, with
+         * the price its page showed, so neither the model nor [readUnpricedMatches] opens it again. Rich's Dec 29 run
+         * opened an eBay and a Poshmark page twice: the seed had read them, but their records
+         * didn't say so.
+         */
+        private fun markSeedReads(
+            evidence: EvidenceStore,
+            reads: List<PageReadOutcome>,
+        ) {
+            val live = reads.filter { it.verified }.associateBy { stripTrackingParams(it.url) }
+            if (live.isEmpty()) return
+            evidence.all().forEach { record ->
+                val read = live[stripTrackingParams(record.url)] ?: return@forEach
+                val price = record.price ?: read.pagePrice?.takeIf { it.isFinite() && it > 0.0 }
+                // Only a read that leaves a price behind counts as done. The seed keeps page text
+                // for a few reads only, and a cloud reader's page price is often in that text
+                // alone, so a record with no price from the read stays open to be read again.
+                if (price == null && singleAmountInText(record) == null) return@forEach
+                evidence.update(record.id) { it.copy(pageVerified = true, price = price) }
+            }
         }
 
         /** True when the seed ran searches and every one failed, even on a second try. */

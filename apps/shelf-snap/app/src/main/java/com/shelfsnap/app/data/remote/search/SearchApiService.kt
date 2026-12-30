@@ -156,7 +156,7 @@ internal fun parseSearchApiResponse(
                     ?: result.string("product_link")
                     ?: result.string("url")
                     ?: return@mapNotNull null
-            val resultUrl = unwrapSearchRedirect(rawUrl)
+            val resultUrl = cleanResultUrl(rawUrl)
             val priceText = result.string("price")
             val price =
                 result.number("extracted_price")
