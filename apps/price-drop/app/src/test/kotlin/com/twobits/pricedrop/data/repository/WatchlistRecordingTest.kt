@@ -103,6 +103,21 @@ class WatchlistRecordingTest {
         }
 
     @Test
+    fun `research unwraps a saved Google redirect and skips Google's own pages`() =
+        runTest {
+            // Codex on #267: a link saved before redirects were unwrapped still reaches the store.
+            val id =
+                db.watchedProductDao().insert(
+                    WatchedProduct(title = "AirPods Pro 3", productUrl = "https://www.google.com/url?q=https%3A%2F%2Fwww.target.com%2Fp%2Fa-1&sa=U"),
+                )
+            coEvery { discovery.discover(any()) } throws IllegalStateException("no search here")
+
+            val urls = repo.researchPages(id)
+
+            assertEquals(listOf("https://www.target.com/p/a-1"), urls)
+        }
+
+    @Test
     fun `a coupon check keeps codes from the coupon sites it could read`() =
         runTest {
             // Rich, Dec 29: search common coupon sites by URL instead of a coupon service.

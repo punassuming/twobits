@@ -27,6 +27,7 @@ import com.twobits.pricedrop.data.research.codesOnPage
 import com.twobits.pricedrop.data.research.couponSitePages
 import com.twobits.pricedrop.data.research.isSearchEnginePage
 import com.twobits.pricedrop.data.research.storeKey
+import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.data.research.watchedPageUrls
@@ -560,12 +561,13 @@ class WatchlistRepository
                     val products = listOfNotNull(matched) + others
                     products.flatMap { resolved ->
                         resolved.offers.map { offer ->
-                            ResearchCandidate(offer.productUrl, resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
+                            ResearchCandidate(storePageUrl(offer.productUrl), resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
                         }
                     }
                 }.getOrDefault(emptyList())
-            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(it.url, product.title, it.effectivePrice) }
-            val current = ResearchCandidate(product.productUrl, product.title, product.currentPrice.takeIf { it > 0.0 })
+            // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
+            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
+            val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
             // A search engine's own page shows no store's price, so it isn't read (Dec 29).
             val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url }).filterNot { isSearchEnginePage(it) }
             val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
