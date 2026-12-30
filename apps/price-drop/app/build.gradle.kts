@@ -27,8 +27,8 @@ android {
         applicationId = "com.twobits.pricedrop"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26004
-        versionName = "0.26.4"
+        versionCode = 26005
+        versionName = "0.26.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
