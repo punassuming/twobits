@@ -11,6 +11,8 @@
 
 ### Improvements
 
+**Builds** — builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
+
 **Ask searches the stores** — with your own OpenAI key, Ask can look up a product's current prices and store links with PriceDrop's own search, instead of saying it can't
 
 **Tracking rules** — the dialogs suggest values:

@@ -302,9 +302,11 @@ fun ProductDetailScreen(
                     if (suggestions.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             suggestions.forEach { suggestion ->
+                                // A dot decimal whatever the phone's language: Save reads it with toDoubleOrNull (Codex on #267).
+                                val value = String.format(java.util.Locale.US, "%.2f", suggestion.price)
                                 FilterChip(
-                                    selected = input == "%.2f".format(suggestion.price),
-                                    onClick = { input = "%.2f".format(suggestion.price) },
+                                    selected = input == value,
+                                    onClick = { input = value },
                                     label = { Text("${suggestion.label} $%.2f".format(suggestion.price)) },
                                 )
                             }

@@ -54,8 +54,9 @@ fun titleIsAboutProduct(
     if (wanted.size < 2) return true
     val have = wordsOf(pageTitle).toSet()
     // A different number in the title is another generation or size: "AirPods Pro 2" for a Pro 3.
-    val wantedNumbers = wanted.filter { it.all(Char::isDigit) }.toSet()
-    val pageNumbers = have.filter { it.all(Char::isDigit) }.toSet()
+    // "3rd" counts as 3; a year like 2025 says nothing about the generation (Codex on #267).
+    val wantedNumbers = wanted.filter { it.all(Char::isDigit) && !isYear(it) }.toSet()
+    val pageNumbers = have.filter { it.all(Char::isDigit) && !isYear(it) }.toSet()
     if (wantedNumbers.isNotEmpty() && pageNumbers.isNotEmpty() && wantedNumbers.none { it in pageNumbers }) return false
     return wanted.count { it in have } >= 2
 }
@@ -65,10 +66,13 @@ internal fun wordsOf(text: String): List<String> =
     text
         .lowercase()
         .split(Regex("[^a-z0-9]+"))
+        .map { ORDINAL.matchEntire(it)?.groupValues?.get(1) ?: it }
         .filter { it.length >= MIN_WORD_CHARS || it.any(Char::isDigit) }
         .filter { it !in STOP_WORDS }
         .map { if (it.length > MIN_WORD_CHARS && it.endsWith('s') && !it.endsWith("ss")) it.dropLast(1) else it }
         .distinct()
+
+private fun isYear(number: String): Boolean = number.length == YEAR_DIGITS && number.toInt() in FIRST_YEAR..LAST_YEAR
 
 private fun alnum(text: String): String = text.lowercase().replace(Regex("[^a-z0-9]"), "")
 
@@ -78,3 +82,7 @@ private val GOOGLE_HOST = Regex("""(.+\.)?google\.[a-z.]+""")
 private val STOP_WORDS = setOf("the", "and", "for", "with", "new", "gen", "generation", "pack", "inch", "black", "white", "edition")
 private const val MIN_MODEL_CHARS = 3
 private const val MIN_WORD_CHARS = 3
+private const val YEAR_DIGITS = 4
+private const val FIRST_YEAR = 1990
+private const val LAST_YEAR = 2099
+private val ORDINAL = Regex("""(\d+)(st|nd|rd|th)""")

@@ -24,6 +24,9 @@ class SearchResultPagesTest {
         assertTrue(titleIsAboutProduct("AirPod pros gen 3", airpods))
         assertFalse(titleIsAboutProduct("RIDGID Pro Gear System 22 in. Tool Bag", airpods))
         assertFalse(titleIsAboutProduct("Apple AirPods Pro 2", airpods))
+        // Codex on #267: an ordinal generation counts, and a year isn't a generation.
+        assertTrue(titleIsAboutProduct("Apple AirPods Pro (3rd Generation) 2025", airpods))
+        assertFalse(titleIsAboutProduct("Apple AirPods Pro (2nd Generation) 2025", airpods))
         assertTrue(titleIsAboutProduct("", airpods))
         assertTrue(titleIsAboutProduct("Sony WH1000XM5", WatchedProduct(title = "Headphones", model = "WH-1000XM5")))
     }
