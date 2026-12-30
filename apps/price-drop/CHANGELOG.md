@@ -4,21 +4,25 @@
 
 ### Features
 
-**Share research details** — after research or Deep research, a link under the tray shares the whole run as one file:
-* every search with each service's answer and each result kept or left out, with why
-* each page read with how long it took, what the reader found on it and where the price came from, or why it found none
-* what Deep research's AI decided about each result and why, and what the run saved
-* each page read and each run also shows in Debug info's log, so a shared debug log includes them
+**Research details** — after a research run, a link under the tray shares it as one file:
+* each search, with every service's answer
+* each result kept or left out, and why
+* each page read: its time, price and where it came from
+* the AI's decisions and what the run saved
 
 ### Improvements
 
-**Research saves the prices it reads** — research and Deep research save each price they read on a store page about this product under Other sellers, marked as read by research and when; a check keeps them, and the next research run replaces them
+**Research saves prices** — prices read on store pages show under Other sellers:
+* marked as read by research, with when
+* checks keep them; the next research run replaces them
+* each page and run also shows in Debug info's log
 
 ### Fixes
 
-**Store pages showed no price** — research read Best Buy's and Target's AirPods Pro 3 pages as "no price on the page" though both showed $199.99:
-* the reader took prices only from a page's hidden data; it now also reads the price the page shows, the largest dollar amount near its heading, even when it's split as $, 199 and a raised 99
-* struck-out prices, hidden text, instalments shown smaller and amounts far from the heading aren't taken
+**Store page prices** — Best Buy and Target pages showing $199.99 read as having no price:
+* the reader now reads the price a page shows, near its heading
+* a price split as $, 199 and a raised 99 counts
+* struck-out, hidden and smaller prices aren't taken
 
 ## 0.26.1 (2026-12-30)
 

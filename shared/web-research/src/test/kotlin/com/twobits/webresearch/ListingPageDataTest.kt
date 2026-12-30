@@ -46,6 +46,22 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun whereTheOffersDisagreeAShownPriceCountsOnlyWhenItIsOneOfThem() {
+        // Codex on #269: a $9 to $40 range must not become a $9 listing because "$9" is prominent.
+        val range = """{"@type":"Product","name":"Tee","offers":{"@type":"AggregateOffer","lowPrice":"9.00","highPrice":"40.00","priceCurrency":"USD"}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(range), shown = "12.00")).price)
+        // New and open-box offers at two prices: the price the page shows is the new one.
+        val newAndOpenBox =
+            """{"@type":"Product","name":"AirPods Pro 3","offers":[""" +
+                """{"@type":"Offer","price":"199.99","priceCurrency":"USD","itemCondition":"https://schema.org/NewCondition"},""" +
+                """{"@type":"Offer","price":"169.99","priceCurrency":"USD","itemCondition":"https://schema.org/UsedCondition"}]}"""
+        val data = parseListingPage(page(jsonld = listOf(newAndOpenBox), shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals(PriceSource.SHOWN, data.priceFrom)
+        assertNull(parseListingPage(page(jsonld = listOf(newAndOpenBox), shown = "50.00")).price)
+    }
+
+    @Test
     fun aShownPriceThatIsNoNumberIsLeftOut() {
         val data = parseListingPage(page(shown = "free"))
         assertNull(data.price)

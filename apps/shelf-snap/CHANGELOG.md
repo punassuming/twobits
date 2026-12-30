@@ -8,7 +8,9 @@
 
 ### Fixes
 
-**Listing pages with no price in their data** — the app's research browser now reads the price a page shows, the largest dollar amount near its heading, even when it's split as $, 199 and a raised 99, when the page's hidden data gives none; struck-out prices and hidden text aren't taken
+**Listing page prices** — the research browser reads the price a page shows:
+* used when the page's hidden data gives no price
+* struck-out and hidden prices aren't taken
 
 ## 1.35.1 (2026-12-30)
 

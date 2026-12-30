@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.Locale
+import kotlin.math.abs
 
 /*
  * What the in-app browser pulls out of a listing page, and the reader text built from it.
@@ -146,7 +147,16 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
     // No price in the page's data: the price the page shows, the largest dollar amount near its
     // heading. Best Buy's AirPods Pro 3 page showed $199.99 with no price in its data, so the
     // reader said "no price on the page" (Rich's Dec 30 run).
-    val shownPrice = if (structuredPrice == null) shownPrice(obj) else null
+    // Where the listing's own offers disagree (a range, several offers), a shown price counts only
+    // when it is one of their prices, so prominent text can't stand in for a range (Codex on #269).
+    val shownPrice =
+        if (structuredPrice == null) {
+            shownPrice(obj)?.takeIf { shown ->
+                product?.ambiguousPrice != true || product.offerPrices.any { abs(it - shown) < PRICE_MATCH_TOLERANCE }
+            }
+        } else {
+            null
+        }
     // No structured price and no offers at all: the dollar line under the listing's title.
     val textPrice = if (structuredPrice == null && shownPrice == null && offers.isEmpty()) priceUnderTitle(text, title) else null
     val pagePrice = shownPrice ?: textPrice
@@ -302,6 +312,8 @@ private data class ProductOffer(
     val availability: String?,
     /** The listing's own offers gave prices that disagree (several offers, a range): no price. */
     val ambiguousPrice: Boolean = false,
+    /** Every price the listing's own offers give, a range's ends included. */
+    val offerPrices: List<Double> = emptyList(),
 )
 
 /** Every Product (or bare Offer) in one JSON-LD script, including inside `@graph` and arrays. */
@@ -346,6 +358,7 @@ private fun productOf(obj: JsonObject): ProductOffer {
             (offer != null && priceOf(offer) == null && specs != null && specs.isJsonArray && specs.asJsonArray.size() > 1)
     return ProductOffer(
         ambiguousPrice = ambiguous,
+        offerPrices = offerPricesOf(offers, 0),
         title = obj.get("name").stringOrNull()?.takeIf { it.isNotBlank() },
         price = offer?.let { priceOf(it) }?.first,
         currency = offer?.let { priceOf(it) }?.second,
@@ -362,6 +375,24 @@ private fun offerOnly(obj: JsonObject): ProductOffer =
         condition = conditionWord(obj.get("itemCondition").stringOrNull()),
         availability = availabilityWord(obj.get("availability").stringOrNull()),
     )
+
+/** Every price in `offers`: each offer's, an AggregateOffer's low and high, and its own offers'. */
+private fun offerPricesOf(
+    element: JsonElement?,
+    depth: Int,
+): List<Double> =
+    when {
+        element == null || depth > MAX_JSONLD_DEPTH -> emptyList()
+        element.isJsonArray -> element.asJsonArray.flatMap { offerPricesOf(it, depth + 1) }
+        element.isJsonObject -> {
+            val obj = element.asJsonObject
+            listOfNotNull(
+                priceOf(obj)?.first,
+                priceNumber(obj.get("highPrice").stringOrNull()),
+            ) + offerPricesOf(obj.get("offers"), depth + 1)
+        }
+        else -> emptyList()
+    }
 
 /** `offers` can be one Offer, a list, or an AggregateOffer with a single price. */
 private fun firstOffer(element: JsonElement?): JsonObject? =
@@ -465,6 +496,7 @@ private fun JsonArray?.orEmpty(): List<JsonElement> = this?.toList().orEmpty()
 
 private val PRICE_NUMBER = Regex("""\d+(?:\.\d+)?""")
 private const val MAX_JSONLD_DEPTH = 6
+private const val PRICE_MATCH_TOLERANCE = 0.005
 private const val MAX_CONDITION_CHARS = 40
 
 /**
@@ -517,6 +549,24 @@ const val LISTING_EXTRACT_SCRIPT = """
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'OPTION' || tag === 'TEMPLATE') continue;
         runs.push({ t: t, el: holder });
       }
+      // Cents in a run of their own count only when they are set as the price's cents: raised
+      // (sup, vertical-align) or alone with the price in a small container, never a review count
+      // or a quantity that happens to follow it (Codex on #269).
+      var centsOf = function (parts, at) {
+        if (at >= runs.length) return null;
+        var c = runs[at].t.match(cents);
+        if (!c) return null;
+        var el = runs[at].el;
+        var align = getComputedStyle(el).verticalAlign || '';
+        if (el.tagName === 'SUP' || align === 'super' || align === 'top' || align === 'text-top') return c[1];
+        var want = parts.join('').replace(/\s/g, '') + runs[at].t;
+        for (var a = runs[at - 1].el, k = 0; a && a !== body && k < 3; a = a.parentElement, k++) {
+          if (!a.contains(el)) continue;
+          var have = (a.textContent || '').replace(/\s/g, '');
+          return have === want ? c[1] : null;
+        }
+        return null;
+      };
       var whole = /^\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/;
       var dollars = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/;
       var cents = /^\.?(\d{2})$/;
@@ -529,13 +579,15 @@ const val LISTING_EXTRACT_SCRIPT = """
           main = runs[i].el;
           value = whole0[1] + (whole0[2] ? '.' + whole0[2] : '');
           // "$199" with its cents after it, as a superscript.
-          if (!whole0[2] && i + 1 < runs.length && cents.test(runs[i + 1].t)) value += '.' + runs[i + 1].t.match(cents)[1];
+          var c1 = whole0[2] ? null : centsOf([runs[i].t], i + 1);
+          if (c1) value += '.' + c1;
         } else if (runs[i].t === '$' && i + 1 < runs.length) {
           var d = runs[i + 1].t.match(dollars);
           if (!d) continue;
           main = runs[i + 1].el;
           value = d[1] + (d[2] ? '.' + d[2] : '');
-          if (!d[2] && i + 2 < runs.length && cents.test(runs[i + 2].t)) value += '.' + runs[i + 2].t.match(cents)[1];
+          var c2 = d[2] ? null : centsOf([runs[i].t, runs[i + 1].t], i + 2);
+          if (c2) value += '.' + c2;
         } else {
           continue;
         }

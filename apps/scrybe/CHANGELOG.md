@@ -6,7 +6,7 @@
 
 ### Improvements
 
-* the shared research browser that PriceDrop and Shelf Snap use also reads the price a page shows; Scrybe doesn't use it, so nothing changes in Scrybe
+* the research browser shared with PriceDrop and Shelf Snap reads the price a page shows; Scrybe doesn't use it, so nothing changes here
 
 ### Fixes
 
