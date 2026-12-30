@@ -555,9 +555,7 @@ class WatchlistRepository
                     // offered three RIDGID tool-bag pages (Dec 29).
                     val others =
                         discovery.products.filter { other ->
-                            other !== matched &&
-                                other.assessment.classification != MatchClassification.UNRELATED &&
-                                titleIsAboutProduct(other.candidate.title, product)
+                            other !== matched && isResearchResult(other.assessment.classification, other.candidate.title, product)
                         }
                     val products = listOfNotNull(matched) + others
                     products.flatMap { resolved ->
@@ -873,6 +871,22 @@ data class ProductSearchOutcome(
     val closeMatchesOnly: Boolean = false,
     val problem: SearchProblem? = null,
 )
+
+/**
+ * True when a search result's pages belong in research: an exact or high-confidence match, as an
+ * approved equivalent model number is, whatever its title (Codex on #267); a possible variant only
+ * when its title is about the product; an unrelated result never.
+ */
+internal fun isResearchResult(
+    classification: MatchClassification,
+    title: String,
+    product: WatchedProduct,
+): Boolean =
+    when (classification) {
+        MatchClassification.EXACT, MatchClassification.HIGH_CONFIDENCE -> true
+        MatchClassification.POSSIBLE_VARIANT -> titleIsAboutProduct(title, product)
+        MatchClassification.UNRELATED -> false
+    }
 
 /** Why a search by name came back empty, other than nothing matching. */
 sealed interface SearchProblem {

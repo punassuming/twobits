@@ -6,7 +6,7 @@
 
 ### Improvements
 
-**Builds** — builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
+* builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
 
 ### Fixes
 
