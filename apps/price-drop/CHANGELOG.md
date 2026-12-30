@@ -4,9 +4,27 @@
 
 ### Features
 
+**Research details** — after a research run, a link under the tray shares it as one file:
+* each search, with every service's answer
+* each result kept or left out, and why
+* each page read: its time, price and where it came from
+* the AI's decisions and what the run saved
+
 ### Improvements
 
+**Research saves prices** — prices read on store pages show under Other sellers:
+* marked as read by research, with when
+* checks keep them; the next research run replaces them
+* watching such a page hands its price to the checks
+* each page and run also shows in Debug info's log
+
 ### Fixes
+
+**Store page prices** — Best Buy and Target pages showing $199.99 read as having no price:
+* the reader now reads the price a page shows, near its heading
+* a price split as $, 199 and a raised 99 counts
+* struck-out, hidden and smaller prices aren't taken
+* a page that names another currency isn't read as dollars
 
 ## 0.26.1 (2026-12-30)
 

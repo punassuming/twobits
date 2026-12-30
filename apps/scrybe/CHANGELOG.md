@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* the research browser shared with PriceDrop and Shelf Snap reads the price a page shows; Scrybe doesn't use that browser, so nothing changes here
+
 ### Fixes
 
 ## 1.56.1 (2026-12-30)

@@ -49,3 +49,9 @@ fun LoadedPage.usdPrice(): Double? {
 
 /** The `source` of a watch that follows one page: its price is read from that page. */
 const val PAGE_SOURCE = "page"
+
+/**
+ * The `source` of an offer a research run read from a store's own page (Dec 30): shown under Other
+ * sellers with when it was seen, kept through checks, and replaced when research reads that page again.
+ */
+const val RESEARCH_SOURCE = "research"

@@ -8,6 +8,11 @@
 
 ### Fixes
 
+**Listing page prices** — the research browser reads the price a page shows:
+* used when the page's hidden data gives no price
+* struck-out and hidden prices aren't taken
+* a page that names another currency keeps it
+
 ## 1.35.1 (2026-12-30)
 
 ### Features

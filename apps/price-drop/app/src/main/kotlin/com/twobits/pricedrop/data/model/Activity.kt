@@ -16,6 +16,9 @@ enum class ActivityType(
 
     /** A check that found no price for this item at its store; history is left alone. */
     CHECK_MISSED("check_missed"),
+
+    /** Research read this item's price on store pages and saved it under Other sellers (Dec 30). */
+    RESEARCHED("researched"),
     ;
 
     companion object {

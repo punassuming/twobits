@@ -15,6 +15,7 @@ class ListingPageDataTest {
         meta: Map<String, String> = emptyMap(),
         title: String = "Page",
         text: String = "Listing text",
+        shown: String? = null,
     ): String =
         JsonObject()
             .apply {
@@ -22,7 +23,73 @@ class ListingPageDataTest {
                 add("jsonld", JsonArray().apply { jsonld.forEach { add(it) } })
                 add("meta", JsonObject().apply { meta.forEach { (k, v) -> addProperty(k, v) } })
                 addProperty("text", text)
+                shown?.let { add("shown", JsonObject().apply { addProperty("price", it) }) }
             }.toString()
+
+    @Test
+    fun priceShownOnThePageCountsWhenItsDataHasNone() {
+        // Rich's Dec 30 run: Best Buy's AirPods Pro 3 page showed $199.99 with no price in its data.
+        val ld = """{"@context":"https://schema.org","@type":"Product","name":"Apple - AirPods Pro 3"}"""
+        val data = parseListingPage(page(jsonld = listOf(ld), text = "Apple - AirPods Pro 3\nModel: MFHP4LL/A\n4.8 (13,825)\n$199\n99\nSave $50", shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals("USD", data.currency)
+        assertEquals(PriceSource.SHOWN, data.priceFrom)
+    }
+
+    @Test
+    fun pageDataPriceWinsOverTheShownPrice() {
+        val ld = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","price":"18.00","priceCurrency":"USD"}}"""
+        val data = parseListingPage(page(jsonld = listOf(ld), shown = "50.00"))
+        assertEquals(18.0, data.price!!, 0.001)
+        assertEquals(PriceSource.LISTING_DATA, data.priceFrom)
+        assertTrue(describeListingPage(page(jsonld = listOf(ld), shown = "50.00")).contains("price \$18.00 from ${PriceSource.LISTING_DATA}"))
+    }
+
+    @Test
+    fun whereTheOffersDisagreeAShownPriceCountsOnlyWhenItIsOneOfThem() {
+        // Codex on #269: a $9 to $40 range must not become a $9 listing because "$9" is prominent.
+        val range = """{"@type":"Product","name":"Tee","offers":{"@type":"AggregateOffer","lowPrice":"9.00","highPrice":"40.00","priceCurrency":"USD"}}"""
+        assertNull(parseListingPage(page(jsonld = listOf(range), shown = "12.00")).price)
+        // New and open-box offers at two prices: the price the page shows is the new one.
+        val newAndOpenBox =
+            """{"@type":"Product","name":"AirPods Pro 3","offers":[""" +
+                """{"@type":"Offer","price":"199.99","priceCurrency":"USD","itemCondition":"https://schema.org/NewCondition"},""" +
+                """{"@type":"Offer","price":"169.99","priceCurrency":"USD","itemCondition":"https://schema.org/UsedCondition"}]}"""
+        val data = parseListingPage(page(jsonld = listOf(newAndOpenBox), shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals(PriceSource.SHOWN, data.priceFrom)
+        assertNull(parseListingPage(page(jsonld = listOf(newAndOpenBox), shown = "50.00")).price)
+    }
+
+    @Test
+    fun aShownPriceKeepsThePagesOwnCurrency() {
+        // Codex on #269: a Canadian page's "$199.99" isn't US dollars.
+        val data = parseListingPage(page(meta = mapOf("product:price:currency" to "CAD"), shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals("CAD", data.currency)
+    }
+
+    @Test
+    fun aShownPriceThatIsNoNumberIsLeftOut() {
+        val data = parseListingPage(page(shown = "free"))
+        assertNull(data.price)
+        assertNull(data.priceFrom)
+    }
+
+    @Test
+    fun aMalformedShownValueDoesNotLoseTheRestOfThePage() {
+        val json =
+            JsonObject()
+                .apply {
+                    addProperty("title", "Remote")
+                    add("meta", JsonObject().apply { addProperty("og:price:amount", "12.50") })
+                    addProperty("text", "Remote")
+                    addProperty("shown", "199.99")
+                }.toString()
+        val data = parseListingPage(json)
+        assertEquals(12.5, data.price!!, 0.001)
+        assertEquals(PriceSource.META_TAGS, data.priceFrom)
+    }
 
     @Test
     fun productOfferGivesPriceConditionAndStatus() {

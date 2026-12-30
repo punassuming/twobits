@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,7 @@ import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
+import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.pricedrop.ui.watch.ProductThumb
@@ -89,6 +91,7 @@ import com.twobits.webresearch.ResearchTabState
 import com.twobits.webresearch.ResearchTraySection
 import com.twobits.webresearch.ResearchTrayText
 import com.twobits.webresearch.researchTabLabel
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -156,6 +159,7 @@ fun ProductDetailScreen(
         }
         val product = uiState.product ?: return@Scaffold
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
 
         LazyColumn(
             modifier =
@@ -183,6 +187,7 @@ fun ProductDetailScreen(
                     onOpen = { openResearchTab = it },
                     onWatch = { viewModel.watchPage(productId, it) },
                     onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
+                    onShareDetails = { shareResearchRun(context, viewModel, productId, scope) },
                 )
             }
             if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
@@ -603,6 +608,8 @@ private fun OfferRow(
                 )
                 val shippingLine =
                     when {
+                        // Research read this from the store's own page; checks don't read it again.
+                        offer.source == RESEARCH_SOURCE -> "Read on the store's page by research ${relativeTime(offer.lastCheckedAt)}"
                         !offer.shippingKnown -> "Shipping not shown, price excludes it"
                         offer.shipping > 0.0 -> "+ ${fmt.format(offer.shipping)} shipping"
                         else -> "Free shipping"
@@ -906,6 +913,7 @@ private fun ActivityRow(entry: Activity) {
             ActivityType.ALERT_SENT -> "Alert sent"
             ActivityType.OPENED -> "Opened"
             ActivityType.CHECK_MISSED -> "No price this check"
+            ActivityType.RESEARCHED -> "Research found prices"
         }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1006,6 +1014,7 @@ private fun ResearchPricesSection(
     onOpen: (ResearchTab) -> Unit,
     onWatch: (ResearchTab) -> Unit,
     onStopWatching: (String) -> Unit,
+    onShareDetails: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
@@ -1039,5 +1048,32 @@ private fun ResearchPricesSection(
         uiState.researchMessage?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
+        // Every search, page read and decision of the last run, as a file to send (Rich, Dec 30).
+        if (uiState.hasResearchRun && !uiState.isResearching) {
+            TextButton(onClick = onShareDetails) { Text("Share research details") }
+        }
+    }
+}
+
+/** Shares the product's last research run as a JSON file, through the share sheet. */
+private fun shareResearchRun(
+    context: android.content.Context,
+    viewModel: ProductDetailViewModel,
+    productId: Long,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    scope.launch {
+        val file = viewModel.researchExport(productId, context.cacheDir) ?: return@launch
+        val uri =
+            androidx.core.content.FileProvider
+                .getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, file.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        context.startActivity(Intent.createChooser(intent, "Share research details"))
     }
 }

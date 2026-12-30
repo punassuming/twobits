@@ -49,6 +49,8 @@ class PriceResearchAgentTest {
         assertTrue(byUrl.getValue("https://www.target.com/p/2").canAdd)
         // Matches first, cheapest first.
         assertEquals("https://www.target.com/p/2", outcome.tabs.first().url)
+        // Every match with a page price can be saved, cheapest first; the snippet-only one can't.
+        assertEquals(listOf("https://www.target.com/p/2", "https://www.bestbuy.com/p/1"), outcome.matches.map { it.url })
     }
 
     @Test
