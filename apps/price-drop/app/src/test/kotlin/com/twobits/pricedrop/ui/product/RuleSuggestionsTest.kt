@@ -43,4 +43,13 @@ class RuleSuggestionsTest {
         assertEquals(ResearchTabState.PRICED, tabs[1].state)
         assertEquals("1 of 2 pages showed this product's price. 1 page was another product.", researchSummary(tabs))
     }
+
+    @Test
+    fun aPageForAnApprovedEquivalentModelIsNotSetAside() {
+        // Codex on #267.
+        val drive = WatchedProduct(title = "Western Digital WD40EFPX", equivalentPartNumbers = "WD40EFZZ")
+        val page = LoadedPage("https://www.bestbuy.com/p/1", ListingPageData(title = "WD Red Plus WD40EFZZ", price = 99.0, currency = "USD"), null, null, "")
+
+        assertEquals(ResearchTabState.PRICED, researchTabFor(page.url, page, emptySet(), drive).state)
+    }
 }

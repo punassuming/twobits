@@ -37,7 +37,8 @@ private fun isSearchEngineHost(host: String?): Boolean {
 }
 
 /**
- * True when a page's title is about [product]: it names the product's model, or shares at least
+ * True when a page's title is about [product]: it names the product's model, part number or an
+ * approved equivalent, or shares at least
  * two of its title's words ("Apple AirPods Pro 3" for "Airpod Pro Gen 3", not "RIDGID Pro Gear
  * System"), and no number that differs from the product's ("AirPods Pro 2" for a Pro 3). A
  * title with nothing to compare, or a product with fewer than two words, passes.
@@ -48,8 +49,9 @@ fun titleIsAboutProduct(
 ): Boolean {
     val pageTitle = title?.trim().orEmpty()
     if (pageTitle.isEmpty()) return true
-    val model = alnum(product.model)
-    if (model.length >= MIN_MODEL_CHARS && alnum(pageTitle).contains(model)) return true
+    // The product's model, part number or an approved equivalent in the title settles it (Codex on #267).
+    val identifiers = (listOf(product.model, product.manufacturerPartNumber) + product.equivalentPartNumbers.split(',')).map { alnum(it) }
+    if (identifiers.any { it.length >= MIN_MODEL_CHARS && alnum(pageTitle).contains(it) }) return true
     val wanted = wordsOf(product.title)
     if (wanted.size < 2) return true
     val have = wordsOf(pageTitle).toSet()
