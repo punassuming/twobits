@@ -12,7 +12,8 @@
 
 ### Improvements
 
-**Search stand-ins** — when every search service fails, a saved one that's off takes over
+**Search stand-ins** — when every search service fails, a saved one that's off takes over:
+* store engines with nothing to search no longer count as answering
 
 ### Fixes
 

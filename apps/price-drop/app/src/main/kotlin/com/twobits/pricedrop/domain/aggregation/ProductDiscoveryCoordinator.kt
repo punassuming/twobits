@@ -39,13 +39,13 @@ class ProductDiscoveryCoordinator
     ) {
         suspend fun discover(request: ProductSearchRequest): ProductDiscoveryResult =
             coroutineScope {
-                val providers = registry.searchProviders()
+                val providers = registry.searchProviders().filter { it.appliesTo(request) }
                 val first = runProviders(providers, request)
                 // Every service that is on failed (a used-up SearchAPI quota on Rich's Dec 30 run):
                 // any other service with a key saved takes over before Search gives up.
                 val outcomes =
                     if (providers.isNotEmpty() && first.none { it.answered }) {
-                        val fallback = registry.fallbackSearchProviders().filterNot { it in providers }
+                        val fallback = registry.fallbackSearchProviders().filter { it.appliesTo(request) && it !in providers }
                         first + runProviders(fallback, request)
                     } else {
                         first
