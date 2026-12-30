@@ -10,8 +10,10 @@ import com.twobits.pricedrop.data.model.ActivityType
 import com.twobits.pricedrop.data.model.PriceEvent
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
+import com.twobits.pricedrop.data.research.CouponSite
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.couponSitePages
 import com.twobits.pricedrop.di.migratePriceDrop6To7
 import com.twobits.pricedrop.di.migratePriceDrop7To8
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
@@ -98,6 +100,56 @@ class WatchlistRecordingTest {
             val activity = db.activityDao().observeForProduct(id).first()
             assertEquals(1, activity.count { it.type == ActivityType.CHECK_MISSED.value })
             assertEquals(0.0, db.watchedProductDao().getById(id)!!.currentPrice, 0.001)
+        }
+
+    @Test
+    fun `a coupon check keeps codes from the coupon sites it could read`() =
+        runTest {
+            // Rich, Dec 29: search common coupon sites by URL instead of a coupon service.
+            val product = WatchedProduct(title = "Dowinx B61A Gaming Chair", productUrl = "https://www.newegg.com/p/1")
+            val id = db.watchedProductDao().insert(product)
+            repo.addManualCoupon(id, "MYCODE", "")
+            val dealnews = couponSitePages(product).first { it.site == CouponSite.DEALNEWS }.url
+            pages[dealnews] = LoadedPage(dealnews, ListingPageData(text = "Dowinx B61A Gaming Chair for $103 with code AK13"), 200, null, "")
+
+            repo.fetchCoupons(id, product.title)
+
+            val coupons = db.couponDao().getForProduct(id)
+            assertEquals(setOf("MYCODE", "AK13"), coupons.map { it.code }.toSet())
+            assertEquals("site:dealnews", coupons.first { it.code == "AK13" }.source)
+
+            // A later check that reads only an error page (Codex on #266), or nothing, keeps what the last one found.
+            pages[dealnews] = LoadedPage(dealnews, ListingPageData(text = "Too many requests"), 429, null, "")
+            repo.fetchCoupons(id, product.title)
+            assertEquals(
+                setOf("MYCODE", "AK13"),
+                db
+                    .couponDao()
+                    .getForProduct(id)
+                    .map { it.code }
+                    .toSet(),
+            )
+            pages.clear()
+            repo.fetchCoupons(id, product.title)
+            assertEquals(
+                setOf("MYCODE", "AK13"),
+                db
+                    .couponDao()
+                    .getForProduct(id)
+                    .map { it.code }
+                    .toSet(),
+            )
+
+            // Search-result promotions are replaced on each offer refresh; coupon-site codes stay.
+            db.couponDao().deleteProviderPromotions(id)
+            assertEquals(
+                setOf("MYCODE", "AK13"),
+                db
+                    .couponDao()
+                    .getForProduct(id)
+                    .map { it.code }
+                    .toSet(),
+            )
         }
 
     @Test
