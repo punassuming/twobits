@@ -28,6 +28,8 @@ class SearchResultPagesTest {
         assertTrue(titleIsAboutProduct("Apple AirPods Pro (3rd Generation) 2025", airpods))
         assertFalse(titleIsAboutProduct("Apple AirPods Pro (2nd Generation) 2025", airpods))
         assertTrue(titleIsAboutProduct("", airpods))
+        // Codex on #267: the same model number written without its dash.
+        assertTrue(titleIsAboutProduct("Sony WH1000XM5 Wireless Noise Cancelling Headphones", WatchedProduct(title = "Sony WH-1000XM5")))
         assertTrue(titleIsAboutProduct("Sony WH1000XM5", WatchedProduct(title = "Headphones", model = "WH-1000XM5")))
     }
 }

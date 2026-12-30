@@ -58,7 +58,10 @@ fun titleIsAboutProduct(
     val wantedNumbers = wanted.filter { it.all(Char::isDigit) && !isYear(it) }.toSet()
     val pageNumbers = have.filter { it.all(Char::isDigit) && !isYear(it) }.toSet()
     if (wantedNumbers.isNotEmpty() && pageNumbers.isNotEmpty() && wantedNumbers.none { it in pageNumbers }) return false
-    return wanted.count { it in have } >= 2
+    // A model-like word counts when the page has it with other punctuation: "WH-1000XM5" in a
+    // title that writes "WH1000XM5" (Codex on #267).
+    val pageAlnum = alnum(pageTitle)
+    return wanted.count { word -> word in have || (word.any(Char::isDigit) && word.any(Char::isLetter) && pageAlnum.contains(word)) } >= 2
 }
 
 /** Lower-case words of three or more letters or digits, with a plural's final s dropped. */
