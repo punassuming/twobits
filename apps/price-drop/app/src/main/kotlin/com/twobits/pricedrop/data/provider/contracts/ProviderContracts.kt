@@ -69,6 +69,9 @@ sealed interface ProviderResult<out T> {
 interface ProductSearchProvider {
     val descriptor: ProviderDescriptor
 
+    /** False when this service has nothing to do for [request]; it is then not run at all. */
+    fun appliesTo(request: ProductSearchRequest): Boolean = true
+
     suspend fun search(request: ProductSearchRequest): ProviderResult<List<ProductCandidate>>
 }
 

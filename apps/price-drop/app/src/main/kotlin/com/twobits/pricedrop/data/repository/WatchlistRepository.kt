@@ -25,9 +25,12 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchSearchNote
+import com.twobits.pricedrop.data.research.StoreQueryNote
+import com.twobits.pricedrop.data.research.StoreWebSearch
 import com.twobits.pricedrop.data.research.cheapestPage
 import com.twobits.pricedrop.data.research.codesOnPage
 import com.twobits.pricedrop.data.research.couponSitePages
+import com.twobits.pricedrop.data.research.interleave
 import com.twobits.pricedrop.data.research.isSearchEnginePage
 import com.twobits.pricedrop.data.research.storeKey
 import com.twobits.pricedrop.data.research.storePageUrl
@@ -127,6 +130,18 @@ internal fun researchSearchNote(
 
 private const val MAX_LOGGED_RESULTS = 30
 
+/** A store web search's query for the debug export. */
+internal fun StoreQueryNote.toSearchNote(): ResearchSearchNote =
+    ResearchSearchNote(
+        by = "web",
+        query = query,
+        services = listOfNotNull(service?.let { ResearchSearchNote.Service(it, "SUCCESS", results, 0, null) }),
+        results =
+            kept.map { ResearchSearchNote.Result(it.title, it.url, null, null, kept = true, why = null) } +
+                leftOut.map { (hit, why) -> ResearchSearchNote.Result(hit.title, hit.url, null, null, kept = false, why = why) },
+        problem = problem,
+    )
+
 /** Outcome of attempting to add a product to the watchlist. */
 sealed interface AddResult {
     /** Product was added; [id] is its new row id. */
@@ -152,6 +167,8 @@ class WatchlistRepository
         private val observationRepository: PriceObservationRepository,
         private val subscriptionRepository: SubscriptionRepository,
         private val pageReader: PagePriceReader,
+        // Nullable so tests can leave web search out; Hilt supplies it.
+        private val storeWebSearch: StoreWebSearch? = null,
     ) {
         private val discoveryRefreshMutex = Mutex()
         private val discoveryRefreshes = mutableMapOf<String, Long>()
@@ -579,9 +596,25 @@ class WatchlistRepository
         suspend fun researchCandidates(
             productId: Long,
             log: ResearchRunLog? = null,
+        ): List<ResearchCandidate> =
+            coroutineScope {
+                unwrapWatchedPages(productId)
+                val product = watchedProductDao.getById(productId) ?: return@coroutineScope emptyList()
+                // A Google search per store, like Shelf Snap's research, alongside the shopping search
+                // (Rich, Dec 30: "PriceDrop needs to fan out, search in Google then open pages").
+                val web = async { runCatching { storeWebSearch?.search(product) }.getOrNull() }
+                val shopping = async { shoppingCandidates(product, log) }
+                val webResult = web.await()
+                webResult?.notes?.forEach { log?.search(it.toSearchNote()) }
+                val webPages = webResult?.pages.orEmpty().map { ResearchCandidate(it.url, it.title, null) }
+                orderCandidates(productId, product, webPages, shopping.await(), log)
+            }
+
+        /** What the shopping search found for [product], one candidate per store offer. */
+        private suspend fun shoppingCandidates(
+            product: WatchedProduct,
+            log: ResearchRunLog?,
         ): List<ResearchCandidate> {
-            unwrapWatchedPages(productId)
-            val product = watchedProductDao.getById(productId) ?: return emptyList()
             val found =
                 runCatching {
                     val discovery =
@@ -620,11 +653,23 @@ class WatchlistRepository
                     log?.search(ResearchSearchNote("research", product.title, problem = "search failed: ${it.message ?: it.javaClass.simpleName}"))
                     emptyList()
                 }
+            return found
+        }
+
+        /** The pages to read, in order, each once: the watch's page, web and shopping finds, saved offers. */
+        private suspend fun orderCandidates(
+            productId: Long,
+            product: WatchedProduct,
+            webPages: List<ResearchCandidate>,
+            found: List<ResearchCandidate>,
+            log: ResearchRunLog?,
+        ): List<ResearchCandidate> {
             // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
             val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
             val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
-            val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
-            val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
+            val order = researchPageOrder(current.url, interleave(listOf(webPages, found)).map { it.url }, saved.map { it.url })
+            val byUrl = (listOf(current) + found + webPages + saved).groupBy { it.url.trim() }
+            val webUrls = webPages.map { it.url.trim() }.toSet()
             val foundUrls = found.map { it.url.trim() }.toSet()
             val savedUrls = saved.map { it.url.trim() }.toSet()
             return order.mapNotNull { url ->
@@ -633,6 +678,7 @@ class WatchlistRepository
                         when (url) {
                             current.url.trim() -> "current"
                             in foundUrls -> "search"
+                            in webUrls -> "web search"
                             in savedUrls -> "saved"
                             else -> "other"
                         }
@@ -964,7 +1010,7 @@ class WatchlistRepository
 
         companion object {
             /** At most this many pages a research run opens. */
-            const val MAX_RESEARCH_PAGES = 12
+            const val MAX_RESEARCH_PAGES = 20
 
             /** Maximum simultaneously-tracked products on the free plan. Pro is unlimited. */
             const val FREE_ACTIVE_LIMIT = 3

@@ -48,6 +48,10 @@ class SearchApiRetailerProvider
                 capabilities = setOf(ProviderCapability.SEARCH, ProviderCapability.OFFERS),
             )
 
+        // With no store named there is nothing to ask; skipping it outright keeps it from counting
+        // as a service that answered, so a stand-in can still take over (Codex on #270).
+        override fun appliesTo(request: ProductSearchRequest): Boolean = request.retailerEngines.isNotEmpty()
+
         override suspend fun search(request: ProductSearchRequest): ProviderResult<List<ProductCandidate>> {
             if (request.retailerEngines.isEmpty()) return ProviderResult.Success(emptyList())
             return runCatching {

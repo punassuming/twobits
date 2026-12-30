@@ -99,6 +99,95 @@ class ProductDiscoveryCoordinatorTest {
             assertTrue(result.providerDiagnostics.isEmpty())
         }
 
+    @Test
+    fun `when every service that is on fails, a saved service that is off takes over`() =
+        runTest {
+            // Rich, Dec 30: Search stopped at "SearchAPI returned HTTP 429".
+            val calls = mutableListOf<String>()
+            val coordinator =
+                ProductDiscoveryCoordinator(
+                    registry =
+                        object : ProviderRegistry {
+                            override suspend fun searchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("searchapi", calls, failure = true))
+
+                            override suspend fun fallbackSearchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("serper", calls, listOf(candidate("serper"))))
+
+                            override suspend fun detailProviders(): List<ProductDetailsProvider> = emptyList()
+
+                            override suspend fun offerProviders(): List<OfferProvider> = emptyList()
+                        },
+                    resolver = ProductResolver(),
+                    offerAggregator = OfferAggregator(),
+                )
+
+            val result = coordinator.discover(ProductSearchRequest("Sony WH-1000XM6"))
+
+            assertEquals(listOf("searchapi", "serper"), calls)
+            assertTrue(result.products.isNotEmpty())
+        }
+
+    @Test
+    fun `a service with nothing to do for the request doesn't count as answering`() =
+        runTest {
+            // Codex on #270: the store engines skip a request that names no store.
+            val calls = mutableListOf<String>()
+            val idle =
+                object : ProductSearchProvider {
+                    override val descriptor = ProviderDescriptor("searchapi-retail", "retail", setOf(ProviderCapability.SEARCH))
+
+                    override fun appliesTo(request: ProductSearchRequest) = false
+
+                    override suspend fun search(request: ProductSearchRequest): ProviderResult<List<ProductCandidate>> {
+                        calls += "searchapi-retail"
+                        return ProviderResult.Success(emptyList())
+                    }
+                }
+            val coordinator =
+                ProductDiscoveryCoordinator(
+                    registry =
+                        object : ProviderRegistry {
+                            override suspend fun searchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("searchapi", calls, failure = true), idle)
+
+                            override suspend fun fallbackSearchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("serper", calls, listOf(candidate("serper"))))
+
+                            override suspend fun detailProviders(): List<ProductDetailsProvider> = emptyList()
+
+                            override suspend fun offerProviders(): List<OfferProvider> = emptyList()
+                        },
+                    resolver = ProductResolver(),
+                    offerAggregator = OfferAggregator(),
+                )
+
+            coordinator.discover(ProductSearchRequest("Sony WH-1000XM6"))
+
+            assertEquals(listOf("searchapi", "serper"), calls)
+        }
+
+    @Test
+    fun `a service that answers keeps the stand-ins idle`() =
+        runTest {
+            val calls = mutableListOf<String>()
+            val coordinator =
+                ProductDiscoveryCoordinator(
+                    registry =
+                        object : ProviderRegistry {
+                            override suspend fun searchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("searchapi", calls, emptyList()))
+
+                            override suspend fun fallbackSearchProviders(): List<ProductSearchProvider> = listOf(fakeProvider("serper", calls, listOf(candidate("serper"))))
+
+                            override suspend fun detailProviders(): List<ProductDetailsProvider> = emptyList()
+
+                            override suspend fun offerProviders(): List<OfferProvider> = emptyList()
+                        },
+                    resolver = ProductResolver(),
+                    offerAggregator = OfferAggregator(),
+                )
+
+            coordinator.discover(ProductSearchRequest("Sony WH-1000XM6"))
+
+            assertEquals(listOf("searchapi"), calls)
+        }
+
     private fun coordinatorWith(vararg providers: ProductSearchProvider) =
         ProductDiscoveryCoordinator(
             registry =
