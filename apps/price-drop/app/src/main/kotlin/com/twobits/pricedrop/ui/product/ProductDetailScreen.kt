@@ -3,6 +3,7 @@ package com.twobits.pricedrop.ui.product
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -282,16 +284,33 @@ fun ProductDetailScreen(
             onDismissRequest = { showTargetEditor = false },
             title = { Text("Set target price") },
             text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    label = { Text("Target price") },
-                    prefix = { Text("$") },
-                    singleLine = true,
-                    keyboardOptions =
-                        androidx.compose.foundation.text
-                            .KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                val suggestions = uiState.product?.let { targetSuggestions(it) }.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    uiState.product?.currentPrice?.takeIf { it > 0.0 }?.let { now ->
+                        Text("It's $%.2f now. You'll get an alert when it drops to your target.".format(now), style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("Target price") },
+                        prefix = { Text("$") },
+                        singleLine = true,
+                        keyboardOptions =
+                            androidx.compose.foundation.text
+                                .KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    if (suggestions.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            suggestions.forEach { suggestion ->
+                                FilterChip(
+                                    selected = input == "%.2f".format(suggestion.price),
+                                    onClick = { input = "%.2f".format(suggestion.price) },
+                                    label = { Text("${suggestion.label} $%.2f".format(suggestion.price)) },
+                                )
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 androidx.compose.material3.Button(onClick = {
@@ -323,12 +342,36 @@ fun ProductDetailScreen(
                             "Offers with these numbers count as this item, and are marked as such.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    val own = listOfNotNull(uiState.product?.model?.takeIf { it.isNotBlank() }, uiState.product?.manufacturerPartNumber?.takeIf { it.isNotBlank() })
+                    if (own.isNotEmpty()) {
+                        Text("This product's own: ${own.distinct().joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+                    }
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         label = { Text("Model numbers, separated by commas") },
                         singleLine = true,
                     )
+                    val listed = input.split(',').map { it.trim().uppercase() }.toSet()
+                    val suggestions =
+                        uiState.product
+                            ?.let { product -> modelNumberSuggestions(product, uiState.researchTabs.filter { it.state != ResearchTabState.SET_ASIDE }.map { it.title }) }
+                            .orEmpty()
+                            .filter { it !in listed }
+                    if (suggestions.isNotEmpty()) {
+                        Text("Seen on pages found for this product: tap one to add it", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            suggestions.forEach { number ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { input = (input.split(',').map { it.trim() }.filter { it.isNotEmpty() } + number).joinToString(", ") },
+                                    label = { Text(number) },
+                                )
+                            }
+                        }
+                    } else if (uiState.researchTabs.isEmpty()) {
+                        Text("Run Research prices on other pages, and model numbers on the pages it finds show here.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {

@@ -115,4 +115,19 @@ class ShoppingMapperTest {
     }
 
     private fun json(text: String) = JsonParser.parseString(text).asJsonObject
+
+    @Test
+    fun `a result's store link wins over Google's own product page`() {
+        // Rich's Dec 29 AirPods research read 10 Google pages as listings.
+        val viaRedirect =
+            json(
+                """{"title": "AirPods Pro 3", "extracted_price": 229.0, "seller": "Best Buy",
+                "product_link": "https://www.google.com/shopping/product/123",
+                "link": "https://www.google.com/url?url=https%3A%2F%2Fwww.bestbuy.com%2Fsite%2Fairpods-pro-3%2F123.p&sa=U"}""",
+            )
+        val googleOnly = json("""{"title": "AirPods Pro 3", "extracted_price": 229.0, "seller": "Target", "product_link": "https://www.google.com/shopping/product/456"}""")
+
+        assertEquals("https://www.bestbuy.com/site/airpods-pro-3/123.p", ShoppingMapper.map(viaRedirect, "searchapi", "BYOK")?.offer?.productUrl)
+        assertEquals("https://www.google.com/shopping/product/456", ShoppingMapper.map(googleOnly, "searchapi", "BYOK")?.offer?.productUrl)
+    }
 }
