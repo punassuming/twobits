@@ -7,7 +7,7 @@
 **Deep research rebuilt** — runs on Shelf Snap's research engine, searching each store's own site:
 * both research buttons search each store's own search page in the app's browser
 * Google covers stores that block the browser, and Amazon and Walmart always
-* reads the top 8 pages before the AI judges them
+* reads the top 8 pages first, so the AI judges each by its own title and text
 * opens matches still missing a price after the AI finishes
 * when the AI stops early, shows the cheapest page it read
 * every search counts toward the run's cost cap, and the export lists each service

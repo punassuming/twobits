@@ -73,6 +73,7 @@ class DeepResearchRunTest {
             // the run opens it after: it's the cheapest, so it's the answer.
             val model =
                 ScriptModel(
+                    call("read_page", """{"id":"e1"}"""),
                     call("record_evidence", """{"verdicts":[{"id":"e1","verdict":"match"},{"id":"e9","verdict":"match"}]}"""),
                     call("finish", """{"matches":["e1"],"summary":"Two stores sell it."}"""),
                 )
@@ -83,6 +84,8 @@ class DeepResearchRunTest {
             assertEquals("every page opens once", 9, opened.size)
             assertTrue("record_evidence" in model.tools)
             assertTrue(model.firstMessage.contains("page_read"))
+            // Asked for a page read before it started, the AI gets the first read's details back.
+            assertTrue(model.results.any { (call, out) -> call.name == "read_page" && out.contains("\"title\"") && out.contains("In stock") })
             assertEquals(189.99, outcome.best!!.price!!, 0.001)
             assertTrue(outcome.message.startsWith("Cheapest match: $189.99"))
         }
@@ -137,7 +140,11 @@ class DeepResearchRunTest {
             return replies.removeFirstOrNull() ?: ModelReply("", emptyList(), ModelUsage(100, 10))
         }
 
-        override fun addToolResults(results: List<Pair<ToolCall, String>>) = Unit
+        val results = mutableListOf<Pair<ToolCall, String>>()
+
+        override fun addToolResults(results: List<Pair<ToolCall, String>>) {
+            this.results += results
+        }
 
         override fun addUserNote(text: String) = Unit
     }

@@ -128,7 +128,6 @@ class PriceResearchAgent
                         reads[tab.url] = tab
                         onPage(tab)
                     },
-                    earlierRead = { url -> reads[url] },
                 )
 
             override suspend fun seed(): Seed {
@@ -488,10 +487,15 @@ internal class SearchStoresTool(
 internal class ReadStorePageTool(
     private val reader: PagePriceReader,
     private val onPageRead: suspend (PageRead) -> Unit = {},
-    /** The page as an earlier read in this run left it, so no page is opened twice. */
-    private val earlierRead: (String) -> ResearchTab? = { null },
     private val onRead: (ResearchTab) -> Unit,
 ) : AgentTool {
+    /**
+     * What each page read in this run gave, by address. A page is never opened twice: asked
+     * again, the tool gives back the first read's title, price and text, so the AI can judge a
+     * page read before it started as fully as one it opened itself (Codex on #272).
+     */
+    private val done = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
+
     override val spec =
         ToolSpec(
             name = "read_page",
@@ -509,9 +513,9 @@ internal class ReadStorePageTool(
     ): ToolOutcome {
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = false)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("no result $id", retryable = false)
-        earlierRead(record.url)?.let { tab ->
-            val what = tab.price?.let { "it showed $%.2f".format(it) } ?: (tab.note ?: "it showed no price")
-            return ToolOutcome.Skipped("That page was already read in this run: $what. Judge it from that.")
+        done[record.url]?.let { earlier ->
+            val again = earlier.deepCopy().apply { addProperty("id", id) }
+            return ToolOutcome.Ok(again, "Already read $id earlier in this run")
         }
         val started = System.currentTimeMillis()
         val page = reader.read(record.url) ?: return ToolOutcome.Skipped("$id isn't a web page")
@@ -525,6 +529,8 @@ internal class ReadStorePageTool(
                 .orEmpty()
         context.evidence.update(id) {
             it.copy(
+                // The page's own title, not the search result's, which can name another variant.
+                title = title.ifBlank { it.title },
                 price = price,
                 pageVerified = true,
                 snippet =
@@ -559,6 +565,7 @@ internal class ReadStorePageTool(
                         .orEmpty(),
                 )
             }
+        done[record.url] = result
         return ToolOutcome.Ok(result, "Opened $id: ${price?.let { "$%.2f".format(it) } ?: (note ?: "no price")}")
     }
 }
