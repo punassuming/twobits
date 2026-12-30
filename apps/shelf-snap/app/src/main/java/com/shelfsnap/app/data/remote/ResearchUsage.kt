@@ -1,6 +1,7 @@
 package com.shelfsnap.app.data.remote
 
 import com.shelfsnap.app.data.model.ServiceUsage
+import com.twobits.agent.research.ServiceTally
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import java.util.Locale
@@ -8,10 +9,11 @@ import java.util.Locale
 /**
  * Counts calls and tokens per service across one research run, so the Market tab's Debug info
  * and the debug log can show what the run used. Thread-safe: Deep research runs tools in parallel.
+ * The counting is the shared engine's [ServiceTally]; this adds Shelf Snap's seed searches and
+ * its Debug info type.
  */
 internal class UsageTally {
-    private val lock = Any()
-    private val byName = linkedMapOf<String, ServiceUsage>()
+    private val tally = ServiceTally()
 
     fun add(
         name: String,
@@ -19,19 +21,7 @@ internal class UsageTally {
         failed: Int = 0,
         inputTokens: Int = 0,
         outputTokens: Int = 0,
-    ) {
-        if (calls <= 0) return
-        synchronized(lock) {
-            val old = byName[name] ?: ServiceUsage(name, 0)
-            byName[name] =
-                old.copy(
-                    calls = old.calls + calls,
-                    failedCalls = old.failedCalls + failed,
-                    inputTokens = old.inputTokens + inputTokens,
-                    outputTokens = old.outputTokens + outputTokens,
-                )
-        }
-    }
+    ) = tally.add(name, calls, failed, inputTokens, outputTokens)
 
     /** Adds the seed searches and page reads that [evidence] made. */
     fun addEvidence(
@@ -46,7 +36,7 @@ internal class UsageTally {
         }
     }
 
-    fun list(): List<ServiceUsage> = synchronized(lock) { byName.values.toList() }
+    fun list(): List<ServiceUsage> = tally.list().map { ServiceUsage(it.name, it.calls, it.failedCalls, it.inputTokens, it.outputTokens) }
 }
 
 /** One line for the debug log, e.g. `Serper.dev: 5 calls · OpenAI: 1 call, 3,210 tokens in, 512 out`. */

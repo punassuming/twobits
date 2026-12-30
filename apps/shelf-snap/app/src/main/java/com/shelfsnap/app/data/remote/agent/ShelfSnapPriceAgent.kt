@@ -1,6 +1,5 @@
 package com.shelfsnap.app.data.remote.agent
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.shelfsnap.app.data.model.DeepResearchInfo
@@ -25,7 +24,6 @@ import com.shelfsnap.app.data.remote.search.readerOpensPage
 import com.shelfsnap.app.data.remote.search.stripTrackingParams
 import com.twobits.agent.AgentBudget
 import com.twobits.agent.AgentEvent
-import com.twobits.agent.AgentHarness
 import com.twobits.agent.AgentRunRequest
 import com.twobits.agent.AgentRunResult
 import com.twobits.agent.AgentTool
@@ -39,6 +37,12 @@ import com.twobits.agent.ToolContext
 import com.twobits.agent.ToolOutcome
 import com.twobits.agent.TraceStep
 import com.twobits.agent.Verdict
+import com.twobits.agent.research.DeepResearchEngine
+import com.twobits.agent.research.DeepResearchSteps
+import com.twobits.agent.research.RunLogLine
+import com.twobits.agent.research.citedMatchIds
+import com.twobits.agent.research.toRunLogLine
+import com.twobits.agent.research.withCodeReads
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
@@ -114,61 +118,99 @@ class ShelfSnapPriceAgent
         suspend fun research(
             request: DeepResearchRequest,
             onProgress: (ResearchProgress) -> Unit = {},
-        ): PriceResearchResult {
-            val startedAt = System.currentTimeMillis()
-            val seed =
-                priceResearchService.gatherSeedEvidence(
-                    item = request.item,
-                    searchProviders = request.searchProviders,
-                    readerProvider = request.readerProvider,
-                    readerKey = request.readerKey,
-                    workerSearchUrl = request.workerSearchUrl,
-                    workerAuthHeader = request.workerAuthHeader,
-                    onProgress = onProgress,
-                    maxSearchUsd = request.budget.maxCostUsd * SEED_SEARCH_SHARE,
-                )
-            val evidence = EvidenceStore()
-            seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
-            markSeedReads(evidence, seed.pageOutcomes)
-            val usage = UsageTally().apply { addEvidence(seed, readerLabel(request)) }
-            if (searchIsDown(seed)) {
-                // Every search failed, even on a second try, so the agent's own searches would
-                // fail the same way: the Dec 28 run spent 7 model turns and 54 s finding that out.
-                val result = fallback(request, seed, null, usage)
-                debugLogStore.record(runSummaryEntry("price-agent-summary", usage.list(), System.currentTimeMillis() - startedAt))
-                return result
+        ): PriceResearchResult = DeepResearchEngine(adapterFactory(request)).run(ShelfSnapRun(request, onProgress))
+
+        /**
+         * Shelf Snap's parts of a Deep research run on the shared engine: today's fixed searches
+         * as the seed, the marketplace tools, the follow-up reads of unpriced matches, and the
+         * price range code works out from the cited listings.
+         */
+        private inner class ShelfSnapRun(
+            private val request: DeepResearchRequest,
+            private val progress: (ResearchProgress) -> Unit,
+        ) : DeepResearchSteps<SearchEvidence, PriceResearchResult> {
+            private val startedAt = System.currentTimeMillis()
+            private val usage = UsageTally()
+            private val agentReads = java.util.Collections.synchronizedList(mutableListOf<PageReadOutcome>())
+
+            override suspend fun seed(): SearchEvidence =
+                priceResearchService
+                    .gatherSeedEvidence(
+                        item = request.item,
+                        searchProviders = request.searchProviders,
+                        readerProvider = request.readerProvider,
+                        readerKey = request.readerKey,
+                        workerSearchUrl = request.workerSearchUrl,
+                        workerAuthHeader = request.workerAuthHeader,
+                        onProgress = progress,
+                        maxSearchUsd = request.budget.maxCostUsd * SEED_SEARCH_SHARE,
+                    ).also { usage.addEvidence(it, readerLabel(request)) }
+
+            override fun startEvidence(
+                seed: SearchEvidence,
+                evidence: EvidenceStore,
+            ) {
+                seed.results.forEach { evidence.add(it.toEvidence(SEED_SOURCE)) }
+                markSeedReads(evidence, seed.pageOutcomes)
             }
-            val agentReads = java.util.Collections.synchronizedList(mutableListOf<PageReadOutcome>())
-            onProgress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
-            val run =
-                AgentHarness(adapterFactory(request)).run(
-                    request = agentRequest(request, seed, evidence, agentReads),
-                    onProgress = { label -> onProgress(progressFor(label, seed)) },
-                    onEvent = { event -> logEvent(event, request, usage) },
+
+            override fun searchIsDown(seed: SearchEvidence): Boolean = searchIsDownFor(seed)
+
+            override fun beforeModel(seed: SearchEvidence) {
+                progress(ResearchProgress(ResearchProgress.Phase.SYNTHESIZING, "Checking each result against your item"))
+            }
+
+            override fun modelRequest(
+                seed: SearchEvidence,
+                evidence: EvidenceStore,
+            ): AgentRunRequest = agentRequest(request, seed, evidence, agentReads)
+
+            override fun onProgress(
+                label: String,
+                seed: SearchEvidence,
+            ) {
+                progress(progressFor(label, seed))
+            }
+
+            override fun onEvent(event: AgentEvent) = logEvent(event, request, usage)
+
+            override suspend fun afterFinish(
+                seed: SearchEvidence,
+                run: AgentRunResult,
+            ): AgentRunResult {
+                relinkJudgedRedirects(request, run.evidence)
+                return readUnpricedMatches(request, run, usage, agentReads, seed, progress)
+            }
+
+            override fun result(
+                seed: SearchEvidence,
+                run: AgentRunResult,
+            ): PriceResearchResult =
+                buildDeepResearchResult(
+                    run,
+                    seed,
+                    itemHasModel = request.item.model.isNotBlank(),
+                    itemBrand = request.item.brand,
+                    itemWords = productWords(request.item),
+                    reads = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() },
                 )
-            val finalRun =
-                if (run.finished) {
-                    relinkJudgedRedirects(request, run.evidence)
-                    readUnpricedMatches(request, run, usage, agentReads, seed, onProgress)
-                } else {
-                    run
-                }
-            val result =
-                if (finalRun.finished) {
-                    buildDeepResearchResult(
-                        finalRun,
-                        seed,
-                        itemHasModel = request.item.model.isNotBlank(),
-                        itemBrand = request.item.brand,
-                        itemWords = productWords(request.item),
-                        reads = seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() },
-                    )
-                } else {
-                    fallback(request, seed, run, usage)
-                }
-            val totals = usage.list()
-            debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
-            return result.withDebug(seed, finalRun, request, startedAt, totals, synchronized(agentReads) { agentReads.toList() })
+
+            override suspend fun fallback(
+                seed: SearchEvidence,
+                run: AgentRunResult?,
+            ): PriceResearchResult = fallback(request, seed, run, usage)
+
+            override fun complete(
+                answer: PriceResearchResult,
+                seed: SearchEvidence,
+                run: AgentRunResult?,
+            ): PriceResearchResult {
+                val totals = usage.list()
+                debugLogStore.record(runSummaryEntry("price-agent-summary", totals, System.currentTimeMillis() - startedAt))
+                // With search down the model never ran, so there's no run to add to Debug info.
+                if (run == null) return answer
+                return answer.withDebug(seed, run, request, startedAt, totals, synchronized(agentReads) { agentReads.toList() })
+            }
         }
 
         /**
@@ -225,11 +267,7 @@ class ShelfSnapPriceAgent
                 }
             if (allowed <= 0) return run
             val evidence = run.evidence
-            val cited =
-                run.finish
-                    ?.getAsJsonArray("matches")
-                    ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }
-                    .orEmpty()
+            val cited = run.citedMatchIds()
             val alreadyRead = synchronized(agentReads) { agentReads.map { it.url }.toSet() }
             val verdicts = evidence.verdicts()
             // A match whose page an earlier read found gone is set aside with that reason, not
@@ -320,26 +358,7 @@ class ShelfSnapPriceAgent
                         val verdict = evidence.verdict(id)
                         verdict?.verdict == Verdict.MATCH && confirmedPrice(record, verdict.statedPrice) != null
                     }
-            return run.copy(
-                finish = run.finish?.let { withCitedMatches(it, nowPriced) },
-                toolCalls = run.toolCalls + reads,
-                pageReads = run.pageReads + reads,
-                costUsd = run.costUsd + reads * readCost,
-                toolCallsByName = run.toolCallsByName + ("read_page" to (run.toolCallsByName["read_page"] ?: 0) + reads),
-            )
-        }
-
-        /** [finish] with [ids] added to its cited matches, once each. */
-        private fun withCitedMatches(
-            finish: JsonObject,
-            ids: List<String>,
-        ): JsonObject {
-            if (ids.isEmpty()) return finish
-            val copy = finish.deepCopy()
-            val matches = copy.getAsJsonArray("matches") ?: JsonArray().also { copy.add("matches", it) }
-            val cited = matches.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }.toMutableSet()
-            ids.forEach { id -> if (cited.add(id)) matches.add(id) }
-            return copy
+            return run.withCodeReads(reads, readCost, nowPriced)
         }
 
         private fun readerLabel(request: DeepResearchRequest): String? = request.readerProvider?.readerLabel
@@ -361,45 +380,38 @@ class ShelfSnapPriceAgent
             request: DeepResearchRequest,
             usage: UsageTally,
         ) {
+            val line = event.toRunLogLine("price-agent", LOG_SUMMARY_CHARS)
+            val failed = if (line.success) 0 else 1
             when (event) {
                 is AgentEvent.ModelCall -> {
-                    val failed = event.error != null
-                    usage.add(DEEP_RESEARCH_SERVICE, failed = if (failed) 1 else 0, inputTokens = event.usage.inputTokens, outputTokens = event.usage.outputTokens)
-                    val tools = event.toolNames.ifEmpty { listOf("none") }.joinToString(", ")
-                    debugLogStore.record(
-                        DebugLogEntry(
-                            timestampMs = System.currentTimeMillis(),
-                            type = DebugLogEntryType.AI_CALL,
-                            op = "price-agent-turn",
-                            endpoint = request.openAiBaseUrl,
-                            model = request.model,
-                            requestSummary =
-                                "turn ${event.turn} · ${event.usage.inputTokens} tokens in, ${event.usage.outputTokens} out · tools: $tools",
-                            success = !failed,
-                            responseSnippet = event.error?.let { "${it.javaClass.simpleName}: ${it.message}" },
-                            durationMs = event.durationMs,
-                        ),
-                    )
+                    usage.add(DEEP_RESEARCH_SERVICE, failed = failed, inputTokens = event.usage.inputTokens, outputTokens = event.usage.outputTokens)
+                    debugLogStore.record(logEntry(line, DebugLogEntryType.AI_CALL, request.openAiBaseUrl, request.model))
                 }
 
                 is AgentEvent.ToolRun -> {
                     val service = serviceFor(event, request)
-                    usage.add(service, failed = if (event.failed) 1 else 0)
-                    debugLogStore.record(
-                        DebugLogEntry(
-                            timestampMs = System.currentTimeMillis(),
-                            type = DebugLogEntryType.SERVICE_CALL,
-                            op = "price-agent-${event.tool}",
-                            endpoint = service,
-                            requestSummary = event.summary.take(LOG_SUMMARY_CHARS),
-                            success = !event.failed,
-                            responseSnippet = event.message?.take(LOG_SUMMARY_CHARS),
-                            durationMs = event.durationMs,
-                        ),
-                    )
+                    usage.add(service, failed = failed)
+                    debugLogStore.record(logEntry(line, DebugLogEntryType.SERVICE_CALL, service))
                 }
             }
         }
+
+        private fun logEntry(
+            line: RunLogLine,
+            type: DebugLogEntryType,
+            endpoint: String,
+            model: String? = null,
+        ) = DebugLogEntry(
+            timestampMs = System.currentTimeMillis(),
+            type = type,
+            op = line.op,
+            endpoint = endpoint,
+            model = model,
+            requestSummary = line.summary,
+            success = line.success,
+            responseSnippet = line.detail,
+            durationMs = line.durationMs,
+        )
 
         private fun agentRequest(
             request: DeepResearchRequest,
@@ -417,6 +429,7 @@ class ShelfSnapPriceAgent
                 evidence = evidence,
                 seedTrace = seedTrace(seed),
                 seedCostUsd = seedCostUsd(seed, request),
+                judgesEvidence = true,
             )
 
         private fun buildTools(
@@ -508,7 +521,7 @@ class ShelfSnapPriceAgent
         }
 
         /** True when the seed ran searches and every one failed, even on a second try. */
-        private fun searchIsDown(seed: SearchEvidence): Boolean = seed.results.isEmpty() && seed.error != null && seed.queries.isNotEmpty() && seed.queries.all { it.error != null }
+        private fun searchIsDownFor(seed: SearchEvidence): Boolean = seed.results.isEmpty() && seed.error != null && seed.queries.isNotEmpty() && seed.queries.all { it.error != null }
 
         private suspend fun fallback(
             request: DeepResearchRequest,

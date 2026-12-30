@@ -55,6 +55,30 @@ class AgentHarnessTest {
         }
 
     @Test
+    fun aRunThatJudgesNoEvidenceIsNotOfferedThePriceTool() =
+        runTest {
+            // Scrybe's Ask was offered record_evidence, a price tool it had no use for (Dec 30).
+            val model =
+                ScriptedModel(
+                    reply(call("record_evidence", """{"verdicts":[{"id":"e1","verdict":"match"}]}""")),
+                    reply(call("finish", """{"matches":[]}""")),
+                )
+            val evidence = EvidenceStore().apply { add(NewEvidence("seed", "A", "https://a.example/1", "a", 1.0)) }
+
+            AgentHarness(model).run(request(listOf(FakeSearchTool()), evidence).copy(judgesEvidence = false))
+
+            assertEquals(listOf("search", "finish"), model.tools.map { it.name })
+            assertTrue(
+                model.toolResults
+                    .first()
+                    .single()
+                    .second
+                    .contains("Unknown tool record_evidence"),
+            )
+            assertNull(evidence.verdict("e1"))
+        }
+
+    @Test
     fun totalsTokensAndToolCallsAndReportsEachCall() =
         runTest {
             val model =
@@ -406,6 +430,7 @@ class AgentHarnessTest {
         evidence = evidence,
         seedTrace = seedTrace,
         seedCostUsd = seedCost,
+        judgesEvidence = true,
     )
 
     private fun call(

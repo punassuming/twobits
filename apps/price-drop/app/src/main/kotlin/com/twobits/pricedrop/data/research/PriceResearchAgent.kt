@@ -99,6 +99,7 @@ class PriceResearchAgent
                             budget = BUDGET,
                             modelPrice = modelPriceFor(model),
                             evidence = evidence,
+                            judgesEvidence = true,
                         ),
                     onProgress = onProgress,
                 )

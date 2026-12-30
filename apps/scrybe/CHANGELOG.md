@@ -6,6 +6,10 @@
 
 ### Improvements
 
+**Ask steps in Debug Log** — Ask sees only its own tools, and logs each step:
+* no longer offered a price tool meant for shopping research
+* each model turn and tool call is logged, without your words
+
 ### Fixes
 
 ## 1.56.2 (2026-12-30)

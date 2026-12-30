@@ -106,23 +106,11 @@ fun unwrapSearchRedirect(url: String): String {
  * `utm_*`, click ids and the like). Google gives the same listing a different `srsltid` in each
  * search, so without this one listing counted as two (Rich's Dec 29 run counted a Poshmark
  * listing twice) and its page was opened twice. Every other part of the address is kept as it is.
+ * The shared research engine's own copy, so every app cleans links the same way.
  */
-fun stripTrackingParams(url: String): String {
-    val queryStart = url.indexOf('?')
-    if (queryStart < 0) return url
-    val fragmentStart = url.indexOf('#').let { if (it < 0) url.length else it }
-    if (fragmentStart < queryStart) return url
-    val parts = url.substring(queryStart + 1, fragmentStart).split('&').filter { it.isNotEmpty() }
-    val kept = parts.filterNot { isTrackingParam(it.substringBefore('=')) }
-    if (kept.size == parts.size) return url
-    val query = if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
-    return url.substring(0, queryStart) + query + url.substring(fragmentStart)
-}
-
-private fun isTrackingParam(name: String): Boolean {
-    val key = name.lowercase()
-    return key in TRACKING_PARAMS || key.startsWith("utm_")
-}
+fun stripTrackingParams(url: String): String =
+    com.twobits.agent.research
+        .stripTrackingParams(url)
 
 /** A search result's own address: a redirect link unwrapped, then [stripTrackingParams]. */
 fun cleanResultUrl(url: String): String = stripTrackingParams(unwrapSearchRedirect(url))
@@ -168,24 +156,6 @@ private val LISTING_SCOPES =
 private val GOOGLE_HOST = Regex("""(www\.)?google\.[a-z.]{2,8}""")
 private val REDIRECT_PATHS = setOf("/url", "/goto", "/aclk")
 private val REDIRECT_PARAMS = listOf("url", "q", "u", "adurl")
-private val TRACKING_PARAMS =
-    setOf(
-        "srsltid",
-        "gclid",
-        "gclsrc",
-        "gbraid",
-        "wbraid",
-        "dclid",
-        "fbclid",
-        "msclkid",
-        "yclid",
-        "igshid",
-        "mc_cid",
-        "mc_eid",
-        "_gl",
-        "_trkparms",
-        "_trksid",
-    )
 
 /**
  * Maps a result URL to a supported marketplace [com.shelfsnap.app.data.model.Platform.key],
