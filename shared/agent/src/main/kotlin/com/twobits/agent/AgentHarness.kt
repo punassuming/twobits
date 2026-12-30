@@ -27,7 +27,7 @@ class AgentHarness(
         onEvent: (AgentEvent) -> Unit = {},
     ): AgentRunResult {
         val state = RunState(request, clock, onEvent)
-        val specs = request.tools.map { it.spec } + RECORD_EVIDENCE_SPEC + request.finishSpec
+        val specs = request.tools.map { it.spec } + listOfNotNull(RECORD_EVIDENCE_SPEC.takeIf { request.judgesEvidence }) + request.finishSpec
         val conversation = adapter.start(request.systemPrompt, userMessageWithHistory(request.userMessage, request.history), specs)
         return try {
             loop(state, conversation, ToolContext(request.evidence, onProgress))
@@ -56,7 +56,7 @@ class AgentHarness(
                 // Verdicts sent on the same turn as finish still count: they can carry the
                 // prices that make the cited listings usable.
                 reply.toolCalls
-                    .filter { it.name == RECORD_EVIDENCE }
+                    .filter { it.name == RECORD_EVIDENCE && state.request.judgesEvidence }
                     .forEach { recordVerdicts(it, state, context.evidence) }
                 state.addStep(TraceStep(StepKind.FINISH, "Wrote up the answer"))
                 val reason = if (forced) StopReason.FINISHED_AT_LIMIT else StopReason.FINISHED
@@ -121,7 +121,7 @@ class AgentHarness(
             val tool = toolsByName[call.name]
             outputs[index] =
                 when {
-                    call.name == RECORD_EVIDENCE -> recordVerdicts(call, state, context.evidence)
+                    call.name == RECORD_EVIDENCE && state.request.judgesEvidence -> recordVerdicts(call, state, context.evidence)
                     call.name == FINISH -> errorJson("finish must be the only call on its turn", retryable = true)
                     tool == null -> errorJson("Unknown tool ${call.name}", retryable = false)
                     else -> state.reserve(tool)?.let { errorJson(it, retryable = false) }

@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Deep research's agent loop moved onto the shared research engine's groundwork, so the Shelf Snap upgrades can follow
+
 ### Fixes
 
 ## 0.26.3 (2026-12-30)

@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Deep research runs on a research engine shared with PriceDrop, with the same searches, reads and results
+
 ### Fixes
 
 ## 1.35.3 (2026-12-30)

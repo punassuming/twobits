@@ -83,6 +83,12 @@ data class AgentRunRequest(
      * reads in context. A new conversation passes none.
      */
     val history: List<ChatTurn> = emptyList(),
+    /**
+     * True for a price research run, whose model judges results with `record_evidence` (match,
+     * near match or reject, with a price). Off for other runs, such as Scrybe's Ask, which were
+     * offered that price tool though they had no use for it.
+     */
+    val judgesEvidence: Boolean = false,
 )
 
 /** One earlier turn of a conversation: what the user asked, or what the agent answered. */

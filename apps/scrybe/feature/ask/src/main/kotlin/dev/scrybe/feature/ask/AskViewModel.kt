@@ -2,8 +2,10 @@ package dev.scrybe.feature.ask
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.agent.AgentEvent
 import com.twobits.agent.ChatTurn
 import com.twobits.agent.OpenAiResponsesAdapter
+import com.twobits.agent.research.toRunLogLine
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
@@ -136,6 +138,7 @@ class AskViewModel
                     AskRequest(question, library, setup.price, setup.maxCostUsd, history = history),
                     OpenAiResponsesAdapter(setup.config, client),
                     onProgress = { label -> update(id) { it.copy(progress = label) } },
+                    onEvent = { event -> debugLogStore.record(stepEntry(route, setup.config.model, event)) },
                 )
             update(id) { it.copy(result = result, progress = null, proRunsLeft = runsLeft) }
             debugLogStore.record(logEntry(route, setup.config.model, result))
@@ -146,6 +149,29 @@ class AskViewModel
             transform: (AskExchange) -> AskExchange,
         ) {
             _uiState.update { state -> state.copy(exchanges = state.exchanges.map { if (it.id == id) transform(it) else it }) }
+        }
+
+        /**
+         * One model turn or tool call of the run for the Debug Log, as every app's agent writes
+         * them: which tool ran, whether it worked and how long it took, never the words searched.
+         */
+        private fun stepEntry(
+            route: AskRoute,
+            model: String,
+            event: AgentEvent,
+        ): DebugLogEntry {
+            val line = event.toRunLogLine("ask-agent", withText = false)
+            return DebugLogEntry(
+                timestampMs = System.currentTimeMillis(),
+                type = if (line.modelCall) DebugLogEntryType.AI_CALL else DebugLogEntryType.SERVICE_CALL,
+                op = line.op,
+                endpoint = if (route is AskRoute.Pro) "pro" else "openai",
+                model = model.takeIf { line.modelCall },
+                requestSummary = line.summary,
+                success = line.success,
+                responseSnippet = line.detail,
+                durationMs = line.durationMs,
+            )
         }
 
         /** A short record of the run for the Debug Log: never the question, passages or answer. */

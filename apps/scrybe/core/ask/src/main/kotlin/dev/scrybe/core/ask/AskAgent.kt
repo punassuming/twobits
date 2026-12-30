@@ -2,6 +2,7 @@ package dev.scrybe.core.ask
 
 import com.google.gson.JsonObject
 import com.twobits.agent.AgentBudget
+import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentHarness
 import com.twobits.agent.AgentRunRequest
 import com.twobits.agent.AgentRunResult
@@ -81,6 +82,7 @@ class AskAgent(
         request: AskRequest,
         adapter: ModelAdapter,
         onProgress: (String) -> Unit = {},
+        onEvent: (AgentEvent) -> Unit = {},
     ): AskResult {
         val run = AskRunContext(request.library, request.zone)
         val agentRequest =
@@ -100,7 +102,7 @@ class AskAgent(
                 modelPrice = request.modelPrice,
                 history = request.history,
             )
-        val result = AgentHarness(adapter, clock).run(agentRequest, onProgress = onProgress)
+        val result = AgentHarness(adapter, clock).run(agentRequest, onProgress = onProgress, onEvent = onEvent)
         val answer = if (result.finished) result.finish?.let { checkedAnswer(it, result, run) } else null
         return AskResult(
             answer = answer,
