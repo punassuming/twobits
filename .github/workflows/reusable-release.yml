@@ -253,6 +253,26 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
+      - name: Use Google's mirror of Maven Central
+        # Maven Central answers CI with HTTP 429 (Too Many Requests) often enough to fail builds
+        # before any code runs (Dec 29-30). Google's mirror is tried first; Maven Central stays as
+        # the fallback.
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def addMirror = { RepositoryHandler repos ->
+              def m = repos.maven { url mirror; name "CentralMirror" }
+              repos.remove(m)
+              repos.addFirst(m)
+          }
+          settingsEvaluated { settings ->
+              addMirror(settings.pluginManagement.repositories)
+              addMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          GRADLE
+
       - name: Set up Android SDK
         if: steps.release_target.outputs.stale != 'true' && steps.version.outputs.new_tag != ''
         uses: android-actions/setup-android@v4
@@ -445,6 +465,26 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: gradle
+
+      - name: Use Google's mirror of Maven Central
+        # Maven Central answers CI with HTTP 429 (Too Many Requests) often enough to fail builds
+        # before any code runs (Dec 29-30). Google's mirror is tried first; Maven Central stays as
+        # the fallback.
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def addMirror = { RepositoryHandler repos ->
+              def m = repos.maven { url mirror; name "CentralMirror" }
+              repos.remove(m)
+              repos.addFirst(m)
+          }
+          settingsEvaluated { settings ->
+              addMirror(settings.pluginManagement.repositories)
+              addMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          GRADLE
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
