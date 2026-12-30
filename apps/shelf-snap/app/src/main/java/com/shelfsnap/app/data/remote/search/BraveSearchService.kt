@@ -78,7 +78,7 @@ class BraveSearchService
                 results.take(limit).mapNotNull { el ->
                     val obj = el.asJsonObject
                     val title = obj.get("title")?.asString ?: return@mapNotNull null
-                    val resultUrl = obj.get("url")?.asString ?: return@mapNotNull null
+                    val resultUrl = obj.get("url")?.asString?.let(::cleanResultUrl) ?: return@mapNotNull null
                     val snippet = obj.get("description")?.asString ?: ""
                     WebSearchResult(title = title, url = resultUrl, snippet = snippet)
                 }

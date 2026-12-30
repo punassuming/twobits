@@ -29,13 +29,13 @@ import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.cleanResultUrl
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
 import com.shelfsnap.app.data.remote.search.listingScopeKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
 import com.shelfsnap.app.data.remote.search.parseListingDate
 import com.shelfsnap.app.data.remote.search.readerOpensPage
-import com.shelfsnap.app.data.remote.search.unwrapSearchRedirect
 import com.shelfsnap.app.util.ApiKeyValidator
 import com.twobits.core.localmodels.DEFAULT_MAX_CONTEXT_TOKENS
 import com.twobits.core.localmodels.LocalLlmModel
@@ -229,7 +229,7 @@ internal fun WebSearchResult.withBackfilledPlatform(query: String = ""): WebSear
     // Any provider can hand back a search engine's redirect link; use the listing's own address.
     // When the link can't be decoded, a listing-path site: scope still says which marketplace
     // the result is on, so it isn't thrown away as "not a listing".
-    val direct = unwrapSearchRedirect(url)
+    val direct = cleanResultUrl(url)
     val key = platformKey ?: marketplaceKeyFromUrl(direct) ?: listingScopeKey(query)?.takeIf { isSearchRedirect(direct) }
     return copy(url = direct, platformKey = key)
 }

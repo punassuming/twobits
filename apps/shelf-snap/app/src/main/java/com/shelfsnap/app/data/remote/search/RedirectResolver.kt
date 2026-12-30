@@ -48,7 +48,7 @@ internal suspend fun resolveRedirectLinks(
     repeat(RESOLVE_ATTEMPTS) { attempt ->
         val reply = runCatching { resolveOnce(pending) }.getOrElse { ResolveReply(emptyMap()) }
         reply.addresses.forEach { (index, address) ->
-            if (address.isListingAddress()) found[index] = address
+            if (address.isListingAddress()) found[index] = stripTrackingParams(address)
         }
         pending = pending.filter { it.first !in found }
         val waitMs = (reply.retryAfterSeconds ?: return found) * MILLIS_PER_SECOND

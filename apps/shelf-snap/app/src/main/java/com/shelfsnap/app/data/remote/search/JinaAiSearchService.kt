@@ -73,7 +73,7 @@ class JinaAiSearchService
                 data.take(limit).mapNotNull { el ->
                     val obj = el.asJsonObject
                     val title = obj.get("title")?.asString ?: return@mapNotNull null
-                    val resultUrl = obj.get("url")?.asString ?: return@mapNotNull null
+                    val resultUrl = obj.get("url")?.asString?.let(::cleanResultUrl) ?: return@mapNotNull null
                     val snippet =
                         obj.get("description")?.asString
                             ?: obj.get("content")?.asString?.take(200)
