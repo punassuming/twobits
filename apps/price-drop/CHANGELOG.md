@@ -23,6 +23,7 @@
 * the reader now reads the price a page shows, near its heading
 * a price split as $, 199 and a raised 99 counts
 * struck-out, hidden and smaller prices aren't taken
+* a page that names another currency isn't read as dollars
 
 ## 0.26.1 (2026-12-30)
 

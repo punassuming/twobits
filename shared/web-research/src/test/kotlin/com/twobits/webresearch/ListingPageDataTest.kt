@@ -62,6 +62,14 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun aShownPriceKeepsThePagesOwnCurrency() {
+        // Codex on #269: a Canadian page's "$199.99" isn't US dollars.
+        val data = parseListingPage(page(meta = mapOf("product:price:currency" to "CAD"), shown = "199.99"))
+        assertEquals(199.99, data.price!!, 0.001)
+        assertEquals("CAD", data.currency)
+    }
+
+    @Test
     fun aShownPriceThatIsNoNumberIsLeftOut() {
         val data = parseListingPage(page(shown = "free"))
         assertNull(data.price)

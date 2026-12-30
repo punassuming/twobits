@@ -163,12 +163,12 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
     return ListingPageData(
         title = title,
         price = structuredPrice ?: pagePrice,
+        // A price read from the page's text is in the page's own currency when the page names one
+        // (Codex on #269), and taken as US dollars only when it names none.
         currency =
-            if (structuredPrice == null && pagePrice != null) {
-                "USD"
-            } else {
-                product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"]?.ifBlank { null }
-            },
+            (product?.currency ?: meta["product:price:currency"] ?: meta["og:price:currency"] ?: meta["itemprop:pricecurrency"])
+                ?.ifBlank { null }
+                ?: if (structuredPrice == null && pagePrice != null) "USD" else null,
         condition = product?.condition,
         availability = product?.availability,
         text = text,
@@ -516,10 +516,13 @@ const val LISTING_EXTRACT_SCRIPT = """
       var h1 = document.querySelector('h1');
       var h1Top = h1 && laidOut ? h1.getBoundingClientRect().top : null;
       var fontOf = function (el) { return parseFloat(getComputedStyle(el).fontSize) || 0; };
+      // Opacity and clipping aren't inherited, so every container up to the body is looked at.
       var hidden = function (el) {
-        var style = getComputedStyle(el);
-        if (style.visibility === 'hidden' || style.opacity === '0' || style.display === 'none') return true;
-        if ((style.clip && style.clip !== 'auto') || (style.clipPath && style.clipPath !== 'none')) return true;
+        for (var a = el; a && a !== body; a = a.parentElement) {
+          var style = getComputedStyle(a);
+          if (style.visibility === 'hidden' || style.opacity === '0' || style.display === 'none') return true;
+          if ((style.clip && style.clip !== 'auto') || (style.clipPath && style.clipPath !== 'none')) return true;
+        }
         if (laidOut) {
           if (el.getClientRects().length === 0) return true;
           var rect = el.getBoundingClientRect();
