@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URI
+import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,7 +78,27 @@ internal data class StoreSite(
     /** A product page's path starts with one of these, or contains it for [pathContains]. */
     val productPaths: List<String>,
     val pathContains: Boolean = false,
-)
+    /**
+     * The store's own search page, with `{q}` where the search words go (Dec 30 plan: store
+     * search pages in the app's browser first). These addresses haven't been opened on a phone yet.
+     */
+    val searchUrl: String = "",
+    /** When set, a product page's path must also match it: Best Buy's categories share `/site/`. */
+    val productPattern: Regex? = null,
+) {
+    /** The store's search page for [words], or null when the store has none. */
+    fun searchPageFor(words: String): String? {
+        if (searchUrl.isBlank() || words.isBlank()) return null
+        val encoded = URLEncoder.encode(words.trim(), Charsets.UTF_8.name())
+        // A query in the path needs %20 for spaces; one after `?` takes `+`.
+        val inPath = searchUrl.indexOf('?').let { it < 0 || searchUrl.indexOf("{q}") < it }
+        return searchUrl.replace("{q}", if (inPath) encoded.replace("+", "%20") else encoded)
+    }
+
+    /** The path of the store's search page, which is never a product page itself. */
+    val searchPath: String?
+        get() = searchUrl.takeIf { it.isNotBlank() }?.let { runCatching { URI(it.substringBefore("{q}")).path }.getOrNull() }?.lowercase()
+}
 
 /**
  * The stores research searches one by one (Rich, Dec 30: "PriceDrop needs to fan out, search in
@@ -85,17 +106,30 @@ internal data class StoreSite(
  */
 internal val STORE_SITES =
     listOf(
-        StoreSite("Amazon", "amazon.com", listOf("/dp/", "/gp/product/"), pathContains = true),
-        StoreSite("Best Buy", "bestbuy.com", listOf("/site/", "/product/")),
-        StoreSite("Target", "target.com", listOf("/p/")),
-        StoreSite("Walmart", "walmart.com", listOf("/ip/")),
-        StoreSite("Costco", "costco.com", listOf(".product."), pathContains = true),
-        StoreSite("Newegg", "newegg.com", listOf("/p/"), pathContains = true),
-        StoreSite("B&H Photo", "bhphotovideo.com", listOf("/c/product/")),
-        StoreSite("Apple", "apple.com", listOf("/shop/product/", "/shop/buy-")),
-        StoreSite("Home Depot", "homedepot.com", listOf("/p/")),
-        StoreSite("Lowe's", "lowes.com", listOf("/pd/")),
+        StoreSite("Amazon", "amazon.com", listOf("/dp/", "/gp/product/"), pathContains = true, searchUrl = "https://www.amazon.com/s?k={q}"),
+        StoreSite(
+            "Best Buy",
+            "bestbuy.com",
+            listOf("/site/", "/product/"),
+            searchUrl = "https://www.bestbuy.com/site/searchpage.jsp?st={q}",
+            // A product page ends in its SKU and ".p"; a category under /site/ ends in ".c".
+            productPattern = Regex("^/site/.+\\.p$|^/product/"),
+        ),
+        StoreSite("Target", "target.com", listOf("/p/"), searchUrl = "https://www.target.com/s?searchTerm={q}"),
+        StoreSite("Walmart", "walmart.com", listOf("/ip/"), searchUrl = "https://www.walmart.com/search?q={q}"),
+        StoreSite("Costco", "costco.com", listOf(".product."), pathContains = true, searchUrl = "https://www.costco.com/CatalogSearch?keyword={q}"),
+        StoreSite("Newegg", "newegg.com", listOf("/p/"), pathContains = true, searchUrl = "https://www.newegg.com/p/pl?d={q}"),
+        StoreSite("B&H Photo", "bhphotovideo.com", listOf("/c/product/"), searchUrl = "https://www.bhphotovideo.com/c/search?q={q}"),
+        StoreSite("Apple", "apple.com", listOf("/shop/product/", "/shop/buy-"), searchUrl = "https://www.apple.com/us/search/{q}"),
+        StoreSite("Home Depot", "homedepot.com", listOf("/p/"), searchUrl = "https://www.homedepot.com/s/{q}"),
+        StoreSite("Lowe's", "lowes.com", listOf("/pd/"), searchUrl = "https://www.lowes.com/search?searchTerm={q}"),
     )
+
+/**
+ * Stores that turn the app's browser away most often, so they always get a Google search too,
+ * whatever their own search page gives (Rich, Dec 30: decision 5 of the plan doc).
+ */
+internal val ALWAYS_GOOGLE_STORES = setOf("amazon.com", "walmart.com")
 
 /**
  * The words a store search uses for [product]: its title, with its model number added when the
@@ -112,11 +146,14 @@ internal fun storeSearchWords(product: WatchedProduct): String {
     return listOfNotNull(brand, title, model).joinToString(" ")
 }
 
-/** The queries a run sends: one per store, `site:` its domain, then one general query. */
-internal fun storeQueries(product: WatchedProduct): List<Pair<StoreSite?, String>> {
+/** The queries a run sends: one per store in [sites], `site:` its domain, then one general query. */
+internal fun storeQueries(
+    product: WatchedProduct,
+    sites: List<StoreSite> = STORE_SITES,
+): List<Pair<StoreSite?, String>> {
     val words = storeSearchWords(product)
     if (words.isBlank()) return emptyList()
-    return STORE_SITES.map { it to "$words site:${it.domain}" } + (null to "$words price")
+    return sites.map { it to "$words site:${it.domain}" } + (null to "$words price")
 }
 
 /** The store [url] is a product page of, or null when it's another kind of page or another site. */
@@ -127,7 +164,9 @@ internal fun storeProductPage(url: String): StoreSite? {
     val path = uri.path.orEmpty().lowercase()
     return STORE_SITES.firstOrNull { site ->
         (host == site.domain || host.endsWith(".${site.domain}")) &&
-            site.productPaths.any { if (site.pathContains) it in path else path.startsWith(it) }
+            path != site.searchPath &&
+            site.productPaths.any { if (site.pathContains) it in path else path.startsWith(it) } &&
+            site.productPattern?.containsMatchIn(path) != false
     }
 }
 
@@ -179,12 +218,13 @@ class StoreWebSearch
         suspend fun canSearch(): Boolean = services().isNotEmpty()
 
         /** Searches each store for [product]; at most [maxPages] pages come back, store by store. */
-        suspend fun search(
+        internal suspend fun search(
             product: WatchedProduct,
             maxPages: Int = MAX_PAGES,
+            sites: List<StoreSite> = STORE_SITES,
         ): StoreWebSearchResult {
             val services = services()
-            val queries = storeQueries(product)
+            val queries = storeQueries(product, sites)
             if (services.isEmpty() || queries.isEmpty()) return StoreWebSearchResult(emptyList(), emptyList())
             // A service that failed is left out for the rest of the run, so a used-up quota costs one
             // query, not eleven.

@@ -99,7 +99,7 @@ class ResearchPartsTest {
             val answer = DeepResearchEngine(model).run(steps)
 
             assertEquals("result with 1 code read", answer)
-            assertEquals(listOf("seed", "evidence", "before", "request", "after", "result", "complete"), steps.calls)
+            assertEquals(listOf("seed", "evidence", "read first", "before", "request", "after", "result", "complete"), steps.calls)
         }
 
     @Test
@@ -129,6 +129,13 @@ class ResearchPartsTest {
         }
 
         override fun searchIsDown(seed: String) = searchDown
+
+        override suspend fun readBeforeModel(
+            seed: String,
+            evidence: EvidenceStore,
+        ) {
+            calls += "read first"
+        }
 
         override fun beforeModel(seed: String) {
             calls += "before"

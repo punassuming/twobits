@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* the shared research engine gains a step for reading pages before the AI judges; Scrybe is unchanged
+
 ### Fixes
 
 ## 1.56.3 (2026-12-30)

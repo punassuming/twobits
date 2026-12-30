@@ -291,4 +291,37 @@ class ListingPageDataTest {
         assertEquals(ResearchTabState.NO_PRICE, trayStateForRead(200, ListingPageData(title = title, text = text), null).first)
         assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(200, ListingPageData(title = title, text = "Log in to Facebook"), null).first)
     }
+
+    @Test
+    fun aSearchPagesLinksComeBackOnceEachWithTheirWords() {
+        // A store's own search page lists its products as links (Dec 30 plan: store search pages).
+        val links =
+            JsonArray().apply {
+                listOf(
+                    "https://www.bestbuy.com/site/apple-airpods-pro-3/6376.p" to "Apple - AirPods Pro 3",
+                    "https://www.bestbuy.com/site/apple-airpods-pro-3/6376.p" to "Apple - AirPods Pro 3",
+                    "javascript:void(0)" to "Compare",
+                    "https://www.bestbuy.com/site/apple-airpods-4/6447.p" to "Apple - AirPods 4",
+                ).forEach { (href, text) ->
+                    add(
+                        JsonObject().apply {
+                            addProperty("href", href)
+                            addProperty("text", text)
+                        },
+                    )
+                }
+            }
+        val json = JsonObject().apply { add("links", links) }.toString()
+
+        val data = parseListingPage(json)
+
+        assertEquals(
+            listOf(
+                PageLink("https://www.bestbuy.com/site/apple-airpods-pro-3/6376.p", "Apple - AirPods Pro 3"),
+                PageLink("https://www.bestbuy.com/site/apple-airpods-4/6447.p", "Apple - AirPods 4"),
+            ),
+            data.links,
+        )
+        assertTrue(parseListingPage(page()).links.isEmpty())
+    }
 }

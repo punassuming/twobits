@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* the in-app browser also notes each page's links, for PriceDrop's store search; Shelf Snap's research is unchanged
+
 ### Fixes
 
 ## 1.35.4 (2026-12-30)

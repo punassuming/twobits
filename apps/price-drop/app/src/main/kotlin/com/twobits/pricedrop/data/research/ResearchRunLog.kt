@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.twobits.agent.AgentRunResult
+import com.twobits.agent.research.ServiceCount
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
@@ -29,6 +30,7 @@ class ResearchRunLog(
     private val searches = JsonArray()
     private val pages = JsonArray()
     private val saved = JsonArray()
+    private var services: JsonArray? = null
     private var agent: JsonObject? = null
     private var result: JsonObject? = null
 
@@ -182,6 +184,25 @@ class ResearchRunLog(
             }
     }
 
+    /** What each service did in the run: calls, failures and a model's tokens, for the cost tally. */
+    fun services(list: List<ServiceCount>) =
+        synchronized(lock) {
+            services =
+                JsonArray().apply {
+                    list.forEach { count ->
+                        add(
+                            JsonObject().apply {
+                                addProperty("name", count.name)
+                                addProperty("calls", count.calls)
+                                if (count.failedCalls > 0) addProperty("failed", count.failedCalls)
+                                if (count.inputTokens > 0) addProperty("inputTokens", count.inputTokens)
+                                if (count.outputTokens > 0) addProperty("outputTokens", count.outputTokens)
+                            },
+                        )
+                    }
+                }
+        }
+
     /** A price the run saved to the watch, and where. */
     fun saved(
         url: String,
@@ -261,6 +282,7 @@ class ResearchRunLog(
                     add("searches", searches.deepCopy())
                     add("pages", pages.deepCopy())
                     agent?.let { add("agent", it.deepCopy()) }
+                    services?.let { add("services", it.deepCopy()) }
                     add("saved", saved.deepCopy())
                     result?.let { add("result", it.deepCopy()) }
                 }
