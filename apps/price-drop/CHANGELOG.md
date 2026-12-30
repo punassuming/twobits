@@ -24,7 +24,7 @@
 ### Fixes
 
 **Research reads store pages, not Google's** — research and Deep research read Google's own result pages as listings and found no price on them:
-* a shopping result now links to the store's page when it gives one, links saved earlier through a Google redirect lead to the store, and Google's pages aren't read
+* a shopping result now links to the store's page when it gives one, links saved earlier through a Google redirect lead to the store, and Google's pages aren't read or counted against the page limit
 * search results about other products, like a tool bag for AirPods, aren't offered, and a page about another product is set aside instead of counted as a price; a model number written with or without dashes, or an approved equivalent model number, still matches
 
 ## 0.26.0 (2026-12-29)

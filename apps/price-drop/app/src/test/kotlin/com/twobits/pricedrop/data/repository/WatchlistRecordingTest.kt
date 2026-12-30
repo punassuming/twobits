@@ -353,6 +353,18 @@ class WatchlistRecordingTest {
     }
 
     @Test
+    fun `Google's pages don't use up research slots`() {
+        // Codex on #267: 12 Google pages ahead of a store page left research empty.
+        val order =
+            researchPageOrder(
+                current = "",
+                found = (1..12).map { "https://www.google.com/shopping/product/$it" } + "https://www.bestbuy.com/site/1.p",
+                saved = emptyList(),
+            )
+        assertEquals(listOf("https://www.bestbuy.com/site/1.p"), order)
+    }
+
+    @Test
     fun `a cheaper store on the next check is not a price drop`() =
         runTest {
             val id = db.watchedProductDao().insert(WatchedProduct(title = "WD Red Plus 4TB", canonicalProductId = "pd_watched"))

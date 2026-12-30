@@ -67,7 +67,7 @@ sealed interface PageWatchResult {
 }
 
 /**
- * The research pages in order, web pages only, each once: the page the watch follows, then the
+ * The research pages in order, store web pages only, each once: the page the watch follows, then the
  * offers a fresh search found, then saved offers. At most [WatchlistRepository.MAX_RESEARCH_PAGES].
  */
 internal fun researchPageOrder(
@@ -78,6 +78,9 @@ internal fun researchPageOrder(
     (listOf(current) + found + saved)
         .map { it.trim() }
         .filter { it.startsWith("https://") || it.startsWith("http://") }
+        // A search engine's own page shows no store's price (Dec 29); it's left out before the
+        // limit, so such pages can't use up the slots (Codex on #267).
+        .filterNot { isSearchEnginePage(it) }
         .distinct()
         .take(WatchlistRepository.MAX_RESEARCH_PAGES)
 
@@ -568,8 +571,7 @@ class WatchlistRepository
             // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
             val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
             val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
-            // A search engine's own page shows no store's price, so it isn't read (Dec 29).
-            val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url }).filterNot { isSearchEnginePage(it) }
+            val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
             val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
             return order.mapNotNull { byUrl[it]?.first()?.copy(url = it) }
         }
