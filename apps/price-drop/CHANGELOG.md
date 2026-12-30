@@ -11,7 +11,21 @@
 
 ### Improvements
 
+* builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
+
+**Ask searches the stores** — with your own OpenAI key, Ask can look up a product's current prices and store links with PriceDrop's own search, instead of saying it can't
+
+**Tracking rules** — the dialogs suggest values:
+* Set target price shows the price now and offers 5% under, 10% under and the lowest price seen
+* Same product, other model numbers shows the product's own numbers and offers model numbers seen on pages found for it
+
+**Research** — the tray says pages are read in the app's browser out of sight, and a tap shows one
+
 ### Fixes
+
+**Research reads store pages, not Google's** — research and Deep research read Google's own result pages as listings and found no price on them:
+* a shopping result now links to the store's page when it gives one, links and watched pages saved earlier through a Google redirect move to the store's page, and Google's pages aren't read or counted against the page limit
+* search results about other products, like a tool bag for AirPods, aren't offered, and a page about another product is set aside instead of counted as a price; a model number written with or without dashes, or an approved equivalent model number, still matches
 
 ## 0.26.0 (2026-12-29)
 

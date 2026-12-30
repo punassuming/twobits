@@ -25,11 +25,15 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.cheapestPage
 import com.twobits.pricedrop.data.research.codesOnPage
 import com.twobits.pricedrop.data.research.couponSitePages
+import com.twobits.pricedrop.data.research.isSearchEnginePage
 import com.twobits.pricedrop.data.research.storeKey
+import com.twobits.pricedrop.data.research.storePageUrl
+import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.data.research.watchedPageUrls
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
+import com.twobits.pricedrop.domain.product.MatchClassification
 import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
@@ -63,7 +67,7 @@ sealed interface PageWatchResult {
 }
 
 /**
- * The research pages in order, web pages only, each once: the page the watch follows, then the
+ * The research pages in order, store web pages only, each once: the page the watch follows, then the
  * offers a fresh search found, then saved offers. At most [WatchlistRepository.MAX_RESEARCH_PAGES].
  */
 internal fun researchPageOrder(
@@ -74,6 +78,9 @@ internal fun researchPageOrder(
     (listOf(current) + found + saved)
         .map { it.trim() }
         .filter { it.startsWith("https://") || it.startsWith("http://") }
+        // A search engine's own page shows no store's price (Dec 29); it's left out before the
+        // limit, so such pages can't use up the slots (Codex on #267).
+        .filterNot { isSearchEnginePage(it) }
         .distinct()
         .take(WatchlistRepository.MAX_RESEARCH_PAGES)
 
@@ -491,7 +498,8 @@ class WatchlistRepository
          * counts as missed only when no page showed a price.
          */
         private suspend fun refreshPage(product: WatchedProduct) {
-            adoptLegacyPage(product)
+            unwrapWatchedPages(product.id)
+            adoptLegacyPage(watchedProductDao.getById(product.id) ?: product)
             val pages = offerDao.getPages(product.id, PAGE_SOURCE)
             val missed = mutableListOf<String>()
             pages.forEach { old ->
@@ -526,6 +534,7 @@ class WatchlistRepository
          * source gave. At most [MAX_RESEARCH_PAGES].
          */
         suspend fun researchCandidates(productId: Long): List<ResearchCandidate> {
+            unwrapWatchedPages(productId)
             val product = watchedProductDao.getById(productId) ?: return emptyList()
             val found =
                 runCatching {
@@ -548,15 +557,22 @@ class WatchlistRepository
                             ),
                         )
                     val matched = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
-                    val products = matched?.let { listOf(it) + discovery.products.filter { other -> other !== it } } ?: discovery.products
+                    // Other results only when they're about this product: Rich's AirPods research
+                    // offered three RIDGID tool-bag pages (Dec 29).
+                    val others =
+                        discovery.products.filter { other ->
+                            other !== matched && isResearchResult(other.assessment.classification, other.candidate.title, product)
+                        }
+                    val products = listOfNotNull(matched) + others
                     products.flatMap { resolved ->
                         resolved.offers.map { offer ->
-                            ResearchCandidate(offer.productUrl, resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
+                            ResearchCandidate(storePageUrl(offer.productUrl), resolved.candidate.title, offer.totalPrice.amountMinor / 100.0)
                         }
                     }
                 }.getOrDefault(emptyList())
-            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(it.url, product.title, it.effectivePrice) }
-            val current = ResearchCandidate(product.productUrl, product.title, product.currentPrice.takeIf { it > 0.0 })
+            // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
+            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
+            val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
             val order = researchPageOrder(current.url, found.map { it.url }, saved.map { it.url })
             val byUrl = (listOf(current) + found + saved).groupBy { it.url.trim() }
             return order.mapNotNull { byUrl[it]?.first()?.copy(url = it) }
@@ -610,6 +626,27 @@ class WatchlistRepository
         suspend fun watchedPages(productId: Long): Set<String> {
             val product = watchedProductDao.getById(productId) ?: return emptySet()
             return watchedPageUrls(product, offerDao.getPages(productId, PAGE_SOURCE))
+        }
+
+        /**
+         * A watched page saved as a Google redirect is moved to the store page it leads to, so
+         * research and the watch name it the same way (Codex on #267); a duplicate is dropped.
+         * The hidden browser stays on one site, so the redirect itself can't be read anyway.
+         */
+        private suspend fun unwrapWatchedPages(productId: Long) {
+            val pages = offerDao.getPages(productId, PAGE_SOURCE)
+            pages.forEach { page ->
+                val direct = storePageUrl(page.url)
+                if (direct == page.url) return@forEach
+                if (pages.any { it.url == direct }) {
+                    offerDao.deletePage(productId, PAGE_SOURCE, page.url)
+                } else {
+                    offerDao.movePage(productId, PAGE_SOURCE, page.url, direct)
+                }
+            }
+            val product = watchedProductDao.getById(productId) ?: return
+            val direct = storePageUrl(product.productUrl)
+            if (direct != product.productUrl) watchedProductDao.update(product.copy(productUrl = direct))
         }
 
         /** A watch made before several pages were possible kept its page only as its link: list it. */
@@ -861,6 +898,22 @@ data class ProductSearchOutcome(
     val closeMatchesOnly: Boolean = false,
     val problem: SearchProblem? = null,
 )
+
+/**
+ * True when a search result's pages belong in research: an exact or high-confidence match, as an
+ * approved equivalent model number is, whatever its title (Codex on #267); a possible variant only
+ * when its title is about the product; an unrelated result never.
+ */
+internal fun isResearchResult(
+    classification: MatchClassification,
+    title: String,
+    product: WatchedProduct,
+): Boolean =
+    when (classification) {
+        MatchClassification.EXACT, MatchClassification.HIGH_CONFIDENCE -> true
+        MatchClassification.POSSIBLE_VARIANT -> titleIsAboutProduct(title, product)
+        MatchClassification.UNRELATED -> false
+    }
 
 /** Why a search by name came back empty, other than nothing matching. */
 sealed interface SearchProblem {

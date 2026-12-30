@@ -13,6 +13,7 @@ import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
+import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
@@ -52,20 +53,27 @@ internal fun researchTabFor(
     url: String,
     page: LoadedPage?,
     watchedUrls: Set<String>,
+    product: WatchedProduct? = null,
 ): ResearchTab {
     if (page == null) return ResearchTab(url, siteName(url), state = ResearchTabState.NEEDS_YOU, note = "the page didn't open")
     val (state, note) = page.trayState
     val price = page.usdPrice()
     val watched = url in watchedUrls && price != null
+    val title =
+        page.data
+            ?.title
+            ?.substringBefore(" | ")
+            ?.trim()
+            .orEmpty()
+    // A priced page about another product is set aside, not offered or counted: Rich's AirPods
+    // research offered three RIDGID tool-bag pages (Dec 29).
+    if (price != null && !watched && product != null && !titleIsAboutProduct(title, product)) {
+        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = "another product")
+    }
     return ResearchTab(
         url = url,
         marketplace = siteName(url),
-        title =
-            page.data
-                ?.title
-                ?.substringBefore(" | ")
-                ?.trim()
-                .orEmpty(),
+        title = title,
         state =
             if (watched) {
                 ResearchTabState.ADDED
@@ -78,6 +86,20 @@ internal fun researchTabFor(
         note = note,
         canAdd = price != null && !watched,
     )
+}
+
+/** What the tray says while the app's browser reads pages it doesn't show. */
+internal fun readingMessage(pages: Int): String = "Reading ${if (pages == 1) "1 page" else "$pages pages"} in the app's browser, out of sight. Tap a page to see it."
+
+/**
+ * What a research run found, in a line: pages with this product's price, and pages set aside as
+ * another product, which aren't counted as prices.
+ */
+internal fun researchSummary(tabs: List<ResearchTab>): String {
+    val priced = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE }
+    val other = tabs.count { it.state == ResearchTabState.SET_ASIDE }
+    val head = "$priced of ${tabs.size} pages showed this product's price."
+    return if (other == 0) head else "$head ${if (other == 1) "1 page was" else "$other pages were"} another product."
 }
 
 /** [tab] once the watched pages are [watchedUrls]: each of those is watched, any other isn't. */
@@ -212,18 +234,24 @@ class ProductDetailViewModel
                         _uiState.update { it.copy(researchMessage = "No store pages turned up for this product yet.") }
                         return@launch
                     }
-                    _uiState.update { state -> state.copy(researchTabs = urls.map { ResearchTab(it, siteName(it), state = ResearchTabState.READING) }) }
+                    // The browser reads out of sight; say so, since Rich saw no browser (Dec 29).
+                    _uiState.update { state ->
+                        state.copy(
+                            researchTabs = urls.map { ResearchTab(it, siteName(it), state = ResearchTabState.READING) },
+                            researchMessage = readingMessage(urls.size),
+                        )
+                    }
                     coroutineScope {
                         urls.forEach { url ->
                             launch {
                                 val page = runCatching { pageReader.read(url) }.getOrNull()
-                                val tab = researchTabFor(url, page, _uiState.value.watchedPages)
+                                val tab = researchTabFor(url, page, _uiState.value.watchedPages, _uiState.value.product)
                                 _uiState.update { state -> state.copy(researchTabs = state.researchTabs.map { if (it.url == url) tab else it }) }
                             }
                         }
                     }
-                    val priced = _uiState.value.researchTabs.count { it.price != null }
-                    _uiState.update { it.copy(researchMessage = "$priced of ${urls.size} pages showed a price.") }
+                    val tabs = _uiState.value.researchTabs
+                    _uiState.update { it.copy(researchMessage = researchSummary(tabs)) }
                 } finally {
                     _uiState.update { it.copy(isResearching = false) }
                 }
@@ -238,7 +266,13 @@ class ProductDetailViewModel
             if (_uiState.value.isResearching) return
             viewModelScope.launch {
                 val product = watchlistRepo.getById(productId) ?: return@launch
-                _uiState.update { it.copy(isResearching = true, researchMessage = null, researchTabs = emptyList()) }
+                _uiState.update {
+                    it.copy(
+                        isResearching = true,
+                        researchMessage = "Deep research searches the stores and reads pages in the app's browser, out of sight. Each page shows below as it's read.",
+                        researchTabs = emptyList(),
+                    )
+                }
                 try {
                     val outcome =
                         researchAgent.research(product, onPage = { tab ->

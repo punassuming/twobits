@@ -59,6 +59,15 @@ interface OfferDao {
         checkedAt: Long,
     )
 
+    /** Moves a watched page to another address, keeping its price and history. */
+    @Query("UPDATE offers SET url = :newUrl WHERE productId = :productId AND source = :pageSource AND url = :url")
+    suspend fun movePage(
+        productId: Long,
+        pageSource: String,
+        url: String,
+        newUrl: String,
+    )
+
     /** Like [updatePage] for a read that showed no price: the page keeps its last price for reference. */
     @Query("UPDATE offers SET availability = :availability, lastCheckedAt = :checkedAt WHERE productId = :productId AND source = :pageSource AND url = :url")
     suspend fun markPageMissed(

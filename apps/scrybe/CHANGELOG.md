@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
+
 ### Fixes
 
 ## 1.56.0 (2026-12-29)

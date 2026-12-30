@@ -2,6 +2,8 @@ package com.twobits.pricedrop.data.provider.contracts
 
 import com.google.gson.JsonObject
 import com.twobits.pricedrop.data.remote.PriceParser
+import com.twobits.pricedrop.data.research.isSearchEnginePage
+import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.domain.product.Availability
 import com.twobits.pricedrop.domain.product.ItemCondition
 import com.twobits.pricedrop.domain.product.Merchant
@@ -24,7 +26,7 @@ internal object ShoppingMapper {
         fallbackMerchant: String? = null,
     ): ProductCandidate? {
         val title = item.string("title") ?: return null
-        val url = item.string("product_link", "link") ?: return null
+        val url = storeLink(item) ?: return null
         val source = sellerName(item) ?: fallbackMerchant ?: "Unknown merchant"
         val currency = item.string("currency")?.uppercase() ?: "USD"
         val price = item.number("extracted_price") ?: PriceParser.parse(item.string("price"))
@@ -74,6 +76,19 @@ internal object ShoppingMapper {
             sourceUrl = url,
         )
     }
+
+    /**
+     * The store's own page for a result, when the result gives one: Google Shopping's
+     * `product_link` is Google's page about the product, which shows no store price, while `link`
+     * often leads to the store, sometimes through a Google redirect. Google's page is kept only
+     * when it is all there is (Rich's Dec 29 AirPods run read 10 Google pages as listings).
+     */
+    internal fun storeLink(item: JsonObject): String? {
+        val links = LINK_FIELDS.mapNotNull { item.string(it) }.map { storePageUrl(it) }
+        return links.firstOrNull { !isSearchEnginePage(it) } ?: links.firstOrNull()
+    }
+
+    private val LINK_FIELDS = listOf("link", "product_link", "url", "offers_link")
 
     private fun JsonObject.string(vararg names: String): String? =
         names.firstNotNullOfOrNull { name ->

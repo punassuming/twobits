@@ -10,6 +10,7 @@ import com.twobits.pricedrop.data.provider.AiFeature
 import com.twobits.pricedrop.data.provider.ProviderSettingsStore
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.repository.AskProgressTracker
+import com.twobits.pricedrop.data.repository.WatchlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,7 @@ class AskViewModel
         private val localModelManager: LocalModelManager,
         private val localAskSession: LocalAskSession,
         private val askProgressTracker: AskProgressTracker,
+        private val watchlistRepository: WatchlistRepository,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(AskUiState())
         val uiState: StateFlow<AskUiState> = _uiState
@@ -83,7 +85,13 @@ class AskViewModel
                             chatMessageDao.insert(ChatMessageEntity(role = "user", content = text))
                             val reply =
                                 runCatching {
-                                    if (isLocal) sendLocal(text) else api.chat(SYSTEM_PROMPT, history)
+                                    if (isLocal) {
+                                        sendLocal(text)
+                                    } else {
+                                        api.chat(SYSTEM_PROMPT, history, searchStores = { query ->
+                                            storeSearchResultText(query, watchlistRepository.searchProductsWithStatus(query))
+                                        })
+                                    }
                                 }.getOrElse { e ->
                                     "Sorry — I couldn't reach the shopping assistant. ${e.message.orEmpty()}".trim()
                                 }
@@ -130,9 +138,9 @@ class AskViewModel
                 "You are PriceDrop's shopping assistant. Help the user find products, compare prices, " +
                     "judge whether a deal is good, and decide what to track. Be concise and factual. " +
                     "Always answer the user's latest message; earlier messages are only context, and a " +
-                    "new product question starts a new topic. You can't browse: give only links that " +
-                    "appear in this chat or in live web context below, and never invent links, prices " +
-                    "or stock. When asked for links or live prices you weren't given, say so and suggest " +
+                    "new product question starts a new topic. Give only links that appear in this chat, " +
+                    "in store search results or in live web context below, and never invent links, prices " +
+                    "or stock. When you have no search results for links or live prices, say so and suggest " +
                     "PriceDrop's Search or pasting the product's link there. Never claim a coupon works " +
                     "unless it is verified. Prefer actionable product suggestions over long prose."
         }

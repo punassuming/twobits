@@ -223,11 +223,13 @@ internal class SearchStoresTool(
     ): ToolOutcome {
         val query = args.stringArg("query") ?: return ToolOutcome.Failed("query is required", retryable = false)
         val hits = repo.searchProducts(query)
+        // A search engine's own page shows no store's price, so it's no result (Dec 29).
         val added =
             hits
-                .filter { it.url.startsWith("http") }
+                .map { it to storePageUrl(it.url) }
+                .filter { (_, url) -> url.startsWith("http") && !isSearchEnginePage(url) }
                 .take(MAX_SEARCH_RESULTS)
-                .map { hit -> context.evidence.add(NewEvidence("search_stores", hit.title, hit.url, siteOf(hit.url), hit.price)) }
+                .map { (hit, url) -> context.evidence.add(NewEvidence("search_stores", hit.title, url, siteOf(url), hit.price)) }
         return ToolOutcome.Ok(compactEvidenceJson(added), "Searched the stores for \"$query\": ${added.size} results")
     }
 }

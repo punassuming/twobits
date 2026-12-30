@@ -103,6 +103,36 @@ class WatchlistRecordingTest {
         }
 
     @Test
+    fun `research unwraps a saved Google redirect and skips Google's own pages`() =
+        runTest {
+            // Codex on #267: a link saved before redirects were unwrapped still reaches the store.
+            val id =
+                db.watchedProductDao().insert(
+                    WatchedProduct(title = "AirPods Pro 3", productUrl = "https://www.google.com/url?q=https%3A%2F%2Fwww.target.com%2Fp%2Fa-1&sa=U"),
+                )
+            coEvery { discovery.discover(any()) } throws IllegalStateException("no search here")
+
+            val urls = repo.researchPages(id)
+
+            assertEquals(listOf("https://www.target.com/p/a-1"), urls)
+        }
+
+    @Test
+    fun `a watched page saved as a Google redirect moves to its store page`() =
+        runTest {
+            // Codex on #267: research and the watch must name the page the same way.
+            val redirect = "https://www.google.com/url?q=https%3A%2F%2Fwww.target.com%2Fp%2Fa-1&sa=U"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, redirect, 229.0)
+            coEvery { discovery.discover(any()) } throws IllegalStateException("no search here")
+
+            repo.researchPages(id)
+
+            assertEquals(setOf("https://www.target.com/p/a-1"), repo.watchedPages(id))
+            assertEquals("https://www.target.com/p/a-1", db.watchedProductDao().getById(id)!!.productUrl)
+        }
+
+    @Test
     fun `a coupon check keeps codes from the coupon sites it could read`() =
         runTest {
             // Rich, Dec 29: search common coupon sites by URL instead of a coupon service.
@@ -335,6 +365,18 @@ class WatchlistRecordingTest {
             )
         assertEquals(listOf("https://a.com/1", "https://b.com/2", "https://c.com/3"), order.take(3))
         assertEquals(WatchlistRepository.MAX_RESEARCH_PAGES, order.size)
+    }
+
+    @Test
+    fun `Google's pages don't use up research slots`() {
+        // Codex on #267: 12 Google pages ahead of a store page left research empty.
+        val order =
+            researchPageOrder(
+                current = "",
+                found = (1..12).map { "https://www.google.com/shopping/product/$it" } + "https://www.bestbuy.com/site/1.p",
+                saved = emptyList(),
+            )
+        assertEquals(listOf("https://www.bestbuy.com/site/1.p"), order)
     }
 
     @Test

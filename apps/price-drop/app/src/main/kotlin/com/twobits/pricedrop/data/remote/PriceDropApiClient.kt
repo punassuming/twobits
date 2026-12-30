@@ -126,6 +126,7 @@ class PriceDropApiClient
         suspend fun chat(
             systemPrompt: String,
             history: List<com.twobits.pricedrop.ui.ask.ChatMessage>,
+            searchStores: (suspend (String) -> String)? = null,
         ): String {
             val askSource = providerSettings.getFeatureSource(AiFeature.ASK)
             if (askSource == ExecutionMode.OFF) {
@@ -195,26 +196,95 @@ class PriceDropApiClient
                         )
                     }
                 }
-            val body =
-                JsonObject().apply {
-                    addProperty("model", model)
-                    add("messages", messages)
+            // With your own key, the model can search the stores through PriceDrop's own search
+            // (Rich, Dec 29: Ask said it couldn't look for prices). Pro's gateway takes no tools.
+            val tools = if (!isProMode && searchStores != null) storeSearchTools() else null
+            if (tools != null) {
+                val system = messages[0].asJsonObject
+                system.addProperty("content", system.get("content").asString + STORE_SEARCH_PROMPT)
+            }
+            repeat(MAX_TOOL_ROUNDS + 1) { round ->
+                val body =
+                    JsonObject().apply {
+                        addProperty("model", model)
+                        add("messages", messages)
+                        if (tools != null && round < MAX_TOOL_ROUNDS) add("tools", tools)
+                    }
+                val reply =
+                    post(
+                        "$baseUrl/v1/chat/completions",
+                        body,
+                        JsonObject::class.java,
+                        authHeader,
+                        op = "chat",
+                        logType = DebugLogEntryType.AI_CALL,
+                    )
+                val message =
+                    reply
+                        .getAsJsonArray("choices")
+                        ?.firstOrNull()
+                        ?.asJsonObject
+                        ?.getAsJsonObject("message") ?: return ""
+                val calls = message.getAsJsonArray("tool_calls")
+                if (calls == null || calls.size() == 0 || searchStores == null) {
+                    return message
+                        .get("content")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        .orEmpty()
                 }
-            val dto =
-                post(
-                    "$baseUrl/v1/chat/completions",
-                    body,
-                    ChatResponseDto::class.java,
-                    authHeader,
-                    op = "chat",
-                    logType = DebugLogEntryType.AI_CALL,
-                )
-            return dto.choices
-                .firstOrNull()
-                ?.message
-                ?.content
-                .orEmpty()
+                messages.add(message)
+                calls.forEach { call ->
+                    val obj = call.asJsonObject
+                    val query = storeSearchQuery(obj.getAsJsonObject("function")?.get("arguments")?.asString)
+                    val result = if (query.isBlank()) "Give a query to search for." else runCatching { searchStores(query) }.getOrElse { "Store search failed: ${it.message}" }
+                    messages.add(
+                        JsonObject().apply {
+                            addProperty("role", "tool")
+                            addProperty("tool_call_id", obj.get("id")?.asString.orEmpty())
+                            addProperty("content", result)
+                        },
+                    )
+                }
+            }
+            return ""
         }
+
+        /** The one tool Ask's model gets: PriceDrop's store search. */
+        private fun storeSearchTools(): JsonArray =
+            JsonArray().apply {
+                add(
+                    JsonObject().apply {
+                        addProperty("type", "function")
+                        add(
+                            "function",
+                            JsonObject().apply {
+                                addProperty("name", "search_stores")
+                                addProperty("description", "Search the stores PriceDrop knows for a product's current prices and store links.")
+                                add(
+                                    "parameters",
+                                    JsonObject().apply {
+                                        addProperty("type", "object")
+                                        add(
+                                            "properties",
+                                            JsonObject().apply {
+                                                add(
+                                                    "query",
+                                                    JsonObject().apply {
+                                                        addProperty("type", "string")
+                                                        addProperty("description", "The product to search for, e.g. a brand and model name")
+                                                    },
+                                                )
+                                            },
+                                        )
+                                        add("required", JsonArray().apply { add("query") })
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }
 
         // ---------------------------------------------------------------------------
         // BYOK — direct provider calls
@@ -899,5 +969,23 @@ class PriceDropApiClient
             const val URL_FALLBACK_TITLE = "Product from URL"
             private const val PRO_CHAT_MODEL = "gpt-6-luna"
             private const val BYOK_CHAT_MODEL = "gpt-6-luna"
+            private const val MAX_TOOL_ROUNDS = 2
+            private const val STORE_SEARCH_PROMPT =
+                "\n\nYou can search the stores with the search_stores tool. When the user asks where to buy " +
+                    "something, for prices or for links, search for the product (use the product named earlier " +
+                    "in the chat when the latest message doesn't name one) and answer from the results: name " +
+                    "the store, the price and the link for the best few. Say the results are from just now. " +
+                    "If the search finds nothing or fails, say so plainly."
         }
     }
+
+/** The query from a search_stores call's arguments, e.g. `{"query":"AirPods Pro 3"}`; blank when absent. */
+internal fun storeSearchQuery(arguments: String?): String =
+    runCatching {
+        com.google.gson.JsonParser
+            .parseString(arguments.orEmpty())
+            .asJsonObject
+            .get("query")
+            ?.asString
+            ?.trim()
+    }.getOrNull().orEmpty()
