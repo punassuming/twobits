@@ -498,7 +498,8 @@ class WatchlistRepository
          * counts as missed only when no page showed a price.
          */
         private suspend fun refreshPage(product: WatchedProduct) {
-            adoptLegacyPage(product)
+            unwrapWatchedPages(product.id)
+            adoptLegacyPage(watchedProductDao.getById(product.id) ?: product)
             val pages = offerDao.getPages(product.id, PAGE_SOURCE)
             val missed = mutableListOf<String>()
             pages.forEach { old ->
@@ -533,6 +534,7 @@ class WatchlistRepository
          * source gave. At most [MAX_RESEARCH_PAGES].
          */
         suspend fun researchCandidates(productId: Long): List<ResearchCandidate> {
+            unwrapWatchedPages(productId)
             val product = watchedProductDao.getById(productId) ?: return emptyList()
             val found =
                 runCatching {
@@ -624,6 +626,27 @@ class WatchlistRepository
         suspend fun watchedPages(productId: Long): Set<String> {
             val product = watchedProductDao.getById(productId) ?: return emptySet()
             return watchedPageUrls(product, offerDao.getPages(productId, PAGE_SOURCE))
+        }
+
+        /**
+         * A watched page saved as a Google redirect is moved to the store page it leads to, so
+         * research and the watch name it the same way (Codex on #267); a duplicate is dropped.
+         * The hidden browser stays on one site, so the redirect itself can't be read anyway.
+         */
+        private suspend fun unwrapWatchedPages(productId: Long) {
+            val pages = offerDao.getPages(productId, PAGE_SOURCE)
+            pages.forEach { page ->
+                val direct = storePageUrl(page.url)
+                if (direct == page.url) return@forEach
+                if (pages.any { it.url == direct }) {
+                    offerDao.deletePage(productId, PAGE_SOURCE, page.url)
+                } else {
+                    offerDao.movePage(productId, PAGE_SOURCE, page.url, direct)
+                }
+            }
+            val product = watchedProductDao.getById(productId) ?: return
+            val direct = storePageUrl(product.productUrl)
+            if (direct != product.productUrl) watchedProductDao.update(product.copy(productUrl = direct))
         }
 
         /** A watch made before several pages were possible kept its page only as its link: list it. */

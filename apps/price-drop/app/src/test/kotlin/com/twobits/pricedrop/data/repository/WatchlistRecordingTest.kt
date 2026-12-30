@@ -118,6 +118,21 @@ class WatchlistRecordingTest {
         }
 
     @Test
+    fun `a watched page saved as a Google redirect moves to its store page`() =
+        runTest {
+            // Codex on #267: research and the watch must name the page the same way.
+            val redirect = "https://www.google.com/url?q=https%3A%2F%2Fwww.target.com%2Fp%2Fa-1&sa=U"
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.watchPage(id, redirect, 229.0)
+            coEvery { discovery.discover(any()) } throws IllegalStateException("no search here")
+
+            repo.researchPages(id)
+
+            assertEquals(setOf("https://www.target.com/p/a-1"), repo.watchedPages(id))
+            assertEquals("https://www.target.com/p/a-1", db.watchedProductDao().getById(id)!!.productUrl)
+        }
+
+    @Test
     fun `a coupon check keeps codes from the coupon sites it could read`() =
         runTest {
             // Rich, Dec 29: search common coupon sites by URL instead of a coupon service.
