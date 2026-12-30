@@ -27,6 +27,15 @@ interface DeepResearchSteps<S, T> {
     /** True when every opening search failed, so the model's own searches would fail too. */
     fun searchIsDown(seed: S): Boolean
 
+    /**
+     * Reads pages before the model judges, so it sees prices and not only links. Shelf Snap's
+     * seed reads its pages itself; PriceDrop reads its top results here.
+     */
+    suspend fun readBeforeModel(
+        seed: S,
+        evidence: EvidenceStore,
+    ) {}
+
     /** Called once the model is about to start judging, e.g. to show progress. */
     fun beforeModel(seed: S) {}
 
@@ -96,6 +105,7 @@ class DeepResearchEngine(
             // the same way: a Dec 28 Shelf Snap run spent 7 model turns and 54 s finding that out.
             return steps.complete(steps.fallback(seed, null), seed, null)
         }
+        steps.readBeforeModel(seed, evidence)
         steps.beforeModel(seed)
         val run =
             AgentHarness(adapter, clock).run(

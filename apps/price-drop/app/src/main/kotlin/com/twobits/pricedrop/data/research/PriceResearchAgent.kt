@@ -2,7 +2,7 @@ package com.twobits.pricedrop.data.research
 
 import com.google.gson.JsonObject
 import com.twobits.agent.AgentBudget
-import com.twobits.agent.AgentHarness
+import com.twobits.agent.AgentEvent
 import com.twobits.agent.AgentRunRequest
 import com.twobits.agent.AgentRunResult
 import com.twobits.agent.AgentTool
@@ -13,11 +13,18 @@ import com.twobits.agent.NewEvidence
 import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.agent.OpenAiResponsesConfig
 import com.twobits.agent.Schema
+import com.twobits.agent.StepKind
 import com.twobits.agent.ToolContext
 import com.twobits.agent.ToolOutcome
 import com.twobits.agent.ToolSpec
+import com.twobits.agent.TraceStep
 import com.twobits.agent.Verdict
 import com.twobits.agent.compactEvidenceJson
+import com.twobits.agent.research.DeepResearchEngine
+import com.twobits.agent.research.DeepResearchSteps
+import com.twobits.agent.research.ServiceTally
+import com.twobits.agent.research.citedMatchIds
+import com.twobits.agent.research.withCodeReads
 import com.twobits.agent.stringArg
 import com.twobits.core.pro.ExecutionMode
 import com.twobits.pricedrop.data.model.WatchedProduct
@@ -29,6 +36,9 @@ import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -69,7 +79,13 @@ class PriceResearchAgent
                 ?.getKey(PriceDropProvider.OPENAI)
                 ?.takeIf { it.isNotBlank() }
 
-        /** Runs Deep research for [product]; [onPage] gets each page the run opens, as it reads. */
+        /**
+         * Runs Deep research for [product] on the shared research engine (Dec 30 plan, phase 2),
+         * the same run Shelf Snap's Deep research makes, with PriceDrop's own tools: the stores are
+         * searched and their top pages read before the AI judges, matches still missing a price are
+         * opened after it finishes, and the pages read stand in when search or the AI fails.
+         * [onPage] gets each page the run opens, as it reads.
+         */
         suspend fun research(
             product: WatchedProduct,
             onPage: (ResearchTab) -> Unit = {},
@@ -79,32 +95,187 @@ class PriceResearchAgent
         ): PriceResearchOutcome {
             val key = openAiKey() ?: return PriceResearchOutcome(emptyList(), "Deep research runs on your own OpenAI key: add one in Settings.", null)
             val model = providerSettings.getFeatureModel(AiFeature.SEARCH).ifBlank { DEFAULT_MODEL }
-            onProgress("Searching the stores")
-            val evidence = EvidenceStore()
-            watchlistRepo.researchCandidates(product.id, log).forEach { evidence.add(it.toEvidence()) }
-            val reads = mutableMapOf<String, ResearchTab>()
-            val readTool =
-                ReadStorePageTool(pageReader, onRead = { tab ->
-                    synchronized(reads) { reads[tab.url] = tab }
-                    onPage(tab)
-                }, onPageRead = onPageRead)
-            val run =
-                AgentHarness(adapterFactory(key, model)).run(
-                    request =
-                        AgentRunRequest(
-                            systemPrompt = PRICE_RESEARCH_PROMPT,
-                            userMessage = userMessage(product, evidence),
-                            tools = listOf(SearchStoresTool(watchlistRepo, log), readTool),
-                            finishSpec = FINISH_SPEC,
-                            budget = BUDGET,
-                            modelPrice = modelPriceFor(model),
-                            evidence = evidence,
-                            judgesEvidence = true,
-                        ),
-                    onProgress = onProgress,
+            val run = PriceDropRun(product, model, onPage, onProgress, log, onPageRead)
+            return DeepResearchEngine(adapterFactory(key, model)).run(run)
+        }
+
+        /** What the opening searches and reads found: the pages to judge, and whether any search answered. */
+        internal data class Seed(
+            val candidates: List<ResearchCandidate>,
+            val searchAnswered: Boolean,
+        )
+
+        /** PriceDrop's parts of a Deep research run on the shared engine. */
+        private inner class PriceDropRun(
+            private val product: WatchedProduct,
+            private val model: String,
+            private val onPage: (ResearchTab) -> Unit,
+            private val progress: (String) -> Unit,
+            private val log: ResearchRunLog?,
+            private val onPageRead: suspend (PageRead) -> Unit,
+        ) : DeepResearchSteps<Seed, PriceResearchOutcome> {
+            private val tally = ServiceTally()
+            private var watchedUrls: Set<String> = emptySet()
+
+            /** Every page read in this run, by address, so no page is opened twice. */
+            private val reads = java.util.concurrent.ConcurrentHashMap<String, ResearchTab>()
+
+            private val reader =
+                ReadStorePageTool(
+                    pageReader,
+                    onPageRead = onPageRead,
+                    onRead = { tab ->
+                        reads[tab.url] = tab
+                        onPage(tab)
+                    },
+                    earlierRead = { url -> reads[url] },
                 )
-            log?.agent(run, model)
-            return outcomeOf(run, synchronized(reads) { reads.toMap() }, product, watchlistRepo.watchedPages(product.id))
+
+            override suspend fun seed(): Seed {
+                progress("Searching the stores")
+                val seed = watchlistRepo.researchSeed(product.id, log)
+                watchedUrls = watchlistRepo.watchedPages(product.id)
+                seed.services.forEach { tally.add(it.name, it.calls, it.failedCalls) }
+                return Seed(seed.candidates, seed.searchAnswered)
+            }
+
+            override fun startEvidence(
+                seed: Seed,
+                evidence: EvidenceStore,
+            ) {
+                seed.candidates.forEach { evidence.add(it.toEvidence()) }
+            }
+
+            override fun searchIsDown(seed: Seed): Boolean = seed.candidates.isEmpty() && !seed.searchAnswered
+
+            /**
+             * Reads the top results before the AI judges them, 5 at a time in the app's browser, so
+             * it sees prices and not just links (Shelf Snap does the same; Dec 30 comparison).
+             */
+            override suspend fun readBeforeModel(
+                seed: Seed,
+                evidence: EvidenceStore,
+            ) {
+                val first =
+                    evidence
+                        .all()
+                        .filter { it.url.startsWith("http") && !isSearchEnginePage(it.url) }
+                        .take(PRE_READS)
+                if (first.isEmpty()) return
+                progress("Reading ${first.size} store pages")
+                readAll(first.map { it.id }, evidence)
+            }
+
+            override fun modelRequest(
+                seed: Seed,
+                evidence: EvidenceStore,
+            ): AgentRunRequest =
+                AgentRunRequest(
+                    systemPrompt = PRICE_RESEARCH_PROMPT,
+                    userMessage = userMessage(product, evidence),
+                    tools = listOf(SearchStoresTool(watchlistRepo, log), reader),
+                    finishSpec = FINISH_SPEC,
+                    budget = BUDGET,
+                    modelPrice = modelPriceFor(model),
+                    evidence = evidence,
+                    seedTrace = listOf(TraceStep(StepKind.SEED, "Searched the stores and read ${reads.size} pages first")),
+                    // The opening searches count against the run's cost cap too (Dec 30 plan).
+                    seedCostUsd = tally.list().sumOf { (it.calls - it.failedCalls) * searchCostUsd(it.name) },
+                    judgesEvidence = true,
+                )
+
+            override fun onProgress(
+                label: String,
+                seed: Seed,
+            ) = progress(label)
+
+            override fun onEvent(event: AgentEvent) {
+                when (event) {
+                    is AgentEvent.ModelCall ->
+                        tally.add(
+                            DEEP_RESEARCH_SERVICE,
+                            failed = if (event.error != null) 1 else 0,
+                            inputTokens = event.usage.inputTokens,
+                            outputTokens = event.usage.outputTokens,
+                        )
+
+                    is AgentEvent.ToolRun ->
+                        tally.add(if (event.tool == "read_page") StoreBrowserSearch.BROWSER else "Shopping search", failed = if (event.failed) 1 else 0)
+                }
+            }
+
+            /**
+             * Opens the matches the AI cited or judged a match or close match that still have no
+             * price read from their page, at most [MAX_FILL_IN_READS], since the app's browser reads
+             * for nothing. A match whose page now shows its price joins the cited matches.
+             */
+            override suspend fun afterFinish(
+                seed: Seed,
+                run: AgentRunResult,
+            ): AgentRunResult {
+                val evidence = run.evidence
+                val verdicts = evidence.verdicts()
+                val cited = run.citedMatchIds().toSet()
+                val open =
+                    evidence
+                        .all()
+                        .filter { record ->
+                            val verdict = verdicts[record.id]?.verdict
+                            (record.id in cited || verdict == Verdict.MATCH || verdict == Verdict.NEAR_MATCH) &&
+                                !record.pageVerified &&
+                                !reads.containsKey(record.url) &&
+                                record.url.startsWith("http") &&
+                                !isSearchEnginePage(record.url)
+                        }.sortedBy { if (it.id in cited || verdicts[it.id]?.verdict == Verdict.MATCH) 0 else 1 }
+                        .take(MAX_FILL_IN_READS)
+                if (open.isEmpty()) return run
+                progress("Opening ${open.size} matched pages to read their prices")
+                readAll(open.map { it.id }, evidence)
+                val nowPriced =
+                    open
+                        .map { it.id }
+                        .filter { id -> verdicts[id]?.verdict == Verdict.MATCH && evidence.get(id)?.let { it.pageVerified && it.price != null } == true }
+                return run.withCodeReads(open.size, costPerRead = 0.0, nowMatched = nowPriced)
+            }
+
+            override fun result(
+                seed: Seed,
+                run: AgentRunResult,
+            ): PriceResearchOutcome = outcomeOf(run, reads.toMap(), product, watchedUrls)
+
+            override suspend fun fallback(
+                seed: Seed,
+                run: AgentRunResult?,
+            ): PriceResearchOutcome {
+                if (run != null) return outcomeOf(run, reads.toMap(), product, watchedUrls)
+                return searchDownOutcome(reads.values.toList(), product)
+            }
+
+            override fun complete(
+                answer: PriceResearchOutcome,
+                seed: Seed,
+                run: AgentRunResult?,
+            ): PriceResearchOutcome {
+                run?.let { log?.agent(it, model) }
+                log?.services(tally.list())
+                return answer
+            }
+
+            private suspend fun readAll(
+                ids: List<String>,
+                evidence: EvidenceStore,
+            ) {
+                val context = ToolContext(evidence)
+                coroutineScope {
+                    ids
+                        .map { id ->
+                            async {
+                                runCatching { reader.call(JsonObject().apply { addProperty("id", id) }, context) }
+                                tally.add(StoreBrowserSearch.BROWSER)
+                            }
+                        }.awaitAll()
+                }
+            }
         }
 
         private fun userMessage(
@@ -128,6 +299,13 @@ class PriceResearchAgent
 
         private companion object {
             const val DEFAULT_MODEL = "gpt-6-luna"
+            const val DEEP_RESEARCH_SERVICE = "OpenAI (Deep research)"
+
+            /** Top results read before the AI judges; the browser reads 5 at a time. */
+            const val PRE_READS = 8
+
+            /** Matches still missing a price that are opened after the AI finishes. */
+            const val MAX_FILL_IN_READS = 10
             val BUDGET = AgentBudget(maxTurns = 8, maxToolCalls = 16, maxPageReads = 10, maxCostUsd = 0.06, maxDurationMs = 120_000L)
         }
     }
@@ -210,13 +388,37 @@ internal fun outcomeOf(
             ?.asString
             .orEmpty()
             .take(MAX_SUMMARY_CHARS)
+    // When the AI stops early, the cheapest page read that's about this product stands in as the
+    // estimate, as Shelf Snap gives its one-step estimate (Dec 30 plan, phase 2).
+    val estimate =
+        tabs
+            .map { it.first }
+            .filter { it.state == ResearchTabState.PRICED && it.price != null && titleIsAboutProduct(it.title, product) }
+            .minByOrNull { it.price ?: Double.MAX_VALUE }
     val message =
         when {
+            !run.finished && estimate != null ->
+                "Deep research stopped before it finished. The cheapest page it read for this product: $%.2f at %s.".format(estimate.price, estimate.marketplace)
             !run.finished -> "Deep research stopped before it finished${if (tabs.isEmpty()) "." else "; here's what it read."}"
             best != null -> "Cheapest match: $%.2f at %s.".format(best.price, best.marketplace) + if (summary.isNotBlank()) " $summary" else ""
             else -> summary.ifBlank { "No page showed this same product with a price." }
         }
     return PriceResearchOutcome(tabs.map { it.first }, message, best, matches)
+}
+
+/** The answer when no search answered, so neither the AI nor the browser had a page to look at. */
+internal fun searchDownOutcome(
+    reads: List<ResearchTab>,
+    product: WatchedProduct,
+): PriceResearchOutcome {
+    val estimate =
+        reads
+            .filter { it.state == ResearchTabState.PRICED && it.price != null && titleIsAboutProduct(it.title, product) }
+            .minByOrNull { it.price ?: Double.MAX_VALUE }
+    val message =
+        estimate?.let { "No search answered. The cheapest page read for this product: $%.2f at %s.".format(it.price, it.marketplace) }
+            ?: "No search answered, so there were no store pages to read. Check the search services in Services."
+    return PriceResearchOutcome(reads, message, null, emptyList())
 }
 
 /** Searches the stores for a query, through PriceDrop's own shopping search providers. */
@@ -232,6 +434,9 @@ internal class SearchStoresTool(
         )
 
     override val providerKey: String = "shopping-search"
+
+    // The dearest search service it may use, so the cost cap is never too low.
+    override val costUsd: Double get() = SEARCHAPI_SEARCH_USD
 
     override fun progressLabel(args: JsonObject): String = "Searching the stores for \"${args.stringArg("query").orEmpty()}\""
 
@@ -283,6 +488,8 @@ internal class SearchStoresTool(
 internal class ReadStorePageTool(
     private val reader: PagePriceReader,
     private val onPageRead: suspend (PageRead) -> Unit = {},
+    /** The page as an earlier read in this run left it, so no page is opened twice. */
+    private val earlierRead: (String) -> ResearchTab? = { null },
     private val onRead: (ResearchTab) -> Unit,
 ) : AgentTool {
     override val spec =
@@ -302,6 +509,10 @@ internal class ReadStorePageTool(
     ): ToolOutcome {
         val id = args.stringArg("id") ?: return ToolOutcome.Failed("id is required", retryable = false)
         val record = context.evidence.get(id) ?: return ToolOutcome.Failed("no result $id", retryable = false)
+        earlierRead(record.url)?.let { tab ->
+            val what = tab.price?.let { "it showed $%.2f".format(it) } ?: (tab.note ?: "it showed no price")
+            return ToolOutcome.Skipped("That page was already read in this run: $what. Judge it from that.")
+        }
         val started = System.currentTimeMillis()
         val page = reader.read(record.url) ?: return ToolOutcome.Skipped("$id isn't a web page")
         val price = page.usdPrice()
@@ -355,6 +566,23 @@ internal class ReadStorePageTool(
 private fun ResearchCandidate.toEvidence(): NewEvidence = NewEvidence("seed", title.ifBlank { siteOf(url) }, url, siteOf(url), price)
 
 private fun siteOf(url: String): String = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: "page"
+
+/**
+ * What one search costs on a service, by the name the run's tally gives it: SearchAPI $0.004,
+ * Serper $0.001, the app's own browser nothing. An unknown service is taken at SearchAPI's price.
+ */
+internal fun searchCostUsd(service: String): Double {
+    val name = service.lowercase()
+    return when {
+        name == StoreBrowserSearch.BROWSER.lowercase() -> 0.0
+        "serper" in name -> SERPER_SEARCH_USD
+        name.startsWith("openai") -> 0.0
+        else -> SEARCHAPI_SEARCH_USD
+    }
+}
+
+private const val SEARCHAPI_SEARCH_USD = 0.004
+private const val SERPER_SEARCH_USD = 0.001
 
 internal fun modelPriceFor(model: String): ModelPrice =
     when {

@@ -28,7 +28,21 @@ data class ListingPageData(
     val text: String = "",
     /** Where [price] came from, for Debug info: [PriceSource]'s words. Null with no price. */
     val priceFrom: String? = null,
+    /**
+     * The page's links that carry words, first [MAX_PAGE_LINKS], each once: what a store's own
+     * search page lists, so PriceDrop can open the product pages it shows (Dec 30 plan).
+     */
+    val links: List<PageLink> = emptyList(),
 )
+
+/** A link on a page: where it goes and the words it shows. */
+data class PageLink(
+    val url: String,
+    val text: String,
+)
+
+/** The most links a page read keeps. */
+const val MAX_PAGE_LINKS = 200
 
 /** Where a page's price was read from, in the words Debug info and the research export show. */
 object PriceSource {
@@ -180,8 +194,32 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
                 textPrice != null -> PriceSource.UNDER_TITLE
                 else -> null
             },
+        links = pageLinks(obj.getAsJsonArray("links")),
     )
 }
+
+/** The links the page script gathered, each address once, at most [MAX_PAGE_LINKS]. */
+private fun pageLinks(array: JsonArray?): List<PageLink> =
+    array
+        .orEmpty()
+        .mapNotNull { element ->
+            val link = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val url =
+                link
+                    .get("href")
+                    .stringOrNull()
+                    ?.trim()
+                    ?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            PageLink(
+                url,
+                link
+                    .get("text")
+                    .stringOrNull()
+                    .orEmpty()
+                    .trim(),
+            )
+        }.distinctBy { it.url }
+        .take(MAX_PAGE_LINKS)
 
 /** The price [LISTING_EXTRACT_SCRIPT] found shown on the page, in dollars, or null. */
 private fun shownPrice(obj: JsonObject): Double? =
@@ -633,7 +671,31 @@ const val LISTING_EXTRACT_SCRIPT = """
       }
     }
     var text = (document.body && document.body.innerText) || '';
-    return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000), shown: shownPrice() });
+    // Links with words, each address once: a store's search page lists its products this way.
+    // A product often has two links, its picture and its name; the longer words are kept.
+    var links = [];
+    var byHref = {};
+    var anchors = document.querySelectorAll('a[href]');
+    for (var j = 0; j < anchors.length; j++) {
+      var a = anchors[j];
+      var href = a.href || '';
+      if (href.indexOf('http') !== 0) continue;
+      var label = (a.innerText || a.textContent || a.getAttribute('aria-label') || a.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+      if (!label) {
+        var img = a.querySelector('img[alt]');
+        if (img) label = (img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+      }
+      if (label.length < 8) continue;
+      var have = byHref[href];
+      if (have) {
+        if (label.length > have.text.length) have.text = label.slice(0, 160);
+        continue;
+      }
+      if (links.length >= 200) continue;
+      byHref[href] = { href: href, text: label.slice(0, 160) };
+      links.push(byHref[href]);
+    }
+    return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000), shown: shownPrice(), links: links });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
 })();
 """

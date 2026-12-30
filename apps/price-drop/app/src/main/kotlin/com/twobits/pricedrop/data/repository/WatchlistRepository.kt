@@ -1,5 +1,7 @@
 package com.twobits.pricedrop.data.repository
 
+import com.twobits.agent.research.ServiceCount
+import com.twobits.agent.research.ServiceTally
 import com.twobits.billing.SubscriptionRepository
 import com.twobits.billing.SubscriptionTier
 import com.twobits.pricedrop.data.local.ActivityDao
@@ -19,12 +21,15 @@ import com.twobits.pricedrop.data.provider.contracts.RetailerEngine
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.remote.model.BarcodeMatch
 import com.twobits.pricedrop.data.remote.model.SearchHit
+import com.twobits.pricedrop.data.research.ALWAYS_GOOGLE_STORES
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchSearchNote
+import com.twobits.pricedrop.data.research.STORE_SITES
+import com.twobits.pricedrop.data.research.StoreBrowserSearch
 import com.twobits.pricedrop.data.research.StoreQueryNote
 import com.twobits.pricedrop.data.research.StoreWebSearch
 import com.twobits.pricedrop.data.research.cheapestPage
@@ -131,9 +136,9 @@ internal fun researchSearchNote(
 private const val MAX_LOGGED_RESULTS = 30
 
 /** A store web search's query for the debug export. */
-internal fun StoreQueryNote.toSearchNote(): ResearchSearchNote =
+internal fun StoreQueryNote.toSearchNote(by: String = "web"): ResearchSearchNote =
     ResearchSearchNote(
-        by = "web",
+        by = by,
         query = query,
         services = listOfNotNull(service?.let { ResearchSearchNote.Service(it, "SUCCESS", results, 0, null) }),
         results =
@@ -141,6 +146,16 @@ internal fun StoreQueryNote.toSearchNote(): ResearchSearchNote =
                 leftOut.map { (hit, why) -> ResearchSearchNote.Result(hit.title, hit.url, null, null, kept = false, why = why) },
         problem = problem,
     )
+
+/**
+ * What research starts from: the pages to read in order, whether any search answered (none did
+ * when every service failed), and what each search service was asked.
+ */
+data class ResearchSeed(
+    val candidates: List<ResearchCandidate>,
+    val searchAnswered: Boolean,
+    val services: List<ServiceCount>,
+)
 
 /** Outcome of attempting to add a product to the watchlist. */
 sealed interface AddResult {
@@ -169,6 +184,8 @@ class WatchlistRepository
         private val pageReader: PagePriceReader,
         // Nullable so tests can leave web search out; Hilt supplies it.
         private val storeWebSearch: StoreWebSearch? = null,
+        // Nullable so tests can leave the stores' own search pages out; Hilt supplies it.
+        private val storeBrowserSearch: StoreBrowserSearch? = null,
     ) {
         private val discoveryRefreshMutex = Mutex()
         private val discoveryRefreshes = mutableMapOf<String, Long>()
@@ -596,25 +613,54 @@ class WatchlistRepository
         suspend fun researchCandidates(
             productId: Long,
             log: ResearchRunLog? = null,
-        ): List<ResearchCandidate> =
+        ): List<ResearchCandidate> = researchSeed(productId, log).candidates
+
+        /**
+         * The pages research reads, as [researchCandidates] gives them, with whether any search
+         * answered and what each search service was asked, for the run's cost tally.
+         *
+         * Each store's own search page opens first in the app's browser, which needs no key or
+         * quota; Google `site:` searches then cover the stores whose page fell short, Amazon and
+         * Walmart always, and one general search (Dec 30 plan, section 3). The shopping search
+         * runs alongside.
+         */
+        suspend fun researchSeed(
+            productId: Long,
+            log: ResearchRunLog? = null,
+        ): ResearchSeed =
             coroutineScope {
                 unwrapWatchedPages(productId)
-                val product = watchedProductDao.getById(productId) ?: return@coroutineScope emptyList()
-                // A Google search per store, like Shelf Snap's research, alongside the shopping search
-                // (Rich, Dec 30: "PriceDrop needs to fan out, search in Google then open pages").
-                val web = async { runCatching { storeWebSearch?.search(product) }.getOrNull() }
-                val shopping = async { shoppingCandidates(product, log) }
-                val webResult = web.await()
-                webResult?.notes?.forEach { log?.search(it.toSearchNote()) }
-                val webPages = webResult?.pages.orEmpty().map { ResearchCandidate(it.url, it.title, null) }
-                orderCandidates(productId, product, webPages, shopping.await(), log)
+                val product = watchedProductDao.getById(productId) ?: return@coroutineScope ResearchSeed(emptyList(), false, emptyList())
+                val tally = ServiceTally()
+                val shopping = async { shoppingCandidates(product, log, tally) }
+                val browser = storeBrowserSearch?.let { runCatching { it.search(product) }.getOrNull() }
+                browser?.notes?.forEach { note ->
+                    log?.search(note.toSearchNote(by = "store search page"))
+                    tally.add(StoreBrowserSearch.BROWSER, failed = if (note.service == null) 1 else 0)
+                }
+                val googleSites =
+                    if (browser == null) STORE_SITES else STORE_SITES.filter { it in browser.needGoogle || it.domain in ALWAYS_GOOGLE_STORES }
+                val web = runCatching { storeWebSearch?.search(product, sites = googleSites) }.getOrNull()
+                web?.notes?.forEach { note ->
+                    log?.search(note.toSearchNote())
+                    tallyWebNote(note, tally)
+                }
+                val webPages =
+                    interleave(listOf(browser?.pages.orEmpty(), web?.pages.orEmpty()))
+                        .distinctBy { it.url }
+                        .map { ResearchCandidate(it.url, it.title, null) }
+                val (found, shoppingAnswered) = shopping.await()
+                val answered = shoppingAnswered || (browser?.pagesOpened ?: 0) > 0 || web?.notes.orEmpty().any { it.service != null }
+                ResearchSeed(orderCandidates(productId, product, webPages, found, log), answered, tally.list())
             }
 
         /** What the shopping search found for [product], one candidate per store offer. */
         private suspend fun shoppingCandidates(
             product: WatchedProduct,
             log: ResearchRunLog?,
-        ): List<ResearchCandidate> {
+            tally: ServiceTally? = null,
+        ): Pair<List<ResearchCandidate>, Boolean> {
+            var answered = false
             val found =
                 runCatching {
                     val discovery =
@@ -635,6 +681,11 @@ class WatchlistRepository
                                 equivalentPartNumbers = equivalentPartNumbersOf(product),
                             ),
                         )
+                    discovery.providerDiagnostics.forEach { d ->
+                        val ok = d.status == ProviderStatus.SUCCESS || d.status == ProviderStatus.PARTIAL
+                        if (ok) answered = true
+                        tally?.add(d.provider, failed = if (ok) 0 else 1)
+                    }
                     val matched = TrackedOffer.matchWatchedProduct(discovery.products, product.canonicalProductId)
                     // Other results only when they're about this product: Rich's AirPods research
                     // offered three RIDGID tool-bag pages (Dec 29).
@@ -653,7 +704,20 @@ class WatchlistRepository
                     log?.search(ResearchSearchNote("research", product.title, problem = "search failed: ${it.message ?: it.javaClass.simpleName}"))
                     emptyList()
                 }
-            return found
+            return found to answered
+        }
+
+        /** Counts a Google query against the service that answered it, and each that failed first. */
+        private fun tallyWebNote(
+            note: StoreQueryNote,
+            tally: ServiceTally,
+        ) {
+            note.problem
+                ?.split("; ")
+                ?.map { it.substringBefore(":").trim() }
+                ?.filter { it == "Serper" || it == "SearchAPI" }
+                ?.forEach { tally.add(it, failed = 1) }
+            note.service?.let { tally.add(it) }
         }
 
         /** The pages to read, in order, each once: the watch's page, web and shopping finds, saved offers. */
