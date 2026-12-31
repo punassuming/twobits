@@ -7,8 +7,8 @@
  * "NoSuchMethodException: ...ViewModel.<init>()" (the flaky ScrybeScreensTest).
  *
  * Two things here:
- * - every KSP task in this build uses one build service that allows a single user at a time, so
- *   KSP tasks run one after another;
+ * - every KSP task takes one turn shared by the whole run, including the shared build an app
+ *   includes, so KSP tasks run one after another;
  * - after `kspDebugKotlin` / `kspReleaseKotlin`, a module whose sources use an annotation that
  *   always makes KSP write a file must have generated at least one. If not, the task fails, so an
  *   empty result is never compiled into the app or stored in the build cache.
@@ -20,9 +20,42 @@ val kspSerial =
         maxParallelUsages.set(1)
     }
 
+/**
+ * One turn for every KSP task in the whole run, app and shared build alike. An app includes the
+ * shared build, and each build's own service only makes its own KSP tasks take turns, so PriceDrop's
+ * KSP still ran alongside shared's; on Dec 31 that emptied :app:kspReleaseKotlin on two main builds
+ * in a row. This service is registered once on the outermost build and handed out as a plain
+ * Supplier, since each build compiles this script into its own class.
+ */
+abstract class KspTurnService :
+    BuildService<BuildServiceParameters.None>,
+    java.util.function.Supplier<java.util.concurrent.Semaphore> {
+    private val turn = java.util.concurrent.Semaphore(1)
+
+    override fun get(): java.util.concurrent.Semaphore = turn
+}
+
+val outermostBuild = generateSequence(gradle) { it.parent }.last()
+val kspTurns = outermostBuild.sharedServices.registerIfAbsent("kspTurns", KspTurnService::class) {}
+
 subprojects {
     tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.configureEach {
         usesService(kspSerial)
+        usesService(kspTurns)
+        val turns = kspTurns
+        val holding = java.util.concurrent.atomic.AtomicBoolean(false)
+        val waitMinutes = 5L
+        doFirst {
+            // A task that failed while holding the turn would otherwise stall the rest; after the
+            // wait, a task goes ahead without it.
+            @Suppress("UNCHECKED_CAST")
+            val turn = (turns.get() as java.util.function.Supplier<java.util.concurrent.Semaphore>).get()
+            holding.set(turn.tryAcquire(waitMinutes, java.util.concurrent.TimeUnit.MINUTES))
+        }
+        doLast {
+            @Suppress("UNCHECKED_CAST")
+            if (holding.getAndSet(false)) (turns.get() as java.util.function.Supplier<java.util.concurrent.Semaphore>).get().release()
+        }
     }
 
     tasks.matching { it.name == "kspDebugKotlin" || it.name == "kspReleaseKotlin" }.configureEach {
