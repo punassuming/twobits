@@ -286,6 +286,8 @@ class SearchViewModel
                     is AddResult.Added -> {
                         resultsBeforePick = null
                         onAdded(added.id)
+                        // Amazon's earlier prices, as a search watch gets them (Codex on #273); not awaited.
+                        launch { watchlistRepo.backfillHistoryIfNeeded(added.id, item.asin) }
                     }
 
                     AddResult.LimitReached -> uiState.value = SearchUiState.Error(LIMIT_MESSAGE)

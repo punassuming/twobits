@@ -10,6 +10,7 @@ import com.twobits.pricedrop.data.repository.ResearchSeed
 import com.twobits.pricedrop.data.repository.SearchProblem
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import io.mockk.coEvery
@@ -134,7 +135,8 @@ class SearchViewModelTest {
             ResearchSeed(listOf(ResearchCandidate(target, "AirPods", null), ResearchCandidate(other, "bag", null)), true, emptyList())
         val pinned = slot<List<PickedSource>>()
         coEvery { repo.trackItem(any(), capture(pinned), any()) } returns AddResult.Added(7)
-        val result = SearchResult("Apple AirPods Pro 3", 199.99, "serper", bestBuy)
+        coEvery { repo.backfillHistoryIfNeeded(7, "B0ASIN") } returns Unit
+        val result = SearchResult("Apple AirPods Pro 3", 199.99, "serper", bestBuy, identity = ProductIdentity(asin = "B0ASIN"))
 
         viewModel.pick(result)
 
@@ -146,6 +148,7 @@ class SearchViewModelTest {
         viewModel.trackPicked(150.0) { opened = it }
         assertEquals(7L, opened)
         assertEquals(setOf(PickedSource(target, 189.0), PickedSource(bestBuy, 199.99)), pinned.captured.toSet())
+        io.mockk.coVerify { repo.backfillHistoryIfNeeded(7, "B0ASIN") }
     }
 
     @Test
