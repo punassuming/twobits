@@ -10,6 +10,7 @@ import dev.scrybe.core.model.TopicMarker
 import dev.scrybe.core.model.Transcript
 import dev.scrybe.core.model.TransformProfile
 import dev.scrybe.core.transcription.DiarizationDebugInfo
+import dev.scrybe.core.transcription.TimedWord
 
 data class AnalysisSuggestionState(
     val suggestedTitle: String? = null,
@@ -53,6 +54,8 @@ sealed interface SessionDetailUiState {
         val tagSuggestionState: TagSuggestionUiState = TagSuggestionUiState.Idle,
         val isFetchingSpeakerInfo: Boolean = false,
         val speakerSegments: List<SpeakerSegment> = emptyList(),
+        /** When each word was said, to split the transcript between speakers; empty when unknown. */
+        val timedWords: List<TimedWord> = emptyList(),
         val persons: List<Person> = emptyList(),
         val sentimentSegments: List<SentimentSegment> = emptyList(),
         val topicMarkers: List<TopicMarker> = emptyList(),

@@ -49,6 +49,8 @@ import dev.scrybe.core.transcription.DiarizationDebugStore
 import dev.scrybe.core.transcription.RetranscribeWorker
 import dev.scrybe.core.transcription.SessionTranscriptionCoordinator
 import dev.scrybe.core.transcription.SessionVoiceStore
+import dev.scrybe.core.transcription.TimedWord
+import dev.scrybe.core.transcription.TimedWordStore
 import dev.scrybe.core.transcription.TranscriptionCancellationController
 import dev.scrybe.core.transcription.Voiceprints
 import dev.scrybe.core.transforms.OpenAiTagSuggestionService
@@ -106,6 +108,7 @@ class SessionDetailViewModel
         private val obsidianExporter: ObsidianExporter,
         private val audioPlayer: AudioPlayer,
         private val sessionVoiceStore: SessionVoiceStore,
+        private val timedWordStore: TimedWordStore,
         @ApplicationContext private val context: Context,
     ) : ViewModel() {
         private val sessionId: String = checkNotNull(savedStateHandle["sessionId"])
@@ -139,6 +142,7 @@ class SessionDetailViewModel
             val tagSuggestion: TagSuggestionUiState,
             val speakerSegments: List<SpeakerSegment>,
             val persons: List<Person>,
+            val timedWords: List<TimedWord>,
         )
 
         private data class PlaybackBundle(
@@ -230,7 +234,11 @@ class SessionDetailViewModel
                                 )
                             }
                         },
-                    ) { tag, speakers, persons -> SideData(tag, speakers, persons) }
+                        // Word times are written with the speaker turns, so read them again when those change.
+                        speakerSegmentDao.getSegmentsForSession(sessionId).map {
+                            withContext(Dispatchers.IO) { timedWordStore.load(sessionId) }
+                        },
+                    ) { tag, speakers, persons, timedWords -> SideData(tag, speakers, persons, timedWords) }
                 val detailContext =
                     combine(
                         preferencesDataStore.defaultTransformProfileId,
@@ -276,7 +284,7 @@ class SessionDetailViewModel
                     val (sessionEntity, transcriptEntities, profileEntities) = sessionBundle
                     val (defaultProfileId, isTransforming, isFetchingSpeakerInfo, playbackBundle, sideData) = detailContext
                     val (playbackState, showRenameAfterRecording, renamePromptDismissed, playbackSpeed) = playbackBundle
-                    val (tagSuggestion, speakerSegments, persons) = sideData
+                    val (tagSuggestion, speakerSegments, persons, timedWords) = sideData
                     if (sessionEntity == null) {
                         SessionDetailUiState.Error("Session not found")
                     } else {
@@ -395,6 +403,7 @@ class SessionDetailViewModel
                             tagSuggestionState = tagSuggestion,
                             isFetchingSpeakerInfo = isFetchingSpeakerInfo,
                             speakerSegments = speakerSegments,
+                            timedWords = timedWords,
                             persons = persons,
                             sentimentSegments = sentimentSegments,
                             topicMarkers = topicMarkers,

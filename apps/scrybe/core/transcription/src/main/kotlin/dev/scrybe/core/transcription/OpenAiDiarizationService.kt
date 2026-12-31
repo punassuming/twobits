@@ -37,6 +37,7 @@ class OpenAiDiarizationService
         private val debugLogStore: DebugLogStore,
         private val preferencesDataStore: AppPreferencesDataStore,
         private val audioChunker: OpenAiAudioChunker,
+        private val timedWordStore: TimedWordStore,
     ) : DiarizationService {
         override suspend fun diarize(
             sessionId: String,
@@ -56,6 +57,7 @@ class OpenAiDiarizationService
                             "${verboseSegments.count { !it.words.isNullOrEmpty() }} with word timestamps",
                     )
                     if (verboseSegments.isEmpty()) return@withContext emptyList()
+                    timedWordStore.save(sessionId, timedWordsOf(verboseSegments))
 
                     val llmRun = assignSpeakers(verboseSegments, endpoint, debugEnabled)
 
@@ -78,6 +80,33 @@ class OpenAiDiarizationService
                         debugStore.write(buildDebugInfo(sessionId, verboseSegments, llmRun, merged.size))
                     }
                     merged
+                }
+            }
+
+        /**
+         * When each word was said, from one whisper-1 pass over the recording, so the transcript can
+         * be split between the speakers that on-phone speaker separation found (Rich, Dec 31). This is
+         * the same timed pass the cloud speaker labels used, without the text model after it.
+         */
+        suspend fun timedWords(audioFile: File): Result<List<TimedWord>> =
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val debugEnabled = preferencesDataStore.debugDiarization.first()
+                    timedWordsOf(transcribeVerboseInChunks(audioFile, endpointResolver.resolve(), debugEnabled))
+                }
+            }
+
+        /** Word times when whisper gave them; otherwise each segment's words spread across its time. */
+        private fun timedWordsOf(segments: List<VerboseSegment>): List<TimedWord> =
+            segments.flatMap { segment ->
+                val words = segment.words
+                if (!words.isNullOrEmpty()) {
+                    words.map { TimedWord(it.word.trim(), (it.start * 1000.0).roundToLong(), (it.end * 1000.0).roundToLong()) }
+                } else {
+                    val parts = segment.text.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val startMs = (segment.start * 1000.0).roundToLong()
+                    val stepMs = if (parts.isEmpty()) 0L else ((segment.end - segment.start) * 1000.0).roundToLong() / parts.size
+                    parts.mapIndexed { i, w -> TimedWord(w, startMs + i * stepMs, startMs + (i + 1) * stepMs) }
                 }
             }
 

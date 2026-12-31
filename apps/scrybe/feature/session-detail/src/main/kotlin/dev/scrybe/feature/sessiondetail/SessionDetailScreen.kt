@@ -133,6 +133,8 @@ import dev.scrybe.core.model.Transcript
 import dev.scrybe.core.model.TranscriptType
 import dev.scrybe.core.model.TransformProfile
 import dev.scrybe.core.transcription.DiarizationDebugInfo
+import dev.scrybe.core.transcription.SpeakerText
+import dev.scrybe.core.transcription.TimedWord
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.ZoneId
@@ -596,6 +598,7 @@ fun SessionDetailScreen(
                     content = successState.currentTranscript?.content.orEmpty(),
                     speakerSegments = successState.speakerSegments,
                     durationMs = successState.playbackDurationMs,
+                    timedWords = successState.timedWords,
                 ),
             onDismiss = { isEditingTranscript = false },
             onSave = {
@@ -1918,6 +1921,7 @@ private fun TranscriptSection(
                     transcript = transcript,
                     titleOverride = if (transcript.type == TranscriptType.EDITED) "Edited" else null,
                     speakerSegments = state.speakerSegments,
+                    timedWords = state.timedWords,
                     durationMs = state.session.durationMs,
                     onDelete = { onDeleteTranscript(transcript) },
                     onEdit = onEditTranscript,
@@ -2029,13 +2033,14 @@ private fun TranscriptCard(
     onSeek: (Long) -> Unit = {},
     onSpeakerRowClick: () -> Unit = {},
     onCopied: () -> Unit = {},
+    timedWords: List<TimedWord> = emptyList(),
 ) {
     var expanded by remember(transcript.id) { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
 
     val utterances =
-        remember(transcript.content, speakerSegments.size, durationMs) {
-            buildSpeakerUtterances(transcript.content, speakerSegments, durationMs)
+        remember(transcript.content, speakerSegments, durationMs, timedWords) {
+            buildSpeakerUtterances(transcript.content, speakerSegments, durationMs, timedWords)
         }
 
     Card(
@@ -2085,7 +2090,7 @@ private fun TranscriptCard(
                     expanded = expanded,
                     onCopy = {
                         // Copy what the user sees: paragraph breaks and speaker labels included.
-                        val plainText = formatTranscriptPlainText(transcript.content, speakerSegments, durationMs)
+                        val plainText = formatTranscriptPlainText(transcript.content, speakerSegments, durationMs, timedWords)
                         clipboardManager.setText(AnnotatedString(plainText))
                         onCopied()
                     },
@@ -2186,38 +2191,16 @@ private fun formatTranscriptPlainText(
     content: String,
     speakerSegments: List<SpeakerSegment>,
     durationMs: Long,
+    timedWords: List<TimedWord> = emptyList(),
 ): String {
     // Tidied for reading: fillers dropped, sentences grouped into paragraphs (Rich, Dec 27).
     val paragraphed = TranscriptTidy.format(content)
-    if (speakerSegments.isEmpty() || durationMs <= 0L) return paragraphed
+    if (speakerSegments.isEmpty()) return paragraphed
     val speakerIds = speakerSegments.map { it.speakerId }.distinct().sorted()
-    val len = paragraphed.length
-    var lastSpeakerId: String? = null
-    val sb = StringBuilder()
-    var pos = 0
-    for (segment in speakerSegments.sortedBy { it.startMs }) {
-        val rawStart = ((segment.startMs.toFloat() / durationMs) * len).toInt().coerceIn(0, len)
-        val rawEnd = ((segment.endMs.toFloat() / durationMs) * len).toInt().coerceIn(0, len)
-        val segEnd = rawEnd.coerceAtLeast(pos)
-        if (segEnd <= pos) continue
-        val segStart =
-            if (segment.speakerId != lastSpeakerId) {
-                snapToWordBoundary(paragraphed, rawStart).coerceAtLeast(pos)
-            } else {
-                rawStart.coerceAtLeast(pos)
-            }
-        if (segStart > pos) sb.append(paragraphed.substring(pos, segStart))
-        if (segment.speakerId != lastSpeakerId) {
-            val label = defaultSpeakerLabel(segment.speakerId, speakerIds.indexOf(segment.speakerId))
-            if (sb.isNotEmpty()) sb.append("\n\n")
-            sb.append("$label: ")
-            lastSpeakerId = segment.speakerId
-        }
-        if (segStart < segEnd) sb.append(paragraphed.substring(segStart, segEnd))
-        pos = segEnd
+    return SpeakerText.spans(paragraphed, speakerSegments, durationMs, timedWords).joinToString("\n\n") { span ->
+        val text = paragraphed.substring(span.start, span.end).trim()
+        span.speakerId?.let { "${defaultSpeakerLabel(it, speakerIds.indexOf(it))}: $text" } ?: text
     }
-    if (pos < len) sb.append(paragraphed.substring(pos))
-    return sb.toString()
 }
 
 private data class TranscriptUtterance(
@@ -2232,10 +2215,11 @@ private fun buildSpeakerUtterances(
     content: String,
     speakerSegments: List<SpeakerSegment>,
     durationMs: Long,
+    timedWords: List<TimedWord> = emptyList(),
 ): List<TranscriptUtterance> {
     // Tidied for reading: fillers dropped, sentences grouped into paragraphs (Rich, Dec 27).
     val paragraphed = TranscriptTidy.format(content)
-    if (speakerSegments.isEmpty() || durationMs <= 0L) {
+    if (speakerSegments.isEmpty()) {
         return listOf(TranscriptUtterance(speakerId = null, speakerLabel = null, speakerIndex = -1, startMs = 0L, text = paragraphed))
     }
     val speakerIds =
@@ -2243,63 +2227,19 @@ private fun buildSpeakerUtterances(
             .map { it.speakerId }
             .distinct()
             .sorted()
-    val len = paragraphed.length
-    var lastSpeakerId: String? = null
-    var currentStartMs = 0L
-    val currentText = StringBuilder()
-    val utterances = mutableListOf<TranscriptUtterance>()
-
-    fun flush() {
-        if (currentText.isEmpty()) return
-        val speakerId = lastSpeakerId
-        utterances.add(
+    // By word times when the recording has them, else by position (Rich, Dec 31).
+    return SpeakerText
+        .spans(paragraphed, speakerSegments, durationMs, timedWords)
+        .map { span ->
+            val speakerId = span.speakerId
             TranscriptUtterance(
                 speakerId = speakerId,
                 speakerLabel = speakerId?.let { defaultSpeakerLabel(it, speakerIds.indexOf(it)) },
                 speakerIndex = speakerId?.let { speakerIds.indexOf(it) } ?: -1,
-                startMs = currentStartMs,
-                text = currentText.toString().trim(),
-            ),
-        )
-        currentText.clear()
-    }
-
-    var pos = 0
-    for (segment in speakerSegments.sortedBy { it.startMs }) {
-        val rawStart = ((segment.startMs.toFloat() / durationMs) * len).toInt().coerceIn(0, len)
-        val rawEnd = ((segment.endMs.toFloat() / durationMs) * len).toInt().coerceIn(0, len)
-        val segEnd = rawEnd.coerceAtLeast(pos)
-        if (segEnd <= pos) continue
-        val segStart =
-            if (segment.speakerId != lastSpeakerId) {
-                snapToWordBoundary(paragraphed, rawStart).coerceAtLeast(pos)
-            } else {
-                rawStart.coerceAtLeast(pos)
-            }
-        if (segStart > pos) currentText.append(paragraphed.substring(pos, segStart))
-        if (segment.speakerId != lastSpeakerId) {
-            flush()
-            lastSpeakerId = segment.speakerId
-            currentStartMs = segment.startMs
-        }
-        if (segStart < segEnd) currentText.append(paragraphed.substring(segStart, segEnd))
-        pos = segEnd
-    }
-    if (pos < len) currentText.append(paragraphed.substring(pos))
-    flush()
-    return utterances
-}
-
-private fun snapToWordBoundary(
-    text: String,
-    pos: Int,
-): Int {
-    if (pos <= 0) return 0
-    if (pos >= text.length) return text.length
-    val limit = (pos - 100).coerceAtLeast(0)
-    var i = pos
-    while (i > limit && !text[i - 1].isWhitespace()) i--
-    return i
+                startMs = span.startMs,
+                text = paragraphed.substring(span.start, span.end).trim(),
+            )
+        }.filter { it.text.isNotEmpty() }
 }
 
 private fun defaultSpeakerLabel(
