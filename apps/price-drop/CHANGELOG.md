@@ -15,6 +15,7 @@
 ### Improvements
 
 ### Fixes
+* release builds no longer stop when two parts of the app generate code at once
 
 ## 0.26.5 (2026-12-30)
 
