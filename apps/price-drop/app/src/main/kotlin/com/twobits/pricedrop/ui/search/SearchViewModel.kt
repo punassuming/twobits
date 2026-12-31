@@ -36,6 +36,8 @@ sealed interface SearchUiState {
         val items: List<SearchResult>,
         /** True when nothing matched closely and [items] are the nearest results instead. */
         val closeMatchesOnly: Boolean = false,
+        /** The listings you ticked to track, by [SiteListing.key] (Rich, Dec 31: pick by site). */
+        val ticked: Set<String> = emptySet(),
     ) : SearchUiState
 
     data class UrlConfirm(
@@ -169,27 +171,45 @@ class SearchViewModel
                         return@onSuccess
                     }
                     val hits = found.hits
-                    uiState.value =
-                        SearchUiState.Results(
-                            closeMatchesOnly = found.closeMatchesOnly,
-                            items =
-                                hits.map {
-                                    SearchResult(
-                                        title = it.title,
-                                        price = it.price,
-                                        source = it.source,
-                                        url = it.url,
-                                        canonicalProductId = it.canonicalProductId,
-                                        identity = it.identity,
-                                        imageUrl = it.imageUrl,
-                                        confidence = it.confidence,
-                                        offers = it.offers,
-                                    )
-                                },
-                        )
+                    val items =
+                        hits.map {
+                            SearchResult(
+                                title = it.title,
+                                price = it.price,
+                                source = it.source,
+                                url = it.url,
+                                canonicalProductId = it.canonicalProductId,
+                                identity = it.identity,
+                                imageUrl = it.imageUrl,
+                                confidence = it.confidence,
+                                offers = it.offers,
+                            )
+                        }
+                    val ticked = items.firstOrNull()?.let { defaultSiteTicks(siteGroups(items), items, itemFor(it)) }.orEmpty()
+                    uiState.value = SearchUiState.Results(items = items, closeMatchesOnly = found.closeMatchesOnly, ticked = ticked)
                 }.onFailure { e ->
                     uiState.value = SearchUiState.Error(e.message ?: "Search failed. Please try again.")
                 }
+        }
+
+        /** Ticks or unticks a listing in the results grouped by site. */
+        fun toggleListing(key: String) {
+            uiState.update { state -> if (state is SearchUiState.Results) state.copy(ticked = if (key in state.ticked) state.ticked - key else state.ticked + key) else state }
+        }
+
+        /**
+         * Opens the pick screen with the listings you ticked in the results, already ticked: it reads
+         * their pages and the other stores' while you check what you'll track (Rich, Dec 31).
+         */
+        fun pickFromSites() {
+            val results = uiState.value as? SearchUiState.Results ?: return
+            val picked = siteGroups(results.items).flatMap { it.listings }.filter { it.key in results.ticked }
+            val result = picked.firstOrNull()?.let { results.items.getOrNull(it.resultIndex) } ?: return
+            val leads = picked.filter { it.url.isNotBlank() }.map { it.url to it.price }
+            val start = withPages(SourcePick(item = itemFor(result), touched = true), leads, ::siteName)
+            val tickedUrls = leads.map { it.first }.toSet()
+            resultsBeforePick = results
+            startPick(start.copy(rows = start.rows.map { it.copy(ticked = it.url in tickedUrls) }), result)
         }
 
         private var pickJob: Job? = null

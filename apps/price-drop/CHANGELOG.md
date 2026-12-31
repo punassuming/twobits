@@ -7,6 +7,7 @@
 * the price history chart draws a line for each store you track, with each store's latest price beside its colour, instead of one line for the cheapest store
 * one Research button: with your OpenAI key, an AI review switch beside it (on by default) has the AI check each page is this item, with its cost shown; this replaces the separate Deep research button
 * the research list no longer grows into one long scroll: a progress bar and only the pages still being read show while it runs, and read pages fold into Found, Not this item and Couldn't read, shown one group at a time
+* search results are grouped by the site that sells each listing, with a tick on each listing and the cheapest listing of the item ticked on the three cheapest sites; Next opens the pick screen with your ticks, and Track shows each page you'll track, by site and price, before you save
 
 ### Improvements
 
