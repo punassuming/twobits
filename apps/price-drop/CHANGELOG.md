@@ -10,7 +10,7 @@
 * a pasted link opens the same screen with that page ticked
 * pages for other products fold into a Set aside row
 * the item page has a Sources tab, where new finds show as New until you pin or dismiss them
-* a dismissed page isn't offered again, and a cheaper find shows a note on the Price tab
+* a dismissed page is never offered or priced again, and a cheaper find shows a note on the Price tab
 
 ### Improvements
 

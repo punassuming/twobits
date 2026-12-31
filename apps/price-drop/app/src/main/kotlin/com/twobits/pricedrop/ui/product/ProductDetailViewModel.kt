@@ -58,8 +58,16 @@ data class ProductDetailUiState(
     val newSources: Set<String> = emptySet(),
 )
 
-/** The sources found but not tracked: research finds and store-search offers you haven't dismissed. */
-internal fun foundSourceOffers(offers: List<Offer>): List<Offer> = offers.filter { it.source != PAGE_SOURCE && it.state != SourceState.DISMISSED && it.effectivePrice > 0.0 }
+/**
+ * The sources found but not tracked: research finds and store-search offers you haven't dismissed,
+ * leaving out any page the checks already read, which a store search can list too (Codex on #273).
+ */
+internal fun foundSourceOffers(offers: List<Offer>): List<Offer> {
+    val pinned = offers.filter { it.source == PAGE_SOURCE }.map { storePageUrl(it.url).trim() }.toSet()
+    return offers.filter {
+        it.source != PAGE_SOURCE && it.state != SourceState.DISMISSED && it.effectivePrice > 0.0 && storePageUrl(it.url).trim() !in pinned
+    }
+}
 
 /**
  * A found source cheaper than the price the item follows now, for the "cheaper elsewhere" note;
@@ -216,10 +224,11 @@ class ProductDetailViewModel
             viewModelScope.launch {
                 watchlistRepo.observeOffers(productId).collect { offers ->
                     val watched = watchlistRepo.watchedPages(productId)
-                    // New finds keep their mark while you're here, and lose it once you've seen them.
+                    // New finds keep their mark while you're here, and lose it once the Sources tab
+                    // has shown them, not merely because the item opened (Codex on #273).
                     val unseen = offers.filter { !it.seen && it.state == SourceState.FOUND }.map { it.url }
                     _uiState.update { it.copy(offers = offers, watchedPages = watched, newSources = it.newSources + unseen) }
-                    if (unseen.isNotEmpty()) runCatching { watchlistRepo.markSourcesSeen(productId) }
+                    if (unseen.isNotEmpty() && sourcesShown) runCatching { watchlistRepo.markSourcesSeen(productId) }
                 }
             }
             viewModelScope.launch {
@@ -445,6 +454,19 @@ class ProductDetailViewModel
                             "Watching ${siteName(url)} at $%.2f. Each check reads ${pagesCount(watched.size)} and follows the cheapest.".format(price),
                     )
                 }
+            }
+        }
+
+        private var sourcesShown = false
+
+        /** Called as the Sources tab comes on or off screen: the new finds it shows are then seen. */
+        fun showingSources(
+            productId: Long,
+            showing: Boolean,
+        ) {
+            sourcesShown = showing
+            if (showing && _uiState.value.offers.any { !it.seen && it.state == SourceState.FOUND }) {
+                viewModelScope.launch { runCatching { watchlistRepo.markSourcesSeen(productId) } }
             }
         }
 

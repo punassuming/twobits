@@ -127,6 +127,7 @@ fun ProductDetailScreen(
     var showCouponEditor by remember { mutableStateOf(false) }
     var openResearchTab by remember { mutableStateOf<ResearchTab?>(null) }
     var tab by remember { mutableStateOf(DetailTab.PRICE) }
+    LaunchedEffect(tab) { viewModel.showingSources(productId, tab == DetailTab.SOURCES) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.refreshError) {

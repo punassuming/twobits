@@ -498,7 +498,9 @@ class WatchlistRepository
                 val confidence = (resolved.assessment.score * 100).toInt()
                 // Save every trusted offer, not just the matched product's: one from a marked
                 // equivalent model can be the tracked price, so its store must be listed too.
-                val offers = TrackedOffer.offersFor(discovery.products, resolved)
+                // A page you dismissed is never this item's price, here or in its history (Codex on #273).
+                val dismissed = dismissedUrls(productId)
+                val offers = TrackedOffer.offersFor(discovery.products, resolved).filterNot { isDismissed(it.productUrl, dismissed) }
                 recordDiscoveredOffers(productId, resolved.canonicalProductId, offers, confidence)
                 val store = pinnedStoreFor(product, offers)
                 val offer = store?.let { TrackedOffer.offerFor(offers, it) }
@@ -524,7 +526,8 @@ class WatchlistRepository
                     }
                 }
             val host = retailerOf(resp.url)
-            if (resp.found && resp.price != null && TrackedOffer.hostMatchesStore(host, product.pinnedStore)) {
+            val dismissedPage = isDismissed(resp.url.orEmpty(), dismissedUrls(productId))
+            if (resp.found && resp.price != null && !dismissedPage && TrackedOffer.hostMatchesStore(host, product.pinnedStore)) {
                 recordPrice(productId, resp.price, host)
                 activityDao.insert(
                     Activity(productId = productId, type = ActivityType.CHECKED.value, detail = formatUsd(resp.price)),
@@ -833,8 +836,13 @@ class WatchlistRepository
             offers: List<Offer>,
         ) {
             val dismissed = dismissedUrls(productId)
-            offerDao.insertAll(offers.filterNot { storePageUrl(it.url).trim() in dismissed || it.url.trim() in dismissed })
+            offerDao.insertAll(offers.filterNot { isDismissed(it.url, dismissed) })
         }
+
+        private fun isDismissed(
+            url: String,
+            dismissed: Set<String>,
+        ): Boolean = dismissed.isNotEmpty() && (url.trim() in dismissed || storePageUrl(url).trim() in dismissed)
 
         private suspend fun dismissedUrls(productId: Long): Set<String> = if (productId == 0L) emptySet() else offerDao.getDismissedUrls(productId).map { it.trim() }.toSet()
 

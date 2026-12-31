@@ -41,6 +41,14 @@ class SourcesTabTest {
     }
 
     @Test
+    fun `a page the checks already read isn't offered again as found, even from a store search`() {
+        val withRepeat = offers + offer("https://www.apple.com/p/1", 199.0, source = "rainforest", state = "")
+
+        assertEquals(listOf("https://www.bestbuy.com/site/2", "https://www.walmart.com/ip/4"), foundSourceOffers(withRepeat).map { it.url })
+        assertEquals("https://www.bestbuy.com/site/2", cheaperElsewhere(WatchedProduct(title = "AirPods", currentPrice = 249.0), withRepeat)?.url)
+    }
+
+    @Test
     fun `the Sources tab counts new finds`() {
         assertEquals("Sources", sourcesTabLabel(0))
         assertEquals("Sources · 2 new", sourcesTabLabel(2))

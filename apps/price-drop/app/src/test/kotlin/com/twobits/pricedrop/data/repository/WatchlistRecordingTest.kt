@@ -33,6 +33,7 @@ import com.twobits.pricedrop.domain.product.ProviderDiagnostic
 import com.twobits.pricedrop.domain.product.ProviderRef
 import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
+import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
@@ -244,6 +245,30 @@ class WatchlistRecordingTest {
             assertEquals(listOf(12.5), db.priceEventDao().getForProduct(id).map { it.price })
             // The stores weren't searched: the page is the source.
             io.mockk.coVerify(exactly = 0) { discovery.discover(any()) }
+        }
+
+    @Test
+    fun `a dismissed page is never the price a store search records`() =
+        runTest {
+            // Codex on #273: hiding a source must also keep its price out of the item's history.
+            val id =
+                db.watchedProductDao().insert(
+                    WatchedProduct(title = "WD Red Plus 4TB", canonicalProductId = "pd_watched", pinnedStore = TrackedOffer.ANY_STORE),
+                )
+            discoveryReturns(resolved("pd_watched", MatchClassification.EXACT, offer("Target", 99.0), offer("Best Buy", 109.0)))
+
+            repo.dismissSource(id, "https://example.com/Target")
+            repo.refreshPrice(id, force = true)
+
+            assertEquals(listOf(109.0), db.priceEventDao().getForProduct(id).map { it.price })
+            assertEquals(
+                listOf("https://example.com/Best-Buy"),
+                db
+                    .offerDao()
+                    .getForProduct(id)
+                    .filter { it.state != "dismissed" }
+                    .map { it.url },
+            )
         }
 
     @Test
