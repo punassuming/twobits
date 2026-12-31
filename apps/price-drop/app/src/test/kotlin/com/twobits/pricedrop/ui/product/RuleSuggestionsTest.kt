@@ -39,7 +39,8 @@ class RuleSuggestionsTest {
         val tabs = listOf(researchTabFor(ridgid.url, ridgid, emptySet(), product), researchTabFor(apple.url, apple, emptySet(), product))
 
         assertEquals(ResearchTabState.SET_ASIDE, tabs[0].state)
-        assertEquals(false, tabs[0].canAdd)
+        // Set aside, but + can still add it, as "It is" on the research page (Rich, Dec 31).
+        assertEquals(true, tabs[0].canAdd)
         assertEquals(ResearchTabState.PRICED, tabs[1].state)
         assertEquals("1 of 2 pages showed this product's price. 1 page was another product.", researchSummary(tabs))
         assertEquals(

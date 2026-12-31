@@ -1278,6 +1278,7 @@ private fun ResearchPricesSection(
             label = { tab ->
                 when (tab.state) {
                     ResearchTabState.ADDED -> "Watching · $%.2f".format(tab.price ?: 0.0)
+                    ResearchTabState.NOT_USED -> "Check: ${tab.note ?: "not counted"} · $%.2f".format(tab.price ?: 0.0)
                     else -> researchTabLabel(tab)
                 }
             },

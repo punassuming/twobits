@@ -22,8 +22,8 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchRunStore
+import com.twobits.pricedrop.data.research.pageVerdict
 import com.twobits.pricedrop.data.research.storePageUrl
-import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.data.settings.SettingsPrefs
 import com.twobits.webresearch.ListingPageData
@@ -110,10 +110,11 @@ internal fun researchTabFor(
             ?.substringBefore(" | ")
             ?.trim()
             .orEmpty()
-    // A priced page about another product is set aside, not offered or counted: Rich's AirPods
-    // research offered three RIDGID tool-bag pages (Dec 29).
-    if (price != null && !watched && product != null && !titleIsAboutProduct(title, product)) {
-        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = "another product")
+    // A priced page that isn't this item is set aside, not offered or counted, judged by the page's
+    // own codes first, then its title (Rich, Dec 31). It can still be added with +.
+    val verdict = if (price != null && !watched && product != null) pageVerdict(title, page.data, product) else null
+    if (verdict != null && !verdict.isProduct) {
+        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = verdict.reason, canAdd = true)
     }
     return ResearchTab(
         url = url,
@@ -131,6 +132,31 @@ internal fun researchTabFor(
         note = note,
         canAdd = price != null && !watched,
     )
+}
+
+/** Below this share of the middle price, a page's price is far enough off to check. */
+private const val OUTLIER_SHARE = 0.4
+
+/** It takes this many priced pages to know what the middle price is. */
+private const val MIN_PRICES_FOR_OUTLIERS = 3
+
+/**
+ * Pages priced far below the others are held back for you to check rather than counted (Rich,
+ * Dec 31): a part, a case or a listing for something else often costs a fraction of the item.
+ * They stay under Found, marked, and + still adds one.
+ */
+internal fun flagPriceOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
+    val prices = tabs.filter { it.state == ResearchTabState.PRICED }.mapNotNull { it.price }.sorted()
+    if (prices.size < MIN_PRICES_FOR_OUTLIERS) return tabs
+    val middle = prices[prices.size / 2]
+    return tabs.map { tab ->
+        val price = tab.price
+        if (tab.state == ResearchTabState.PRICED && price != null && price < middle * OUTLIER_SHARE) {
+            tab.copy(state = ResearchTabState.NOT_USED, note = "far below the other stores: check it's this item", canAdd = true)
+        } else {
+            tab
+        }
+    }
 }
 
 /** What the tray says while the app's browser reads pages it doesn't show. */
@@ -345,7 +371,8 @@ class ProductDetailViewModel
                             }
                         }
                     }
-                    val tabs = _uiState.value.researchTabs
+                    val tabs = flagPriceOutliers(_uiState.value.researchTabs)
+                    _uiState.update { it.copy(researchTabs = tabs) }
                     val saved = runCatching { watchlistRepo.recordResearchPrices(productId, researchFinds(tabs), log) }.getOrDefault(0)
                     val message = researchSummary(tabs, saved)
                     _uiState.update { it.copy(researchMessage = message) }

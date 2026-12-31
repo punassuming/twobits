@@ -12,6 +12,9 @@
 
 ### Fixes
 
+* research tells the item from an accessory or another model by what each page is, not by a list of words: a page with the item's barcode or part number counts, one with another is set aside, a page made "for" the item is set aside unless you track something made for something, and a price far below the other stores is held back for you to check; + still adds any of them
+* the same store page found by two searches counts once: tracking tags are taken off its link
+
 ## 0.26.6 (2026-12-31)
 
 ### Features

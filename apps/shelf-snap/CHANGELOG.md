@@ -11,6 +11,8 @@
 
 ### Fixes
 
+* a listing found by two searches counts once more often: store and affiliate tags are taken off its link too
+
 ## 1.35.5 (2026-12-30)
 
 ### Features
