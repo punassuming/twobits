@@ -18,6 +18,9 @@ object SettingsPrefs {
     val SEARCH_HISTORY = stringPreferencesKey("search_history")
     val THEME_MODE = stringPreferencesKey("theme_mode")
 
+    /** Research has the AI check each page is this item, when your OpenAI key is set (Rich, Dec 31: on by default). */
+    val AI_REVIEW = booleanPreferencesKey("research_ai_review")
+
     const val DEFAULT_CHECK_FREQ_HOURS = 24
     const val MIN_CHECK_FREQ_HOURS = 4
     const val MAX_CHECK_FREQ_HOURS = 96

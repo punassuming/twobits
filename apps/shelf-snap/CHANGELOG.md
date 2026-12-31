@@ -4,6 +4,9 @@
 
 ### Features
 
+* AI review (formerly Deep research) is on by default, and a line under Research price says whether the AI will check each listing and what that costs
+* the research list no longer grows into one long scroll: a progress bar and only the pages still being read show while it runs, and read pages fold into Found, Not this item and Couldn't read, shown one group at a time
+
 ### Improvements
 
 ### Fixes

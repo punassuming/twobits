@@ -551,7 +551,7 @@ private fun DeepResearchRow(
 ) {
     SettingsSwitchRow(
         contentPadding = SettingsRowDefaults.insetContentPadding,
-        title = "Deep research (beta)",
+        title = "AI review",
         subtitle = subtitle,
         checked = checked,
         onCheckedChange = onCheckedChange,

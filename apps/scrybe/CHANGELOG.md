@@ -8,6 +8,7 @@
 
 * speakers are now told apart by their voices on the phone for every recording, whatever does the transcript; before, the voice step only ran with AI set to Local and the default guessed speakers from the words
 * the transcript splits between speakers by when each word was said, when the recording has word times, instead of by position in the text
+* the shared research list used by PriceDrop and Shelf Snap gets a new layout; Scrybe is unchanged
 
 ### Fixes
 

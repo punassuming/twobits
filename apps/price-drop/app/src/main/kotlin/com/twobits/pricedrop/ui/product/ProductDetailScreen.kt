@@ -47,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -207,8 +208,8 @@ fun ProductDetailScreen(
                 item {
                     ResearchPricesSection(
                         uiState = uiState,
-                        onResearch = { viewModel.researchPrices(productId) },
-                        onDeepResearch = { viewModel.deepResearch(productId) },
+                        onResearch = { viewModel.research(productId) },
+                        onAiReview = viewModel::setAiReview,
                         onOpen = { openResearchTab = it },
                         onWatch = { viewModel.watchPage(productId, it) },
                         onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
@@ -1227,20 +1228,39 @@ private fun WatchedPagesList(
 private fun ResearchPricesSection(
     uiState: ProductDetailUiState,
     onResearch: () -> Unit,
-    onDeepResearch: () -> Unit,
+    onAiReview: (Boolean) -> Unit,
     onOpen: (ResearchTab) -> Unit,
     onWatch: (ResearchTab) -> Unit,
     onStopWatching: (String) -> Unit,
     onShareDetails: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
-            Text(if (uiState.isResearching) "Reading pages…" else "Research prices on other pages")
+        // One button (Rich, Dec 31): whether the AI checks the pages is a switch beside it, with its cost.
+        Button(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
+            Text(if (uiState.isResearching) "Researching…" else "Research prices")
         }
         if (uiState.canDeepResearch) {
-            OutlinedButton(onClick = onDeepResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
-                Text("Deep research with AI (your OpenAI key, about 6¢ at most)")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("AI review", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "The AI searches the stores and checks each page is this item. About 1¢ of OpenAI credit a run, 6¢ at most, plus any searches it runs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = uiState.aiReview, onCheckedChange = onAiReview, enabled = !uiState.isResearching)
             }
+        } else {
+            Text(
+                "Research reads every store page a search turns up. Add your OpenAI key in AI settings to have the AI check each page is this item.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         WatchedPagesList(
             pages = uiState.offers.filter { it.source == PAGE_SOURCE && it.url in uiState.watchedPages },

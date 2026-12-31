@@ -58,6 +58,8 @@ data class ItemDetailUiState(
     val isLoading: Boolean = true,
     val isAnalysing: Boolean = false,
     val isResearching: Boolean = false,
+    /** Research has the AI check each listing (AI settings; on by default since Dec 31). */
+    val aiReview: Boolean = true,
     val isCrossListing: Boolean = false,
     val isSaved: Boolean = false,
     /** Set when Save draft or Confirm finishes; the screen reports it once and clears it. */
@@ -116,6 +118,9 @@ class ItemDetailViewModel
         val liveTray: StateFlow<ResearchTabSession?> = researchTabTracker.session
 
         init {
+            viewModelScope.launch {
+                repository.observeAiReviewRuns().collect { on -> _uiState.update { it.copy(aiReview = on) } }
+            }
             // A research run outlives this screen (see researchPrice), so the screen follows the
             // tracker rather than its own coroutine: the spinner shows while this item's run is
             // in flight, and a run that finishes while the screen is open refreshes it.

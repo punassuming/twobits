@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,17 +14,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,12 +70,29 @@ data class ResearchTrayText(
     val browserWait: String,
 )
 
+/** How a page counts in the tray's groups (Rich, Dec 31: pending pages fold into what was found). */
+enum class ResearchTabGroup { PENDING, FOUND, NOT_THIS, UNREAD }
+
+fun researchTabGroup(state: ResearchTabState): ResearchTabGroup =
+    when (state) {
+        ResearchTabState.READING -> ResearchTabGroup.PENDING
+        ResearchTabState.PRICED, ResearchTabState.USED, ResearchTabState.ADDED, ResearchTabState.NOT_USED -> ResearchTabGroup.FOUND
+        ResearchTabState.SET_ASIDE -> ResearchTabGroup.NOT_THIS
+        ResearchTabState.NO_PRICE, ResearchTabState.NEEDS_YOU, ResearchTabState.GONE -> ResearchTabGroup.UNREAD
+    }
+
+/** Pages still being read are listed one by one; past this many the rest is a count. */
+private const val MAX_PENDING_ROWS = 4
+
 /**
- * The research tray: the pages a research run opened in the hidden browser. While a run reads
- * them it shows each page's state live; afterwards it stays with the result and says how each
- * page counted. Tapping a page opens it in [ResearchBrowserDialog]. [label] says how a page
- * stands; an app gives its own words for the states only it uses.
+ * The research tray: the pages a research run opened in the hidden browser.
+ *
+ * Laid out so it doesn't grow into one long list (Rich, Dec 31): while a run reads, a progress
+ * bar and only the pages still being read show; each read page folds into Found, Not this item
+ * or Couldn't read, shown one group at a time. Tapping a page opens it in [ResearchBrowserDialog].
+ * [label] says how a page stands; an app gives its own words for the states only it uses.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ResearchTraySection(
     tabs: List<ResearchTab>,
@@ -80,10 +104,15 @@ fun ResearchTraySection(
     label: @Composable (ResearchTab) -> String = { researchTabLabel(it) },
 ) {
     if (tabs.isEmpty()) return
-    var expanded by remember { mutableStateOf(live) }
-    val open = live || expanded
+    val byGroup = tabs.groupBy { researchTabGroup(it.state) }
+    val pending = byGroup[ResearchTabGroup.PENDING].orEmpty()
+    val done = tabs.size - pending.size
+    val groups = listOf(ResearchTabGroup.FOUND, ResearchTabGroup.NOT_THIS, ResearchTabGroup.UNREAD).filter { !byGroup[it].isNullOrEmpty() }
+    var expanded by remember { mutableStateOf(true) }
+    // While a run reads, its finds stay folded under their counts until you open a group.
+    var picked by remember(live) { mutableStateOf(if (live) null else groups.firstOrNull()) }
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !live) { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
@@ -91,29 +120,84 @@ fun ResearchTraySection(
             ) {
                 Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(
-                    text = if (live) text.liveTitle else text.title(tabs.size),
+                    text = if (live) stringResource(R.string.web_research_progress, done, tabs.size) else text.title(tabs.size),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (live) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(if (open) 180f else 0f))
+                if (!live) {
+                    Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
                 }
             }
-            if (open) {
-                Text(
-                    text = if (live) text.liveHint else text.hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                tabs.forEach { tab ->
-                    ResearchTabRow(tab, label(tab), text, canEdit = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }, onAdd = { onAdd(tab) })
+            if (live) {
+                LinearProgressIndicator(progress = { done.toFloat() / tabs.size }, modifier = Modifier.fillMaxWidth())
+            }
+            TrayCounts(byGroup)
+            if (!live && !expanded) return@Column
+            Text(
+                text = if (live) text.liveHint else text.hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (pending.isNotEmpty()) {
+                Text(stringResource(R.string.web_research_still_reading), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                pending.take(MAX_PENDING_ROWS).forEach { tab ->
+                    ResearchTabRow(tab, label(tab), text, canEdit = false, onOpen = { onOpen(tab) }, onDrop = {}, onAdd = {})
+                }
+                if (pending.size > MAX_PENDING_ROWS) {
+                    Text(
+                        stringResource(R.string.web_research_more, pending.size - MAX_PENDING_ROWS),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (groups.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    groups.forEach { group ->
+                        FilterChip(
+                            selected = picked == group,
+                            onClick = { picked = if (picked == group) null else group },
+                            label = { Text(groupLabel(group, byGroup[group].orEmpty().size)) },
+                        )
+                    }
+                }
+                picked?.let { group ->
+                    byGroup[group].orEmpty().forEach { tab ->
+                        ResearchTabRow(tab, label(tab), text, canEdit = !live, onOpen = { onOpen(tab) }, onDrop = { onDrop(tab) }, onAdd = { onAdd(tab) })
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun groupLabel(
+    group: ResearchTabGroup,
+    count: Int,
+): String =
+    when (group) {
+        ResearchTabGroup.FOUND -> stringResource(R.string.web_research_group_found, count)
+        ResearchTabGroup.NOT_THIS -> stringResource(R.string.web_research_group_not_this, count)
+        ResearchTabGroup.UNREAD -> stringResource(R.string.web_research_group_unread, count)
+        ResearchTabGroup.PENDING -> ""
+    }
+
+/** "4 found · 2 not this item · 1 couldn't read", leaving out the groups with none. */
+@Composable
+private fun TrayCounts(byGroup: Map<ResearchTabGroup, List<ResearchTab>>) {
+    val found = byGroup[ResearchTabGroup.FOUND].orEmpty().size
+    val notThis = byGroup[ResearchTabGroup.NOT_THIS].orEmpty().size
+    val unread = byGroup[ResearchTabGroup.UNREAD].orEmpty().size
+    val parts =
+        listOfNotNull(
+            found.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_found, it) },
+            notThis.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_not_this, it) },
+            unread.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_unread, it) },
+        )
+    if (parts.isEmpty()) return
+    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -134,7 +218,13 @@ private fun ResearchTabRow(
                 .clickable(onClick = onOpen)
                 .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        when (researchTabGroup(tab.state)) {
+            ResearchTabGroup.PENDING -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            ResearchTabGroup.FOUND -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            else -> Icon(Icons.Default.RemoveCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = listOf(tab.marketplace, tab.title.ifBlank { tab.url.substringAfter("://") }).joinToString(" · "),

@@ -1,5 +1,8 @@
 package com.twobits.pricedrop.ui.product
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twobits.pricedrop.data.model.Activity
@@ -22,6 +25,7 @@ import com.twobits.pricedrop.data.research.ResearchRunStore
 import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
+import com.twobits.pricedrop.data.settings.SettingsPrefs
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
@@ -55,6 +59,8 @@ data class ProductDetailUiState(
     val researchMessage: String? = null,
     /** True when Deep research can run: your own OpenAI key is set. */
     val canDeepResearch: Boolean = false,
+    /** Research has the AI check each page, when it can (Rich, Dec 31: one button, on by default). */
+    val aiReview: Boolean = true,
     /** True when a research run is saved for this product, so its details can be shared. */
     val hasResearchRun: Boolean = false,
     /** Found sources you hadn't seen when they arrived on this screen: marked New until you leave. */
@@ -189,6 +195,7 @@ class ProductDetailViewModel
         private val pageReader: PagePriceReader,
         private val researchAgent: PriceResearchAgent,
         private val researchRuns: ResearchRunStore,
+        private val dataStore: DataStore<Preferences>,
     ) : ViewModel() {
         private val _product = MutableStateFlow<WatchedProduct?>(null)
         val product: StateFlow<WatchedProduct?> = _product
@@ -197,6 +204,9 @@ class ProductDetailViewModel
         val uiState: StateFlow<ProductDetailUiState> = _uiState
 
         fun load(productId: Long) {
+            viewModelScope.launch {
+                dataStore.data.collect { prefs -> _uiState.update { it.copy(aiReview = prefs[SettingsPrefs.AI_REVIEW] ?: true) } }
+            }
             viewModelScope.launch {
                 val canRun = runCatching { researchAgent.canRun() }.getOrDefault(false)
                 val hasRun = runCatching { researchRuns.hasRun(productId) }.getOrDefault(false)
@@ -284,6 +294,20 @@ class ProductDetailViewModel
             }
         }
 
+        fun setAiReview(on: Boolean) {
+            viewModelScope.launch { dataStore.edit { it[SettingsPrefs.AI_REVIEW] = on } }
+        }
+
+        /**
+         * The one Research button (Rich, Dec 31): with your OpenAI key and AI review on, the AI
+         * searches the stores and checks each page is this item; otherwise every page a search
+         * turns up is read and priced as it is.
+         */
+        fun research(productId: Long) {
+            val state = _uiState.value
+            if (state.canDeepResearch && state.aiReview) deepResearch(productId) else researchPrices(productId)
+        }
+
         /**
          * Opens the pages that may show this product's price in the hidden browser and shows each
          * in the research tray, with the price it shows; any priced page can then be watched
@@ -343,7 +367,7 @@ class ProductDetailViewModel
                 _uiState.update {
                     it.copy(
                         isResearching = true,
-                        researchMessage = "Deep research searches the stores and reads pages in the app's browser, out of sight. Each page shows below as it's read.",
+                        researchMessage = "The AI searches the stores and checks each page in the app's browser, out of sight. Each page shows below as it's read.",
                         researchTabs = emptyList(),
                     )
                 }
@@ -367,7 +391,7 @@ class ProductDetailViewModel
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
-                    val message = "Deep research failed: ${e.message ?: e.javaClass.simpleName}"
+                    val message = "Research with AI review failed: ${e.message ?: e.javaClass.simpleName}"
                     _uiState.update { it.copy(researchMessage = message) }
                     saveRun(productId, log, message, _uiState.value.researchTabs)
                 } finally {
