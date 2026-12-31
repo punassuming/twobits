@@ -3,6 +3,7 @@ package com.twobits.pricedrop.ui.product
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -63,13 +67,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.layer.dashed
+import com.patrykandpatrick.vico.compose.cartesian.layer.point
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
+import com.patrykandpatrick.vico.compose.common.fill
 import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.core.common.shape.CorneredShape
 import com.twobits.design.components.AppLoadingState
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
@@ -80,6 +92,7 @@ import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.DiscountType
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.research.PAGE_MISSED
@@ -242,7 +255,15 @@ fun ProductDetailScreen(
                     }
                 }
             }
-            if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
+            // A line per tracked store, not only the cheapest store's price (Rich, Dec 31).
+            val trackedStores =
+                uiState.offers
+                    .filter { it.source == PAGE_SOURCE && it.state != SourceState.DISMISSED }
+                    .map { storeKey(it.retailer) }
+                    .toSet()
+            val storeLineCount = storeTrends(uiState.storeHistory, preferredStores = trackedStores).size
+            val showHistory = uiState.priceHistory.size >= 2 || storeLineCount >= 2
+            if (!showHistory && product.asin.isBlank()) {
                 item {
                     Text(
                         "Price history starts when you added this item. PriceDrop has no earlier prices for stores other than Amazon.",
@@ -251,10 +272,12 @@ fun ProductDetailScreen(
                     )
                 }
             }
-            if (uiState.priceHistory.size >= 2) {
+            if (showHistory) {
                 item {
                     PriceHistoryCard(
                         history = uiState.priceHistory,
+                        storeHistory = uiState.storeHistory,
+                        trackedStores = trackedStores,
                         addedAt = product.addedAt,
                         hasOutsideHistorySource = product.asin.isNotBlank(),
                         targetPrice = product.targetPrice,
@@ -754,6 +777,8 @@ private fun PriceLabel(
 @Composable
 private fun PriceHistoryCard(
     history: List<PriceEvent>,
+    storeHistory: List<PriceObservationEntity>,
+    trackedStores: Set<String>,
     addedAt: Long,
     hasOutsideHistorySource: Boolean,
     targetPrice: Double?,
@@ -770,6 +795,11 @@ private fun PriceHistoryCard(
             val subset = if (cutoff == null) history else history.filter { it.recordedAt >= now - cutoff }
             subset.ifEmpty { history }
         }
+    val stores =
+        remember(storeHistory, trackedStores, range) {
+            val inRange = storeTrends(storeHistory, sinceMs = range.millis?.let { now - it }, preferredStores = trackedStores)
+            inRange.takeIf { it.size >= 2 } ?: storeTrends(storeHistory, preferredStores = trackedStores)
+        }
 
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -783,12 +813,22 @@ private fun PriceHistoryCard(
                     )
                 }
             }
-            PriceHistoryChart(history = filtered, targetPrice = targetPrice)
-            Text(
-                historyCaption(filtered, addedAt, hasOutsideHistorySource),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (stores.size >= 2) {
+                StoreTrendChart(stores = stores, targetPrice = targetPrice)
+                StoreLegend(stores = stores, targetPrice = targetPrice, fmt = fmt)
+                Text(
+                    "One line per store you track. Low, Avg and High follow the cheapest store at each check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                PriceHistoryChart(history = filtered, targetPrice = targetPrice)
+                Text(
+                    historyCaption(filtered, addedAt, hasOutsideHistorySource),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             MetricsRow(
                 current = filtered.lastOrNull()?.price,
                 low = trackedLow,
@@ -839,6 +879,100 @@ private fun PriceHistoryChart(
         modelProducer = modelProducer,
         modifier = Modifier.fillMaxWidth().height(160.dp),
     )
+}
+
+/** Colours for the store lines, told apart by lightness as well as hue. */
+@Composable
+private fun storeColors(): List<Color> =
+    listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        Color(0xFF89C7FF),
+        MaterialTheme.colorScheme.tertiary,
+        Color(0xFFC6A0F6),
+    )
+
+@Composable
+private fun StoreTrendChart(
+    stores: List<StoreTrend>,
+    targetPrice: Double?,
+) {
+    val colors = storeColors()
+    val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val start = stores.minOf { trend -> trend.points.first().at }
+    val end = stores.maxOf { trend -> trend.points.last().at }
+
+    fun day(at: Long) = (at - start) / TimeUnit.DAYS.toMillis(1).toDouble()
+    LaunchedEffect(stores, targetPrice) {
+        modelProducer.runTransaction {
+            lineSeries {
+                stores.forEach { trend -> series(trend.points.map { day(it.at) }, trend.points.map { it.price }) }
+                if (targetPrice != null) series(listOf(0.0, day(end).coerceAtLeast(1.0)), listOf(targetPrice, targetPrice))
+            }
+        }
+    }
+    val lines =
+        stores.indices.map { i ->
+            val color = colors[i % colors.size]
+            LineCartesianLayer.rememberLine(
+                fill = LineCartesianLayer.LineFill.single(fill(color)),
+                areaFill = null,
+                pointProvider =
+                    LineCartesianLayer.PointProvider.single(
+                        LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
+                    ),
+            )
+        } +
+            listOfNotNull(
+                targetPrice?.let {
+                    LineCartesianLayer.rememberLine(
+                        fill = LineCartesianLayer.LineFill.single(fill(targetColor)),
+                        areaFill = null,
+                        stroke = LineCartesianLayer.LineStroke.dashed(),
+                    )
+                },
+            )
+    CartesianChartHost(
+        chart = rememberCartesianChart(rememberLineCartesianLayer(LineCartesianLayer.LineProvider.series(lines))),
+        modelProducer = modelProducer,
+        modifier = Modifier.fillMaxWidth().height(180.dp),
+    )
+}
+
+@Composable
+private fun StoreLegend(
+    stores: List<StoreTrend>,
+    targetPrice: Double?,
+    fmt: NumberFormat,
+) {
+    val colors = storeColors()
+    val lowest = stores.minOf { it.latest }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        stores.forEachIndexed { i, trend ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(10.dp).background(colors[i % colors.size], CircleShape))
+                Text(trend.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(fmt.format(trend.latest), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                val gap = trend.latest - lowest
+                Text(
+                    if (gap < 0.005) "lowest" else "+${fmt.format(gap)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (gap < 0.005) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(64.dp),
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+        if (targetPrice != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(width = 10.dp, height = 2.dp).background(MaterialTheme.colorScheme.onSurfaceVariant))
+                Text("Your target", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(fmt.format(targetPrice), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(64.dp))
+            }
+        }
+    }
 }
 
 @Composable

@@ -15,6 +15,7 @@ import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.provider.contracts.ProductSearchRequest
@@ -240,6 +241,9 @@ class WatchlistRepository
         suspend fun restore(id: Long) = watchedProductDao.reactivate(id)
 
         fun observePriceHistory(productId: Long): Flow<List<PriceEvent>> = priceEventDao.observeForProduct(productId)
+
+        /** Every per-store reading of the product, for a line on the chart for each store. */
+        fun observeStoreHistory(productId: Long): Flow<List<PriceObservationEntity>> = observationRepository.observeForProduct(productId)
 
         fun observeCoupons(productId: Long): Flow<List<Coupon>> = couponDao.observeForProduct(productId)
 
@@ -599,6 +603,7 @@ class WatchlistRepository
                     offerDao.markPageMissed(product.id, PAGE_SOURCE, old.url, PAGE_MISSED, now)
                 } else {
                     offerDao.updatePage(product.id, PAGE_SOURCE, old.url, price, "unknown", now)
+                    observationRepository.recordPagePrice(product, old.url, old.retailer, price, now)
                 }
             }
             val cheapest = followCheapestPage(product.id)
@@ -921,6 +926,10 @@ class WatchlistRepository
                         )
                     },
             )
+            // Each tracked store starts its own line on the chart with the price it showed now.
+            watchedProductDao.getById(added.id)?.let { saved ->
+                pages.filter { it.price > 0.0 }.forEach { observationRepository.recordPagePrice(saved, it.url.trim(), retailerOf(it.url), it.price, now) }
+            }
             cheapest?.let { recordPrice(added.id, it.price, retailerOf(it.url)) }
             val detail = if (pages.size == 1) "Tracking ${retailerOf(pages[0].url)}" else "Tracking ${pages.size} sources"
             activityDao.insert(Activity(productId = added.id, type = ActivityType.CHECKED.value, detail = detail))

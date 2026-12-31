@@ -8,6 +8,7 @@ import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.Drop
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.DropsRepository
@@ -36,6 +37,8 @@ import javax.inject.Inject
 data class ProductDetailUiState(
     val product: WatchedProduct? = null,
     val priceHistory: List<PriceEvent> = emptyList(),
+    /** Every per-store reading, for a price line per tracked store (Rich, Dec 31). */
+    val storeHistory: List<PriceObservationEntity> = emptyList(),
     val drops: List<Drop> = emptyList(),
     val coupons: List<Coupon> = emptyList(),
     val offers: List<Offer> = emptyList(),
@@ -209,6 +212,11 @@ class ProductDetailViewModel
                             priceHistory = history,
                             isLoading = false,
                         )
+                }
+            }
+            viewModelScope.launch {
+                watchlistRepo.observeStoreHistory(productId).collect { rows ->
+                    _uiState.update { it.copy(storeHistory = rows) }
                 }
             }
             viewModelScope.launch {

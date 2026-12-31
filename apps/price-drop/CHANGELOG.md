@@ -4,6 +4,8 @@
 
 ### Features
 
+* the price history chart draws a line for each store you track, with each store's latest price beside its colour, instead of one line for the cheapest store
+
 ### Improvements
 
 ### Fixes

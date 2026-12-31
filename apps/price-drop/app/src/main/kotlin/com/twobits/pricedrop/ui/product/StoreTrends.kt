@@ -1,0 +1,88 @@
+package com.twobits.pricedrop.ui.product
+
+import com.twobits.pricedrop.data.model.PriceObservationEntity
+
+/** One store's prices over time, for a line of its own on the price chart (Rich, Dec 31). */
+data class StoreTrend(
+    val key: String,
+    val label: String,
+    val points: List<StorePoint>,
+) {
+    val latest: Double get() = points.last().price
+}
+
+data class StorePoint(
+    val at: Long,
+    val price: Double,
+)
+
+/**
+ * The same store under the names different checks give it: "Best Buy", "bestbuy.com" and
+ * "www.bestbuy.com" are one store.
+ */
+internal fun storeKey(merchant: String): String {
+    val name =
+        merchant
+            .trim()
+            .lowercase()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+    val base = if (' ' !in name && '.' in name) name.substringBefore('/').substringBeforeLast('.') else name
+    return base.filter { it.isLetterOrDigit() }
+}
+
+/** A name to show: the store's own name when a check gave one, else its web address without "www.". */
+private fun storeLabel(merchants: List<String>): String {
+    val named = merchants.lastOrNull { ' ' in it.trim() || '.' !in it }
+    val raw = (named ?: merchants.last()).trim().removePrefix("www.")
+    return raw.replaceFirstChar { it.uppercase() }
+}
+
+/** Two readings of one store this close together are one check. */
+private const val SAME_CHECK_MS = 2 * 60 * 1000L
+
+/**
+ * A line for each store the item's checks have read, from the per-store observations.
+ *
+ * Readings of one store at one check are one point, at its lowest price. With [preferredStores]
+ * (the stores you track), only those stores get a line; otherwise the stores read most often, at
+ * most [maxStores]. Points before [sinceMs] are left out; a store with no point left has no line.
+ */
+internal fun storeTrends(
+    observations: List<PriceObservationEntity>,
+    sinceMs: Long? = null,
+    preferredStores: Set<String> = emptySet(),
+    maxStores: Int = 5,
+): List<StoreTrend> {
+    val byStore =
+        observations
+            .filter { it.totalPriceMinor > 0 && (sinceMs == null || it.observedAt >= sinceMs) }
+            .groupBy { storeKey(it.merchantId) }
+            .filterKeys { it.isNotBlank() }
+    val picked =
+        if (preferredStores.isNotEmpty()) {
+            byStore.filterKeys { it in preferredStores }
+        } else {
+            byStore.entries
+                .sortedByDescending { it.value.size }
+                .take(maxStores)
+                .associate { it.key to it.value }
+        }
+    return picked
+        .map { (key, rows) ->
+            val sorted = rows.sortedBy { it.observedAt }
+            val points = mutableListOf<StorePoint>()
+            sorted.forEach { row ->
+                val price = row.totalPriceMinor / 100.0
+                val last = points.lastOrNull()
+                if (last != null && row.observedAt - last.at < SAME_CHECK_MS) {
+                    if (price < last.price) points[points.lastIndex] = last.copy(price = price)
+                } else {
+                    points += StorePoint(row.observedAt, price)
+                }
+            }
+            StoreTrend(key, storeLabel(sorted.map { it.merchantId }), points)
+        }.filter { it.points.isNotEmpty() }
+        .sortedBy { it.latest }
+}
