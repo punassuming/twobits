@@ -16,6 +16,7 @@ import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
 import com.twobits.pricedrop.ui.product.researchTabFor
 import com.twobits.pricedrop.ui.product.siteName
+import com.twobits.pricedrop.ui.product.storeKey
 import com.twobits.webresearch.ResearchTabState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -206,7 +207,9 @@ class SearchViewModel
             val picked = siteGroups(results.items).flatMap { it.listings }.filter { it.key in results.ticked }
             val result = picked.firstOrNull()?.let { results.items.getOrNull(it.resultIndex) } ?: return
             val leads = picked.filter { it.url.isNotBlank() }.map { it.url to it.price }
-            val start = withPages(SourcePick(item = itemFor(result), touched = true), leads, ::siteName)
+            // A ticked store known only by name gets its page from the store search, ticked once read.
+            val wanted = picked.filter { it.url.isBlank() }.map { storeKey(it.site) }.toSet()
+            val start = withPages(SourcePick(item = itemFor(result), touched = true, wantedStores = wanted), leads, ::siteName)
             val tickedUrls = leads.map { it.first }.toSet()
             resultsBeforePick = results
             startPick(start.copy(rows = start.rows.map { it.copy(ticked = it.url in tickedUrls) }), result)
@@ -252,7 +255,7 @@ class SearchViewModel
                                 ?.map { it.url }
                                 ?.toSet()
                                 .orEmpty()
-                        updatePick { withPages(it, pages, ::siteName).copy(searching = false) }
+                        updatePick { withWantedStores(withPages(it, pages, ::siteName).copy(searching = false)) }
                         pages
                             .map { it.first }
                             .filterNot { it in before }

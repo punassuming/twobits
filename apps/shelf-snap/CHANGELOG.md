@@ -4,14 +4,20 @@
 
 ### Features
 
-* AI review (formerly Deep research) is on by default, and a line under Research price says whether the AI will check each listing and what that costs
-* the research list no longer grows into one long scroll: a progress bar and only the pages still being read show while it runs, and read pages fold into Found, Not this item and Couldn't read, shown one group at a time
+**AI review** — Deep research, renamed and on by default:
+* a line under Research price says whether it will run
+* the line also says what it costs
+
+**Research list** — folds as listings are read:
+* a progress bar and only the pages still being read
+* read pages move into Found, Not this item and Couldn't read
+* one group shows at a time
 
 ### Improvements
 
 ### Fixes
 
-* a listing found by two searches counts once more often: store and affiliate tags are taken off its link too
+* a listing found by two searches counts once more often: more tracking tags come off its link
 
 ## 1.35.5 (2026-12-30)
 

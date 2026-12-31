@@ -103,11 +103,13 @@ fun pageVerdict(
         a: String,
         b: String,
     ) = a.contains(b) || b.contains(a)
+    // A barcode is the most exact code: one that differs rules the page out even when the model
+    // matches, since a colour or size of one model has its own barcode (Codex on #275).
     return when {
         pageBarcode != null && pageBarcode in myBarcodes -> PageVerdict(true, "same barcode")
+        pageBarcode != null && myBarcodes.isNotEmpty() -> PageVerdict(false, "its barcode isn't this item's: another product or version")
         pageParts.any { page -> myParts.any { partMatches(page, it) } } -> PageVerdict(true, "same part number")
         pageSku != null && myParts.any { partMatches(pageSku, it) } -> PageVerdict(true, "same part number")
-        pageBarcode != null && myBarcodes.isNotEmpty() -> PageVerdict(false, "its barcode isn't this item's: another product or version")
         pageParts.isNotEmpty() && myParts.isNotEmpty() -> PageVerdict(false, "its part number (${data?.mpn ?: data?.model}) isn't this item's")
         madeForProduct(title?.trim().orEmpty(), product) -> PageVerdict(false, "made for this item, not the item itself")
         titleIsAboutProduct(title, product) -> PageVerdict(true)

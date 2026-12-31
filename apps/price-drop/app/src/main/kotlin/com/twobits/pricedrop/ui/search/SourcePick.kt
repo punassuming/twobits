@@ -2,6 +2,7 @@ package com.twobits.pricedrop.ui.search
 
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.PickedSource
+import com.twobits.pricedrop.ui.product.storeKey
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
 
@@ -34,6 +35,11 @@ data class SourcePick(
     val touched: Boolean = false,
     val pastedUrl: String? = null,
     val message: String? = null,
+    /**
+     * Stores you ticked in the search results whose page the search didn't give, by store key:
+     * the cheapest priced page found for each is ticked once read (Codex on #275).
+     */
+    val wantedStores: Set<String> = emptySet(),
 ) {
     val reading: Boolean get() = searching || rows.any { it.tab.state == ResearchTabState.READING }
     val ticked: List<PickRow> get() = rows.filter { it.ticked }
@@ -122,7 +128,32 @@ internal fun withRead(
             // A page that turned out to be another product, or showed no price, can't stay ticked.
             read.copy(ticked = row.ticked && pick.canTick(read))
         }
-    return withDefaultTicks(pick.copy(rows = rows))
+    return withWantedStores(withDefaultTicks(pick.copy(rows = rows)))
+}
+
+/**
+ * Ticks the cheapest priced page of each store you asked for that has no ticked page yet, once
+ * the store search is done and none of that store's pages is still being read.
+ */
+internal fun withWantedStores(pick: SourcePick): SourcePick {
+    if (pick.wantedStores.isEmpty() || pick.searching) return pick
+    val tickedStores = pick.ticked.map { storeKey(it.tab.marketplace) }.toSet()
+    val stillReading =
+        pick.rows
+            .filter { it.tab.state == ResearchTabState.READING }
+            .map { storeKey(it.tab.marketplace) }
+            .toSet()
+    val toTick =
+        pick.wantedStores
+            .filter { it !in tickedStores && it !in stillReading }
+            .mapNotNull { store ->
+                pick.rows
+                    .filter { storeKey(it.tab.marketplace) == store && pick.canTick(it) }
+                    .minByOrNull { it.tab.price ?: Double.MAX_VALUE }
+                    ?.url
+            }.toSet()
+    if (toTick.isEmpty()) return pick
+    return pick.copy(rows = pick.rows.map { if (it.url in toTick) it.copy(ticked = true) else it })
 }
 
 /** The ticked pages to pin, each with the price its page showed (0 when none). */

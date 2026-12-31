@@ -4,17 +4,36 @@
 
 ### Features
 
-* the price history chart draws a line for each store you track, with each store's latest price beside its colour, instead of one line for the cheapest store
-* one Research button: with your OpenAI key, an AI review switch beside it (on by default) has the AI check each page is this item, with its cost shown; this replaces the separate Deep research button
-* the research list no longer grows into one long scroll: a progress bar and only the pages still being read show while it runs, and read pages fold into Found, Not this item and Couldn't read, shown one group at a time
-* search results are grouped by the site that sells each listing, with a tick on each listing and the cheapest listing of the item ticked on the three cheapest sites; Next opens the pick screen with your ticks, and Track shows each page you'll track, by site and price, before you save
+**Price history** — a line for each store you track:
+* each store's latest price shows beside its colour
+* replaces the single line for the cheapest store
+
+**Research** — one button, with AI review shown plainly:
+* AI review switch beside the button, on by default
+* shows its cost: about 1¢ a run, 6¢ at most
+* replaces the separate Deep research button
+
+**Research list** — folds as pages are read:
+* a progress bar and only the pages still being read
+* read pages move into Found, Not this item and Couldn't read
+* one group shows at a time
+
+**Search** — results grouped by the site that sells them:
+* tick each listing you want to track
+* the cheapest three sites start ticked
+* Track lists each page by site and price before saving
 
 ### Improvements
 
 ### Fixes
 
-* research tells the item from an accessory or another model by what each page is, not by a list of words: a page with the item's barcode or part number counts, one with another is set aside, a page made "for" the item is set aside unless you track something made for something, and a price far below the other stores is held back for you to check; + still adds any of them
-* the same store page found by two searches counts once: tracking tags are taken off its link
+**Research** — tells the item from an accessory by what each page is:
+* a page with the item's barcode or part number counts
+* a page with another one is set aside
+* a page made "for" the item is set aside
+* a price far below other stores is held back to check
+
+* the same store page found by two searches counts once
 
 ## 0.26.6 (2026-12-31)
 

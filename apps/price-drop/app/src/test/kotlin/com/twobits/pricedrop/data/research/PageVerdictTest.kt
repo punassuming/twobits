@@ -28,6 +28,14 @@ class PageVerdictTest {
     }
 
     @Test
+    fun `a differing barcode rules a page out even when its model matches`() {
+        // A colour or size of one model has its own barcode (Codex on #275).
+        val verdict = pageVerdict("Sony WH-1000XM6 Silver", ListingPageData(gtin = "027242934514", model = "WH-1000XM6"), headphones)
+
+        assertFalse(verdict.isProduct)
+    }
+
+    @Test
     fun `a page whose part number differs is another product`() {
         val verdict = pageVerdict("Sony WH-1000XM5 Wireless Headphones", ListingPageData(mpn = "WH1000XM5/B"), WatchedProduct(title = "Sony WH-1000XM6", model = "WH-1000XM6"))
 
