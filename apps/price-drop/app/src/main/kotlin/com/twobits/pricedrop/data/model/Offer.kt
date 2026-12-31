@@ -31,4 +31,10 @@ data class Offer(
     val lastCheckedAt: Long = System.currentTimeMillis(),
     /** False when the source gave no shipping: [shipping] is then 0.0 but not known to be free. */
     @ColumnInfo(defaultValue = "0") val shippingKnown: Boolean = false,
+    /** Its place among the item's sources ([SourceState]); blank for a store search's offer. */
+    @ColumnInfo(defaultValue = "''") val state: String = "",
+    /** New, used, refurbished or open box; only new until used prices arrive. */
+    @ColumnInfo(defaultValue = "'new'") val condition: String = CONDITION_NEW,
+    /** False for a found source you haven't seen yet, so the Sources tab marks it New. */
+    @ColumnInfo(defaultValue = "1") val seen: Boolean = true,
 )

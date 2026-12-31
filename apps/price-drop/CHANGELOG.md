@@ -4,6 +4,14 @@
 
 ### Features
 
+**Pick where to track** — an item now tracks the places you choose:
+* a search opens a screen with each store that sells the item, priced from its own page
+* the 3 cheapest stores start ticked, and Track saves the item with the ticked pages and its Amazon price history
+* a pasted link opens the same screen with that page ticked
+* pages for other products fold into a Set aside row
+* the item page has a Sources tab, where new finds show as New until you pin or dismiss them
+* a dismissed page is never offered or priced again, and a cheaper find shows a note on the Price tab
+
 ### Improvements
 
 ### Fixes

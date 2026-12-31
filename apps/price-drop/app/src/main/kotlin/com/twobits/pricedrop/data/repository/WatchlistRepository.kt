@@ -15,6 +15,7 @@ import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.provider.contracts.ProductSearchRequest
 import com.twobits.pricedrop.data.provider.contracts.RetailerEngine
@@ -146,6 +147,12 @@ internal fun StoreQueryNote.toSearchNote(by: String = "web"): ResearchSearchNote
                 leftOut.map { (hit, why) -> ResearchSearchNote.Result(hit.title, hit.url, null, null, kept = false, why = why) },
         problem = problem,
     )
+
+/** A page picked on the pick-and-pin screen, with the price its page showed (0 when none). */
+data class PickedSource(
+    val url: String,
+    val price: Double,
+)
 
 /**
  * What research starts from: the pages to read in order, whether any search answered (none did
@@ -294,7 +301,7 @@ class WatchlistRepository
                     )
                 }
             offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
-            offerDao.insertAll(offers)
+            insertSearchOffers(productId, offers)
         }
 
         /** Record an observed price, maintain tracked stats, and append to the activity log. */
@@ -402,7 +409,8 @@ class WatchlistRepository
         ) {
             if (offers.isEmpty()) return
             offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
-            offerDao.insertAll(
+            insertSearchOffers(
+                productId,
                 offers.map { offer ->
                     Offer(
                         productId = productId,
@@ -490,7 +498,9 @@ class WatchlistRepository
                 val confidence = (resolved.assessment.score * 100).toInt()
                 // Save every trusted offer, not just the matched product's: one from a marked
                 // equivalent model can be the tracked price, so its store must be listed too.
-                val offers = TrackedOffer.offersFor(discovery.products, resolved)
+                // A page you dismissed is never this item's price, here or in its history (Codex on #273).
+                val dismissed = dismissedUrls(productId)
+                val offers = TrackedOffer.offersFor(discovery.products, resolved).filterNot { isDismissed(it.productUrl, dismissed) }
                 recordDiscoveredOffers(productId, resolved.canonicalProductId, offers, confidence)
                 val store = pinnedStoreFor(product, offers)
                 val offer = store?.let { TrackedOffer.offerFor(offers, it) }
@@ -516,7 +526,8 @@ class WatchlistRepository
                     }
                 }
             val host = retailerOf(resp.url)
-            if (resp.found && resp.price != null && TrackedOffer.hostMatchesStore(host, product.pinnedStore)) {
+            val dismissedPage = isDismissed(resp.url.orEmpty(), dismissedUrls(productId))
+            if (resp.found && resp.price != null && !dismissedPage && TrackedOffer.hostMatchesStore(host, product.pinnedStore)) {
                 recordPrice(productId, resp.price, host)
                 activityDao.insert(
                     Activity(productId = productId, type = ActivityType.CHECKED.value, detail = formatUsd(resp.price)),
@@ -627,10 +638,23 @@ class WatchlistRepository
         suspend fun researchSeed(
             productId: Long,
             log: ResearchRunLog? = null,
+        ): ResearchSeed {
+            unwrapWatchedPages(productId)
+            val product = watchedProductDao.getById(productId) ?: return ResearchSeed(emptyList(), false, emptyList())
+            return researchSeedFor(product, log)
+        }
+
+        /**
+         * [researchSeed] for an item that may not be saved yet, as the pick-and-pin screen has it
+         * after a search: with no id, it has no saved offers or dismissed pages to weigh. Pages you
+         * dismissed for a saved item are never offered again.
+         */
+        suspend fun researchSeedFor(
+            product: WatchedProduct,
+            log: ResearchRunLog? = null,
         ): ResearchSeed =
             coroutineScope {
-                unwrapWatchedPages(productId)
-                val product = watchedProductDao.getById(productId) ?: return@coroutineScope ResearchSeed(emptyList(), false, emptyList())
+                val productId = product.id
                 val tally = ServiceTally()
                 val shopping = async { shoppingCandidates(product, log, tally) }
                 val browser = storeBrowserSearch?.let { runCatching { it.search(product) }.getOrNull() }
@@ -651,7 +675,9 @@ class WatchlistRepository
                         .map { ResearchCandidate(it.url, it.title, null) }
                 val (found, shoppingAnswered) = shopping.await()
                 val answered = shoppingAnswered || (browser?.pagesOpened ?: 0) > 0 || web?.notes.orEmpty().any { it.service != null }
-                ResearchSeed(orderCandidates(productId, product, webPages, found, log), answered, tally.list())
+                val dismissed = dismissedUrls(productId)
+                val candidates = orderCandidates(productId, product, webPages, found, log).filterNot { it.url.trim() in dismissed }
+                ResearchSeed(candidates, answered, tally.list())
             }
 
         /** What the shopping search found for [product], one candidate per store offer. */
@@ -729,7 +755,11 @@ class WatchlistRepository
             log: ResearchRunLog?,
         ): List<ResearchCandidate> {
             // Links saved before Google redirects were unwrapped are unwrapped here too (Codex on #267).
-            val saved = offerDao.getForProduct(productId).map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
+            val saved =
+                offerDao
+                    .getForProduct(productId)
+                    .filter { it.state != SourceState.DISMISSED }
+                    .map { ResearchCandidate(storePageUrl(it.url), product.title, it.effectivePrice) }
             val current = ResearchCandidate(storePageUrl(product.productUrl), product.title, product.currentPrice.takeIf { it > 0.0 })
             val order = researchPageOrder(current.url, interleave(listOf(webPages, found)).map { it.url }, saved.map { it.url })
             val byUrl = (listOf(current) + found + webPages + saved).groupBy { it.url.trim() }
@@ -763,12 +793,20 @@ class WatchlistRepository
             log: ResearchRunLog? = null,
         ): Int {
             val watched = watchedPages(productId)
+            val dismissed = dismissedUrls(productId)
             val now = System.currentTimeMillis()
             val kept =
                 finds
-                    .filter { (it.price ?: 0.0) > 0.0 && it.url.trim() !in watched }
+                    .filter { (it.price ?: 0.0) > 0.0 && it.url.trim() !in watched && it.url.trim() !in dismissed }
                     .distinctBy { it.url.trim() }
             if (kept.isEmpty()) return 0
+            // A page found again keeps whether you've seen it; a page found for the first time is New.
+            val seenBefore =
+                offerDao
+                    .getForProduct(productId)
+                    .filter { it.source == RESEARCH_SOURCE && it.seen }
+                    .map { it.url.trim() }
+                    .toSet()
             kept.forEach { offerDao.deletePage(productId, RESEARCH_SOURCE, it.url.trim()) }
             offerDao.insertAll(
                 kept.map { tab ->
@@ -781,13 +819,112 @@ class WatchlistRepository
                         url = tab.url.trim(),
                         source = RESEARCH_SOURCE,
                         lastCheckedAt = now,
+                        state = SourceState.FOUND,
+                        seen = tab.url.trim() in seenBefore,
                     )
                 },
             )
-            kept.forEach { log?.saved(it.url.trim(), it.price ?: 0.0, "Other sellers") }
+            kept.forEach { log?.saved(it.url.trim(), it.price ?: 0.0, "Found sources") }
             val detail = kept.sortedBy { it.price }.joinToString("; ") { "${formatUsd(it.price ?: 0.0)} at ${retailerOf(it.url)}" }
             activityDao.insert(Activity(productId = productId, type = ActivityType.RESEARCHED.value, detail = detail))
             return kept.size
+        }
+
+        /** A store search's offers, leaving out pages you dismissed for this product. */
+        private suspend fun insertSearchOffers(
+            productId: Long,
+            offers: List<Offer>,
+        ) {
+            val dismissed = dismissedUrls(productId)
+            offerDao.insertAll(offers.filterNot { isDismissed(it.url, dismissed) })
+        }
+
+        private fun isDismissed(
+            url: String,
+            dismissed: Set<String>,
+        ): Boolean = dismissed.isNotEmpty() && (url.trim() in dismissed || storePageUrl(url).trim() in dismissed)
+
+        private suspend fun dismissedUrls(productId: Long): Set<String> = if (productId == 0L) emptySet() else offerDao.getDismissedUrls(productId).map { it.trim() }.toSet()
+
+        /**
+         * Hides the source at [url] for this product and never offers it again (Dec 30 plan). A
+         * watched page is stopped first; whatever else listed it is replaced by one dismissed row.
+         */
+        suspend fun dismissSource(
+            productId: Long,
+            url: String,
+        ) {
+            val page = url.trim()
+            if (page in watchedPages(productId)) stopWatchingPage(productId, page)
+            val known = offerDao.getForProduct(productId).firstOrNull { it.url.trim() == page || storePageUrl(it.url).trim() == page }
+            offerDao.deleteUnwatchedAt(productId, page, PAGE_SOURCE)
+            known?.let { offerDao.deleteUnwatchedAt(productId, it.url, PAGE_SOURCE) }
+            offerDao.insertAll(
+                listOf(
+                    Offer(
+                        productId = productId,
+                        retailer = known?.retailer ?: retailerOf(page),
+                        basePrice = known?.basePrice ?: 0.0,
+                        effectivePrice = known?.effectivePrice ?: 0.0,
+                        url = page,
+                        source = RESEARCH_SOURCE,
+                        state = SourceState.DISMISSED,
+                    ),
+                ),
+            )
+        }
+
+        /** Marks the found sources the Sources tab has shown as seen, so they lose their New mark. */
+        suspend fun markSourcesSeen(productId: Long) = offerDao.markSeen(productId)
+
+        /**
+         * Saves the item from the pick-and-pin screen with the sources you ticked pinned, so each
+         * check reads their pages, and the other priced pages it read as found sources. Its price
+         * starts at the cheapest pinned page that showed one.
+         */
+        suspend fun trackItem(
+            item: WatchedProduct,
+            pinned: List<PickedSource>,
+            found: List<PickedSource> = emptyList(),
+        ): AddResult {
+            val pages = pinned.distinctBy { it.url.trim() }
+            val cheapest = pages.filter { it.price > 0.0 }.minByOrNull { it.price }
+            val first = cheapest ?: pages.firstOrNull()
+            val product =
+                item.copy(
+                    id = 0,
+                    source = PAGE_SOURCE,
+                    productUrl = first?.url ?: item.productUrl,
+                    currentPrice = cheapest?.price ?: 0.0,
+                    retailers = pages.joinToString(",") { retailerOf(it.url) },
+                    pinnedStore = "",
+                )
+            val added = add(product)
+            if (added !is AddResult.Added) return added
+            val now = System.currentTimeMillis()
+            val pinnedUrls = pages.map { it.url.trim() }.toSet()
+            offerDao.insertAll(pages.map { pageOffer(added.id, it.url.trim(), it.price, now) })
+            offerDao.insertAll(
+                found
+                    .filter { it.price > 0.0 && it.url.trim() !in pinnedUrls }
+                    .distinctBy { it.url.trim() }
+                    .map {
+                        Offer(
+                            productId = added.id,
+                            retailer = retailerOf(it.url),
+                            basePrice = it.price,
+                            effectivePrice = it.price,
+                            url = it.url.trim(),
+                            source = RESEARCH_SOURCE,
+                            lastCheckedAt = now,
+                            state = SourceState.FOUND,
+                        )
+                    },
+            )
+            cheapest?.let { recordPrice(added.id, it.price, retailerOf(it.url)) }
+            val detail = if (pages.size == 1) "Tracking ${retailerOf(pages[0].url)}" else "Tracking ${pages.size} sources"
+            activityDao.insert(Activity(productId = added.id, type = ActivityType.CHECKED.value, detail = detail))
+            return added
         }
 
         /**
@@ -885,6 +1022,7 @@ class WatchlistRepository
             url = url,
             source = PAGE_SOURCE,
             lastCheckedAt = checkedAt,
+            state = SourceState.PINNED,
         )
 
         /**

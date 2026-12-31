@@ -43,7 +43,7 @@ object AppModule {
         Room
             .databaseBuilder(ctx, PriceDropDatabase::class.java, "pricedrop.db")
             .apply { if (BuildConfig.DEBUG) enableMultiInstanceInvalidation() }
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -147,6 +147,11 @@ object AppModule {
         object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop7To8(db)
         }
+
+    private val MIGRATION_8_9 =
+        object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop8To9(db)
+        }
 }
 
 /**
@@ -174,4 +179,16 @@ internal fun migratePriceDrop6To7(db: SupportSQLiteDatabase) {
 internal fun migratePriceDrop7To8(db: SupportSQLiteDatabase) {
     db.execSQL("ALTER TABLE offers ADD COLUMN shippingKnown INTEGER NOT NULL DEFAULT 0")
     db.execSQL("ALTER TABLE watched_products ADD COLUMN equivalentPartNumbers TEXT NOT NULL DEFAULT ''")
+}
+
+/**
+ * Version 9: offers are an item's sources, each with a state and a condition (Dec 30 plan).
+ * Watched pages become pinned sources and research prices found ones, already seen.
+ */
+internal fun migratePriceDrop8To9(db: SupportSQLiteDatabase) {
+    db.execSQL("ALTER TABLE offers ADD COLUMN state TEXT NOT NULL DEFAULT ''")
+    db.execSQL("ALTER TABLE offers ADD COLUMN condition TEXT NOT NULL DEFAULT 'new'")
+    db.execSQL("ALTER TABLE offers ADD COLUMN seen INTEGER NOT NULL DEFAULT 1")
+    db.execSQL("UPDATE offers SET state = 'pinned' WHERE source = 'page'")
+    db.execSQL("UPDATE offers SET state = 'found' WHERE source = 'research'")
 }

@@ -87,4 +87,20 @@ interface OfferDao {
         productId: Long,
         pageSource: String,
     )
+
+    /** The pages you dismissed for this product: research and searches don't offer them again. */
+    @Query("SELECT url FROM offers WHERE productId = :productId AND state = 'dismissed'")
+    suspend fun getDismissedUrls(productId: Long): List<String>
+
+    /** Every row for [url] except a watched page, before it's saved again as dismissed. */
+    @Query("DELETE FROM offers WHERE productId = :productId AND url = :url AND source != :pageSource")
+    suspend fun deleteUnwatchedAt(
+        productId: Long,
+        url: String,
+        pageSource: String,
+    )
+
+    /** Marks this product's found sources as seen, once the Sources tab has shown them. */
+    @Query("UPDATE offers SET seen = 1 WHERE productId = :productId AND seen = 0")
+    suspend fun markSeen(productId: Long)
 }

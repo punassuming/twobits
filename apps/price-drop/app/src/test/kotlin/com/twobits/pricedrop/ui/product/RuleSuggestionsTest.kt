@@ -43,7 +43,7 @@ class RuleSuggestionsTest {
         assertEquals(ResearchTabState.PRICED, tabs[1].state)
         assertEquals("1 of 2 pages showed this product's price. 1 page was another product.", researchSummary(tabs))
         assertEquals(
-            "1 of 2 pages showed this product's price. 1 page was another product. Saved its price under Other sellers.",
+            "1 of 2 pages showed this product's price. 1 page was another product. Saved its price under Found sources.",
             researchSummary(tabs, saved = 1),
         )
         // Only priced pages about this product are saved, never one set aside.
