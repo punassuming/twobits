@@ -136,7 +136,7 @@ class WatchlistRecordingTest {
                     .first()
                     .any { it.type == ActivityType.RESEARCHED.value && it.detail.contains("$199.99 at bestbuy.com") },
             )
-            assertTrue(log.toJson().contains("\"how\": \"Other sellers\""))
+            assertTrue(log.toJson().contains("\"how\": \"Found sources\""))
 
             // Watching a page research saved hands it to the checks: its research price goes.
             repo.watchPage(id, "https://www.target.com/p/2", 199.99)

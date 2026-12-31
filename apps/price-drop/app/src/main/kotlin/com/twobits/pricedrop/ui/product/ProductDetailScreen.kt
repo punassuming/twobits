@@ -43,6 +43,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +80,7 @@ import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.DiscountType
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
@@ -123,6 +126,7 @@ fun ProductDetailScreen(
     var showModelNumberEditor by remember { mutableStateOf(false) }
     var showCouponEditor by remember { mutableStateOf(false) }
     var openResearchTab by remember { mutableStateOf<ResearchTab?>(null) }
+    var tab by remember { mutableStateOf(DetailTab.PRICE) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.refreshError) {
@@ -180,15 +184,62 @@ fun ProductDetailScreen(
                 )
             }
             item {
-                ResearchPricesSection(
-                    uiState = uiState,
-                    onResearch = { viewModel.researchPrices(productId) },
-                    onDeepResearch = { viewModel.deepResearch(productId) },
-                    onOpen = { openResearchTab = it },
-                    onWatch = { viewModel.watchPage(productId, it) },
-                    onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
-                    onShareDetails = { shareResearchRun(context, viewModel, productId, scope) },
-                )
+                TabRow(selectedTabIndex = tab.ordinal) {
+                    Tab(selected = tab == DetailTab.PRICE, onClick = { tab = DetailTab.PRICE }, text = { Text("Price") })
+                    Tab(selected = tab == DetailTab.SOURCES, onClick = { tab = DetailTab.SOURCES }, text = { Text(sourcesTabLabel(uiState.newSources.size)) })
+                }
+            }
+            if (tab == DetailTab.SOURCES) {
+                item {
+                    ResearchPricesSection(
+                        uiState = uiState,
+                        onResearch = { viewModel.researchPrices(productId) },
+                        onDeepResearch = { viewModel.deepResearch(productId) },
+                        onOpen = { openResearchTab = it },
+                        onWatch = { viewModel.watchPage(productId, it) },
+                        onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
+                        onShareDetails = { shareResearchRun(context, viewModel, productId, scope) },
+                    )
+                }
+                // Found sources: research finds and store-search offers, to pin or dismiss (Dec 30 plan).
+                val found = foundSourceOffers(uiState.offers)
+                if (found.isNotEmpty()) {
+                    item { SectionHeader("Found") }
+                    item {
+                        Text(
+                            "Not checked until you pin one. Dismissed pages aren't offered again.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(found, key = { "offer-${it.id}" }) { offer ->
+                        FoundSourceRow(
+                            offer = offer,
+                            fmt = fmt,
+                            isNew = offer.url in uiState.newSources,
+                            canPin = offer.url.isNotBlank() && !uiState.isResearching,
+                            onPin = { viewModel.pinSource(productId, offer) },
+                            onDismiss = { viewModel.dismissSource(productId, offer.url) },
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(80.dp)) }
+                return@LazyColumn
+            }
+            cheaperElsewhere(product, uiState.offers)?.let { offer ->
+                item {
+                    Card(
+                        onClick = { tab = DetailTab.SOURCES },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Text(
+                            "Cheaper elsewhere: ${fmt.format(offer.effectivePrice)} at ${offer.retailer}, which you don't track yet. Pin it on the Sources tab.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
             }
             if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
                 item {
@@ -228,14 +279,6 @@ fun ProductDetailScreen(
                     CouponCard(coupon = coupon)
                 }
             }
-            // Watched pages are listed with the research section; these are what store searches found.
-            val searchOffers = uiState.offers.filterNot { it.source == PAGE_SOURCE }
-            if (searchOffers.isNotEmpty()) {
-                item { SectionHeader("Other sellers") }
-                items(searchOffers, key = { "offer-${it.id}" }) { offer ->
-                    OfferRow(offer = offer, fmt = fmt)
-                }
-            }
             if (uiState.drops.isNotEmpty()) {
                 item {
                     SectionHeader("Active drops")
@@ -254,7 +297,11 @@ fun ProductDetailScreen(
             item {
                 TrackingRulesCard(
                     product = product,
-                    stores = uiState.offers.map { it.retailer }.distinctBy { TrackedOffer.storeKey(it) },
+                    stores =
+                        uiState.offers
+                            .filter { it.state != SourceState.DISMISSED }
+                            .map { it.retailer }
+                            .distinctBy { TrackedOffer.storeKey(it) },
                     onEditTarget = { showTargetEditor = true },
                     onPinStore = { store -> viewModel.setPinnedStore(productId, store) },
                     onEditModelNumbers = { showModelNumberEditor = true },
@@ -652,6 +699,41 @@ private fun OfferRow(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The item page's two tabs: its price, and the places that sell it (Dec 30 plan). */
+private enum class DetailTab { PRICE, SOURCES }
+
+/** "Sources", or "Sources · 2 new" while new finds wait. */
+internal fun sourcesTabLabel(newCount: Int): String = if (newCount == 0) "Sources" else "Sources · $newCount new"
+
+/** A found source with its price, a New mark when it arrived unseen, and Pin and Dismiss. */
+@Composable
+private fun FoundSourceRow(
+    offer: Offer,
+    fmt: NumberFormat,
+    isNew: Boolean,
+    canPin: Boolean,
+    onPin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        OfferRow(offer = offer, fmt = fmt)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (isNew) {
+                Text(
+                    "New",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
+            TextButton(onClick = onPin, enabled = canPin) { Text("Pin") }
         }
     }
 }

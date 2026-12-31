@@ -1,0 +1,149 @@
+package com.twobits.pricedrop.ui.search
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.twobits.webresearch.ResearchTabState
+
+/**
+ * The pick-and-pin screen (Dec 30 plan, section 2): a row for each place that sells the item, with
+ * the price read from that seller's own page, filled in while the app's browser reads the pages.
+ * Tick the rows to track; the top button tracks them all at once.
+ */
+@Composable
+internal fun SourcePickerContent(
+    pick: SourcePick,
+    canTrackBySearch: Boolean,
+    onToggle: (String) -> Unit,
+    onTrack: () -> Unit,
+    onTrackBySearch: () -> Unit,
+) {
+    var showSetAside by remember { mutableStateOf(false) }
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        item(key = "head") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(pick.item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(pickProgress(pick), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onTrack, enabled = pick.ticked.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    Text(trackLabel(pick.ticked.size))
+                }
+                Text(
+                    "Each check reads the pages you tick. The rest stay under Sources, to pin later.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item(key = "new-head") {
+            Text("New", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (pick.sellers.isEmpty() && !pick.reading) {
+            item(key = "none") {
+                Text("No store pages turned up for this product.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        items(pick.sellers, key = { "row-${it.url}" }) { row ->
+            PickRowItem(row = row, enabled = pick.canTick(row), onToggle = { onToggle(row.url) })
+        }
+        if (pick.setAside.isNotEmpty()) {
+            item(key = "aside-head") {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showSetAside = !showSetAside }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Set aside (${pick.setAside.size})", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(if (showSetAside) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (showSetAside) {
+                items(pick.setAside, key = { "aside-${it.url}" }) { row ->
+                    Text(
+                        "${row.tab.marketplace}: ${row.tab.title.ifBlank { "untitled page" }} (${row.tab.note ?: "another product"})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        pick.message?.let { message ->
+            item(key = "message") {
+                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        if (canTrackBySearch) {
+            item(key = "by-search") {
+                TextButton(onClick = onTrackBySearch) { Text("Track by store search instead") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickRowItem(
+    row: PickRow,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(checked = row.ticked, onCheckedChange = { onToggle() }, enabled = enabled)
+        Column(Modifier.weight(1f)) {
+            Text(row.tab.marketplace, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            pickRowDetail(row)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val price = row.tab.price
+        Text(
+            if (price != null) {
+                "$%.2f".format(price)
+            } else if (row.tab.state == ResearchTabState.READING) {
+                "reading…"
+            } else {
+                "no price"
+            },
+            style = if (price != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            fontWeight = if (price != null) FontWeight.Bold else FontWeight.Normal,
+            color = if (price != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A row's second line: the page's title, or why it has no price, or the search card's lead while it reads. */
+internal fun pickRowDetail(row: PickRow): String? =
+    when (row.tab.state) {
+        ResearchTabState.READING -> row.leadPrice?.let { "Search showed $%.2f, reading the page".format(it) }
+        ResearchTabState.PRICED -> row.tab.title.ifBlank { null }
+        else -> row.tab.note ?: row.tab.title.ifBlank { null }
+    }

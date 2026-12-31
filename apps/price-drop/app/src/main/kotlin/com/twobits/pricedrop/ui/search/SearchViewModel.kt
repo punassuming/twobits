@@ -9,14 +9,21 @@ import com.twobits.pricedrop.data.repository.SearchProblem
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
+import com.twobits.pricedrop.data.research.isSearchEnginePage
+import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.pricedrop.domain.product.ProductIdentity
 import com.twobits.pricedrop.domain.product.ProductOffer
+import com.twobits.pricedrop.ui.product.researchTabFor
+import com.twobits.pricedrop.ui.product.siteName
+import com.twobits.webresearch.ResearchTabState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -41,6 +48,15 @@ sealed interface SearchUiState {
 
     data class Error(
         val message: String,
+    ) : SearchUiState
+
+    /**
+     * The pick-and-pin screen (Dec 30 plan): every place that sells the item, read in the app's
+     * browser, to tick and track. [result] is the search result it came from, null for a pasted link.
+     */
+    data class Picking(
+        val pick: SourcePick,
+        val result: SearchResult? = null,
     ) : SearchUiState
 }
 
@@ -110,7 +126,10 @@ class SearchViewModel
                     ?.takeIf { it.isNotBlank() }
             val pagePrice = page?.usdPrice()
             if (pagePrice != null) {
-                uiState.value = SearchUiState.UrlConfirm(url = url, title = pageTitle ?: url, price = pagePrice, followsPage = true)
+                // The page you pasted starts ticked while research fills in the other stores.
+                val item = WatchedProduct(title = pageTitle ?: siteName(url), productUrl = url, currentPrice = pagePrice)
+                val tab = researchTabFor(url, page, setOf(url))
+                startPick(SourcePick(item = item, pastedUrl = url, rows = listOf(PickRow(tab.copy(state = ResearchTabState.PRICED), ticked = true))), null)
                 return
             }
             val pageContent = runCatching { api.readPage(url) }.getOrDefault("")
@@ -173,31 +192,134 @@ class SearchViewModel
                 }
         }
 
+        private var pickJob: Job? = null
+        private var resultsBeforePick: SearchUiState? = null
+
+        /** Opens the pick-and-pin screen for a search result: its stores, then every store's page. */
+        fun pick(result: SearchResult) {
+            val item = itemFor(result)
+            // The result's own page and its stores' pages, each with the search card's price as a lead.
+            val leads =
+                (listOf(storePageUrl(result.url) to result.price) + result.offers.map { storePageUrl(it.productUrl) to it.totalPrice.amountMinor / 100.0 })
+                    .filter { it.first.startsWith("http") && !isSearchEnginePage(it.first) }
+            resultsBeforePick = uiState.value
+            startPick(withPages(SourcePick(item = item), leads, ::siteName), result)
+        }
+
+        private fun startPick(
+            start: SourcePick,
+            result: SearchResult?,
+        ) {
+            pickJob?.cancel()
+            uiState.value = SearchUiState.Picking(start, result)
+            pickJob =
+                viewModelScope.launch {
+                    coroutineScope {
+                        // The search card's own stores are read while the store searches run.
+                        start.rows.filter { it.tab.state == ResearchTabState.READING }.forEach { row -> launch { readRow(row.url, start.item) } }
+                        val seed = runCatching { watchlistRepo.researchSeedFor(start.item) }.getOrNull()
+                        currentCoroutineContext().ensureActive()
+                        val pages =
+                            seed
+                                ?.candidates
+                                .orEmpty()
+                                .map { it.url.trim() to it.price }
+                                .filter { it.first.isNotBlank() }
+                        val before =
+                            (uiState.value as? SearchUiState.Picking)
+                                ?.pick
+                                ?.rows
+                                ?.map { it.url }
+                                ?.toSet()
+                                .orEmpty()
+                        updatePick { withPages(it, pages, ::siteName).copy(searching = false) }
+                        pages
+                            .map { it.first }
+                            .filterNot { it in before }
+                            .distinct()
+                            .forEach { url -> launch { readRow(url, start.item) } }
+                    }
+                    updatePick { it.copy(message = pickSummary(it)) }
+                }
+        }
+
+        private suspend fun readRow(
+            url: String,
+            item: WatchedProduct,
+        ) {
+            val page = runCatching { pageReader.read(url) }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            updatePick { pick -> withRead(pick, researchTabFor(url, page, setOfNotNull(pick.pastedUrl), item)) }
+        }
+
+        private fun updatePick(change: (SourcePick) -> SourcePick) {
+            uiState.update { state -> if (state is SearchUiState.Picking) state.copy(pick = change(state.pick)) else state }
+        }
+
+        /** Ticks or unticks the row at [url]. */
+        fun toggleSource(url: String) = updatePick { toggled(it, url) }
+
+        /** Leaves the pick-and-pin screen for the results it came from, or the empty search. */
+        fun closePick() {
+            pickJob?.cancel()
+            pickJob = null
+            uiState.value = resultsBeforePick ?: SearchUiState.Idle
+            resultsBeforePick = null
+        }
+
+        /**
+         * Saves the item with the ticked rows pinned as its sources and the other priced pages as
+         * found ones. Pages still being read are left for the item's own research.
+         */
+        fun trackPicked(
+            targetPrice: Double?,
+            alertType: String = "below_target",
+            onAdded: (Long) -> Unit,
+        ) {
+            val pick = (uiState.value as? SearchUiState.Picking)?.pick ?: return
+            val pinned = pinnedSources(pick)
+            if (pinned.isEmpty()) return
+            pickJob?.cancel()
+            viewModelScope.launch {
+                val item = pick.item.copy(targetPrice = targetPrice, alertType = alertType)
+                when (val added = watchlistRepo.trackItem(item, pinned, foundSources(pick))) {
+                    is AddResult.Added -> {
+                        resultsBeforePick = null
+                        onAdded(added.id)
+                    }
+
+                    AddResult.LimitReached -> uiState.value = SearchUiState.Error(LIMIT_MESSAGE)
+                }
+            }
+        }
+
+        private fun itemFor(result: SearchResult) =
+            WatchedProduct(
+                title = result.title,
+                currentPrice = result.price ?: 0.0,
+                brand = result.identity.brand.orEmpty(),
+                model = result.identity.model.orEmpty(),
+                manufacturerPartNumber = result.identity.manufacturerPartNumber.orEmpty(),
+                gtin = result.identity.gtin.orEmpty(),
+                upc = result.identity.upc.orEmpty(),
+                ean = result.identity.ean.orEmpty(),
+                asin = result.identity.asin.orEmpty(),
+                imageUrl = result.imageUrl,
+                productUrl = result.url,
+                canonicalProductId = result.canonicalProductId,
+                source = result.source,
+                confidence = result.confidence,
+            )
+
+        /** Tracks a search result the older way, following store searches, when no page could be ticked. */
         fun addToWatchlist(
             result: SearchResult,
             targetPrice: Double?,
             alertType: String = "below_target",
             onAdded: (Long) -> Unit,
         ) {
-            val product =
-                WatchedProduct(
-                    title = result.title,
-                    currentPrice = result.price ?: 0.0,
-                    targetPrice = targetPrice,
-                    alertType = alertType,
-                    brand = result.identity.brand.orEmpty(),
-                    model = result.identity.model.orEmpty(),
-                    manufacturerPartNumber = result.identity.manufacturerPartNumber.orEmpty(),
-                    gtin = result.identity.gtin.orEmpty(),
-                    upc = result.identity.upc.orEmpty(),
-                    ean = result.identity.ean.orEmpty(),
-                    asin = result.identity.asin.orEmpty(),
-                    imageUrl = result.imageUrl,
-                    productUrl = result.url,
-                    canonicalProductId = result.canonicalProductId,
-                    source = result.source,
-                    confidence = result.confidence,
-                )
+            val product = itemFor(result).copy(targetPrice = targetPrice, alertType = alertType)
+            pickJob?.cancel()
             viewModelScope.launch {
                 when (val result0 = watchlistRepo.add(product)) {
                     is AddResult.Added -> {
@@ -308,6 +430,19 @@ class SearchViewModel
                 }
                 if (' ' !in trimmed && SCHEMELESS_URL.matches(trimmed)) return "https://$trimmed"
                 return null
+            }
+
+            /** What the pick-and-pin screen says once every page is read. */
+            fun pickSummary(pick: SourcePick): String {
+                val priced = pick.sellers.count { it.tab.price != null }
+                val head =
+                    when (priced) {
+                        0 -> "No store page showed this product's price."
+                        1 -> "1 store page showed this product's price."
+                        else -> "$priced store pages showed this product's price."
+                    }
+                val aside = pick.setAside.size
+                return if (aside == 0) head else "$head ${if (aside == 1) "1 page was" else "$aside pages were"} another product, set aside."
             }
 
             const val LIMIT_MESSAGE =

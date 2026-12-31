@@ -3,18 +3,22 @@ package com.twobits.pricedrop.ui.product
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twobits.pricedrop.data.model.Activity
+import com.twobits.pricedrop.data.model.CONDITION_NEW
 import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.Drop
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.DropsRepository
 import com.twobits.pricedrop.data.repository.PriceCheckProgressTracker
 import com.twobits.pricedrop.data.repository.WatchlistRepository
+import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchRunStore
+import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
 import com.twobits.webresearch.ListingPageData
@@ -50,7 +54,27 @@ data class ProductDetailUiState(
     val canDeepResearch: Boolean = false,
     /** True when a research run is saved for this product, so its details can be shared. */
     val hasResearchRun: Boolean = false,
+    /** Found sources you hadn't seen when they arrived on this screen: marked New until you leave. */
+    val newSources: Set<String> = emptySet(),
 )
+
+/** The sources found but not tracked: research finds and store-search offers you haven't dismissed. */
+internal fun foundSourceOffers(offers: List<Offer>): List<Offer> = offers.filter { it.source != PAGE_SOURCE && it.state != SourceState.DISMISSED && it.effectivePrice > 0.0 }
+
+/**
+ * A found source cheaper than the price the item follows now, for the "cheaper elsewhere" note;
+ * null when none is, by at least a cent.
+ */
+internal fun cheaperElsewhere(
+    product: WatchedProduct,
+    offers: List<Offer>,
+): Offer? {
+    if (product.currentPrice <= 0.0) return null
+    return foundSourceOffers(offers)
+        .filter { it.condition == CONDITION_NEW && it.url.isNotBlank() }
+        .minByOrNull { it.effectivePrice }
+        ?.takeIf { it.effectivePrice <= product.currentPrice - 0.01 }
+}
 
 /** A research tray row for a page the hidden browser read. */
 internal fun researchTabFor(
@@ -114,8 +138,8 @@ internal fun researchSummary(
 internal fun savedLine(saved: Int): String =
     when (saved) {
         0 -> ""
-        1 -> " Saved its price under Other sellers."
-        else -> " Saved $saved prices under Other sellers."
+        1 -> " Saved its price under Found sources."
+        else -> " Saved $saved prices under Found sources."
     }
 
 /** The pages a research run read a price for that may be saved: priced, about this product, not set aside. */
@@ -192,7 +216,10 @@ class ProductDetailViewModel
             viewModelScope.launch {
                 watchlistRepo.observeOffers(productId).collect { offers ->
                     val watched = watchlistRepo.watchedPages(productId)
-                    _uiState.update { it.copy(offers = offers, watchedPages = watched) }
+                    // New finds keep their mark while you're here, and lose it once you've seen them.
+                    val unseen = offers.filter { !it.seen && it.state == SourceState.FOUND }.map { it.url }
+                    _uiState.update { it.copy(offers = offers, watchedPages = watched, newSources = it.newSources + unseen) }
+                    if (unseen.isNotEmpty()) runCatching { watchlistRepo.markSourcesSeen(productId) }
                 }
             }
             viewModelScope.launch {
@@ -416,6 +443,36 @@ class ProductDetailViewModel
                         researchTabs = state.researchTabs.map { tab -> rewatched(tab, watched) },
                         researchMessage =
                             "Watching ${siteName(url)} at $%.2f. Each check reads ${pagesCount(watched.size)} and follows the cheapest.".format(price),
+                    )
+                }
+            }
+        }
+
+        /** Pins a found source: each check reads its page from now on (Dec 30 plan). */
+        fun pinSource(
+            productId: Long,
+            offer: Offer,
+        ) {
+            val url = storePageUrl(offer.url)
+            watch(productId, url, offer.effectivePrice)
+        }
+
+        /** Hides a source and never offers it again for this product. */
+        fun dismissSource(
+            productId: Long,
+            url: String,
+        ) {
+            viewModelScope.launch {
+                runCatching { watchlistRepo.dismissSource(productId, storePageUrl(url)) }
+                val watched = watchlistRepo.watchedPages(productId)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.update { state ->
+                    state.copy(
+                        product = updated,
+                        watchedPages = watched,
+                        researchTabs = state.researchTabs.filterNot { it.url == storePageUrl(url) },
+                        researchMessage = "Dismissed ${siteName(url)}. Research won't offer it again for this product.",
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.twobits.pricedrop.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,7 +74,11 @@ fun SearchScreen(
 
     Scaffold(
         topBar = {
-            TwoBitsTopAppBar(title = "Search", onNavigateBack = onNavigateBack)
+            val picking = uiState is SearchUiState.Picking
+            TwoBitsTopAppBar(
+                title = if (picking) "Pick sources" else "Search",
+                onNavigateBack = if (picking) viewModel::closePick else onNavigateBack,
+            )
         },
     ) { padding ->
         Column(
@@ -126,9 +131,8 @@ fun SearchScreen(
                                 }
                             }
                             items(state.items) { result ->
-                                var showConfirm by remember { mutableStateOf(false) }
                                 Card(
-                                    onClick = { showConfirm = true },
+                                    onClick = { viewModel.pick(result) },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                                 ) {
@@ -143,16 +147,6 @@ fun SearchScreen(
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
                                             }
-                                        },
-                                    )
-                                }
-                                if (showConfirm) {
-                                    TargetPriceDialog(
-                                        title = result.title,
-                                        currentPrice = result.price,
-                                        onDismiss = { showConfirm = false },
-                                        onConfirm = { target, alertType ->
-                                            viewModel.addToWatchlist(result, target, alertType) { id -> onNavigateToProduct(id) }
                                         },
                                     )
                                 }
@@ -182,6 +176,44 @@ fun SearchScreen(
                     }
                 }
 
+                is SearchUiState.Picking -> {
+                    BackHandler(onBack = viewModel::closePick)
+                    var confirm by remember { mutableStateOf<PickConfirm?>(null) }
+                    SourcePickerContent(
+                        pick = state.pick,
+                        canTrackBySearch = state.result != null,
+                        onToggle = viewModel::toggleSource,
+                        onTrack = { confirm = PickConfirm.PICKED },
+                        onTrackBySearch = { confirm = PickConfirm.BY_SEARCH },
+                    )
+                    confirm?.let { which ->
+                        val cheapest =
+                            state.pick.ticked
+                                .mapNotNull { it.tab.price }
+                                .minOrNull()
+                        TargetPriceDialog(
+                            title = state.pick.item.title,
+                            currentPrice = if (which == PickConfirm.PICKED) cheapest else state.result?.price,
+                            note =
+                                if (which == PickConfirm.PICKED) {
+                                    "Each check reads the ${trackLabel(state.pick.ticked.size).removePrefix("Track ")} you ticked."
+                                } else {
+                                    "Each check searches the stores for this product instead of reading pages."
+                                },
+                            onDismiss = { confirm = null },
+                            onConfirm = { target, alertType ->
+                                confirm = null
+                                val open = { id: Long -> onNavigateToProduct(id) }
+                                if (which == PickConfirm.PICKED) {
+                                    viewModel.trackPicked(target, alertType, open)
+                                } else {
+                                    state.result?.let { viewModel.addToWatchlist(it, target, alertType, open) }
+                                }
+                            },
+                        )
+                    }
+                }
+
                 is SearchUiState.Error -> {
                     ErrorCard(
                         message = state.message,
@@ -194,6 +226,9 @@ fun SearchScreen(
         }
     }
 }
+
+/** Which way the pick-and-pin screen is about to track the item. */
+private enum class PickConfirm { PICKED, BY_SEARCH }
 
 @Composable
 private fun TargetPriceDialog(

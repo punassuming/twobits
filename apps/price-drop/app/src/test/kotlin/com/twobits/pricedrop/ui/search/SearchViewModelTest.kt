@@ -2,7 +2,11 @@ package com.twobits.pricedrop.ui.search
 
 import com.twobits.pricedrop.data.remote.PriceDropApiClient
 import com.twobits.pricedrop.data.remote.model.SearchHit
+import com.twobits.pricedrop.data.repository.AddResult
+import com.twobits.pricedrop.data.repository.PickedSource
 import com.twobits.pricedrop.data.repository.ProductSearchOutcome
+import com.twobits.pricedrop.data.repository.ResearchCandidate
+import com.twobits.pricedrop.data.repository.ResearchSeed
 import com.twobits.pricedrop.data.repository.SearchProblem
 import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.pricedrop.data.research.PagePriceReader
@@ -10,6 +14,7 @@ import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -99,13 +104,48 @@ class SearchViewModelTest {
         val url = "https://www.garmin.com/en-US/p/123456"
         pages[url] = LoadedPage(url, ListingPageData(title = "fēnix 8 Pro | Garmin", price = 999.99, currency = "USD"), 200, null, "")
 
+        coEvery { repo.researchSeedFor(any(), any()) } returns ResearchSeed(emptyList(), true, emptyList())
+
         search("Check out fēnix 8 Pro | Garmin $url")
 
         assertEquals(listOf(url), readUrls)
-        val state = viewModel.uiState.value as SearchUiState.UrlConfirm
-        assertEquals("fēnix 8 Pro", state.title)
-        assertEquals(999.99, state.price!!, 0.001)
-        assertTrue(state.followsPage)
+        // A pasted page opens the pick-and-pin screen with that page ticked (Dec 30 plan).
+        val pick = (viewModel.uiState.value as SearchUiState.Picking).pick
+        assertEquals("fēnix 8 Pro", pick.item.title)
+        assertEquals(listOf(url), pick.ticked.map { it.url })
+        assertEquals(
+            999.99,
+            pick.ticked
+                .single()
+                .tab.price!!,
+            0.001,
+        )
+    }
+
+    @Test
+    fun `picking a result reads its stores and every store page, ticks the cheapest, and tracks them`() {
+        val bestBuy = "https://www.bestbuy.com/site/1"
+        val target = "https://www.target.com/p/2"
+        val other = "https://www.amazon.com/dp/3"
+        pages[bestBuy] = LoadedPage(bestBuy, ListingPageData(title = "Apple AirPods Pro 3", price = 199.99, currency = "USD"), 200, null, "")
+        pages[target] = LoadedPage(target, ListingPageData(title = "Apple AirPods Pro 3", price = 189.0, currency = "USD"), 200, null, "")
+        pages[other] = LoadedPage(other, ListingPageData(title = "RIDGID Pro tool bag", price = 39.0, currency = "USD"), 200, null, "")
+        coEvery { repo.researchSeedFor(any(), any()) } returns
+            ResearchSeed(listOf(ResearchCandidate(target, "AirPods", null), ResearchCandidate(other, "bag", null)), true, emptyList())
+        val pinned = slot<List<PickedSource>>()
+        coEvery { repo.trackItem(any(), capture(pinned), any()) } returns AddResult.Added(7)
+        val result = SearchResult("Apple AirPods Pro 3", 199.99, "serper", bestBuy)
+
+        viewModel.pick(result)
+
+        val pick = (viewModel.uiState.value as SearchUiState.Picking).pick
+        assertEquals(listOf(target, bestBuy), pick.sellers.map { it.url })
+        assertEquals(listOf(other), pick.setAside.map { it.url })
+        assertEquals(setOf(target, bestBuy), pick.ticked.map { it.url }.toSet())
+        var opened = 0L
+        viewModel.trackPicked(150.0) { opened = it }
+        assertEquals(7L, opened)
+        assertEquals(setOf(PickedSource(target, 189.0), PickedSource(bestBuy, 199.99)), pinned.captured.toSet())
     }
 
     @Test
