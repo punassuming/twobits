@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -192,7 +195,7 @@ fun DropOffScreen(
                                 Icon(Icons.Default.QrCodeScanner, contentDescription = null)
                                 Text("  Scan barcodes")
                             }
-                            TextButton(onClick = viewModel::nextBag) { Text("Next bag") }
+                            TextButton(onClick = viewModel::nextBag) { Text("Seal bag ${state.bag}") }
                         }
                         if (state.reading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.message?.let { message ->
@@ -208,8 +211,21 @@ fun DropOffScreen(
                     Text("About ${Money.format(total)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
             }
-            items(items.sortedWith(compareByDescending<GivenItem> { it.bag }.thenByDescending { it.id }), key = { it.id }) { item ->
-                ItemRow(item, onClick = { editing = item })
+            // Bag by bag, newest first, each with its count and what it counts for.
+            items.groupBy { it.bag }.toSortedMap(compareByDescending { it }).forEach { (bag, inBag) ->
+                item(key = "bag-$bag") {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (bag > 0) "Bag $bag" else "Not in a bag") + " · ${inBag.sumOf { it.quantity }} items",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("About ${Money.format(inBag.sumOf(::countedValue))}", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                items(inBag.sortedByDescending { it.id }, key = { it.id }) { item ->
+                    ItemRow(item, onClick = { editing = item }, onCondition = { viewModel.updateItem(item.copy(condition = it.wireId)) })
+                }
             }
             item { AddByHand(viewModel::addByHand) }
             item {
@@ -349,7 +365,9 @@ private fun ReceiptRow(
 private fun ItemRow(
     item: GivenItem,
     onClick: () -> Unit,
+    onCondition: (ItemCondition) -> Unit,
 ) {
+    var choosing by remember { mutableStateOf(false) }
     val condition = ItemCondition.fromWireId(item.condition) ?: ItemCondition.GOOD
     val counted = countedValue(item)
     Row(
@@ -368,12 +386,24 @@ private fun ItemRow(
         Column(Modifier.weight(1f)) {
             Text(if (item.quantity > 1) "${item.name} × ${item.quantity}" else item.name, style = MaterialTheme.typography.bodyMedium)
             Text(
-                listOf(condition.label, DonationCategory.fromWireId(item.category).label, if (item.bag > 0) "bag ${item.bag}" else "")
+                listOf(DonationCategory.fromWireId(item.category).label, item.valueBasis)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        Box {
+            // Tap the condition to change it: worn clothing counts as $0, so this is the one most often fixed.
+            TextButton(onClick = { choosing = true }) { Text(condition.label) }
+            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                ItemCondition.entries.forEach { option ->
+                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                        choosing = false
+                        onCondition(option)
+                    })
+                }
+            }
         }
         Text(Money.format(counted), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
     }

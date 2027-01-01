@@ -50,6 +50,8 @@ class SnapViewModel
         ) {
             // A photo of a box's contents shows many things.
             if (boxId != null) mutable.update { it.copy(boxId = boxId, shelf = true) }
+            // Photos shared from another app (Given's Keep, the gallery) arrive ready to read.
+            repository.takeShared().takeIf { it.isNotEmpty() }?.let { files -> mutable.update { it.copy(photos = it.photos + files, batch = null) } }
             viewModelScope.launch {
                 repository.seedTypes()
                 val types = repository.types()

@@ -67,6 +67,8 @@ object Routes {
 fun HoardrNavigation(
     openItem: Long? = null,
     onItemOpened: () -> Unit = {},
+    openSnap: Boolean = false,
+    onSnapOpened: () -> Unit = {},
     shell: AppShellViewModel = hiltViewModel(),
 ) {
     val nav = rememberNavController()
@@ -158,6 +160,13 @@ fun HoardrNavigation(
         if (openItem != null && start) {
             nav.navigate(Routes.item(openItem))
             onItemOpened()
+        }
+    }
+    // Photos shared from another app open the snap screen, once onboarding is done.
+    LaunchedEffect(openSnap, start) {
+        if (openSnap && start) {
+            nav.navigate(Routes.snap(null))
+            onSnapOpened()
         }
     }
     AppKitOverlays(onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) }, onOpenDebugLog = { nav.navigate(Routes.DEBUG_LOG) })

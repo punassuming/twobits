@@ -10,6 +10,7 @@ import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.given.BuildConfig
 import com.twobits.given.data.GivenDao
 import com.twobits.given.data.GivenDatabase
+import com.twobits.given.data.MIGRATION_1_2
 import com.twobits.given.pro.GivenPlan
 import com.twobits.items.AiSettingsStore
 import com.twobits.items.KeyCodec
@@ -45,7 +46,7 @@ object AppModule {
     @Singleton
     fun database(
         @ApplicationContext context: Context,
-    ): GivenDatabase = Room.databaseBuilder(context, GivenDatabase::class.java, "given.db").build()
+    ): GivenDatabase = Room.databaseBuilder(context, GivenDatabase::class.java, "given.db").addMigrations(MIGRATION_1_2).build()
 
     @Provides
     fun dao(db: GivenDatabase): GivenDao = db.dao()

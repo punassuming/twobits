@@ -104,7 +104,7 @@ fun ReportScreen(
                     OutlinedButton(onClick = { viewModel.export(context, pdf = false, onReady = share) }, enabled = current.lines.isNotEmpty()) { Text("Export CSV") }
                 }
                 Text(
-                    "The CSV lists every item with its condition, value and how it was valued. Photos and receipts stay in Given.",
+                    "The PDF includes each item's photo and the charity receipt. The CSV lists every item with its condition, value and how it was valued.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

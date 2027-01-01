@@ -1,6 +1,8 @@
 package com.twobits.given.domain
 
+import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import com.twobits.given.data.DropOffWithItems
@@ -38,12 +40,17 @@ fun reportCsv(dropOffs: List<DropOffWithItems>): String {
 
 /**
  * The year-end report as a PDF: the drop-off table, totals and the IRS checks, on US Letter
- * pages. The photos stay in the app and the CSV; this is the page a tax preparer reads.
+ * pages, then one section per drop-off with its charity receipt and each item's photo, as the
+ * record of what was given. [photo] loads a saved photo scaled down for the page, or null.
  */
+private const val RECEIPT_HEIGHT = 420f
+
 fun writeReportPdf(
     report: YearReport,
     out: OutputStream,
     preparedOn: LocalDate = LocalDate.now(),
+    dropOffs: List<DropOffWithItems> = emptyList(),
+    photo: (String) -> Bitmap? = { null },
 ) {
     val pdf = PdfDocument()
     val writer = PdfWriter(pdf)
@@ -62,6 +69,29 @@ fun writeReportPdf(
     writer.gap()
     writer.line(NOT_TAX_ADVICE, small = true)
     writer.line(RULES_2026, small = true)
+    dropOffs.filter { it.items.isNotEmpty() || it.dropOff.receiptPhoto.isNotBlank() }.sortedBy { it.dropOff.epochDay }.forEach { entry ->
+        writer.pageBreak()
+        writer.title("${entry.dropOff.charity.ifBlank { "No charity" }} · ${LocalDate.ofEpochDay(entry.dropOff.epochDay)}")
+        if (entry.dropOff.receiptPhoto.isNotBlank()) {
+            writer.line("Charity receipt", bold = true)
+            photo(entry.dropOff.receiptPhoto)?.let { writer.image(it, RECEIPT_HEIGHT) } ?: writer.line("(receipt photo missing)", small = true)
+        } else {
+            writer.line("No charity receipt saved.", small = true)
+        }
+        writer.gap()
+        entry.items.sortedWith(compareBy({ it.bag }, { it.id })).forEach { item ->
+            val each = if (item.quantity > 1) " × ${item.quantity}" else ""
+            writer.itemRow(
+                item.photo.takeIf { it.isNotBlank() }?.let(photo),
+                "${item.name}$each",
+                "Bag ${item.bag} · ${item.condition.replace('_', ' ')} · ${Money.format(countedValue(item))}" +
+                    item.valueBasis
+                        .takeIf { it.isNotBlank() }
+                        ?.let { " · $it" }
+                        .orEmpty(),
+            )
+        }
+    }
     writer.finish()
     pdf.writeTo(out)
     pdf.close()
@@ -147,6 +177,44 @@ private class PdfWriter(
         y += BODY
     }
 
+    fun pageBreak() {
+        newPage()
+    }
+
+    /** A picture scaled to [maxHeight] points tall (and the page's width at most). */
+    fun image(
+        bitmap: Bitmap,
+        maxHeight: Float,
+    ) {
+        val scale = minOf(maxHeight / bitmap.height, (WIDTH - 2 * MARGIN) / bitmap.width)
+        val w = bitmap.width * scale
+        val h = bitmap.height * scale
+        room(h + BODY)
+        canvas().drawBitmap(bitmap, null, RectF(MARGIN, y + BODY / 2, MARGIN + w, y + BODY / 2 + h), null)
+        bitmap.recycle()
+        y += h + BODY
+    }
+
+    /** One item: a small photo on the left, its name and value beside it. */
+    fun itemRow(
+        bitmap: Bitmap?,
+        name: String,
+        detail: String,
+    ) {
+        room(THUMB + BODY)
+        val top = y + BODY / 2
+        bitmap?.let {
+            val scale = minOf(THUMB / it.width, THUMB / it.height)
+            canvas().drawBitmap(it, null, RectF(MARGIN, top, MARGIN + it.width * scale, top + it.height * scale), null)
+            it.recycle()
+        }
+        val textLeft = MARGIN + THUMB + 10f
+        val width = WIDTH - MARGIN - textLeft
+        canvas().drawText(clip(name, bold, width), textLeft, top + BODY * LINE, bold)
+        canvas().drawText(clip(detail, small, width), textLeft, top + BODY * LINE + SMALL * LINE, small)
+        y += THUMB + BODY
+    }
+
     fun finish() {
         page?.let { pdf.finishPage(it) }
         page = null
@@ -191,5 +259,6 @@ private class PdfWriter(
         const val BODY = 11f
         const val SMALL = 9f
         const val LINE = 1.5f
+        const val THUMB = 56f
     }
 }

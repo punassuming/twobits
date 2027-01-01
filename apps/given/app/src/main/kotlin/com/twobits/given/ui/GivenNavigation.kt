@@ -16,7 +16,9 @@ import com.twobits.appkit.ui.OnboardingScreen
 import com.twobits.appkit.ui.ProScreen
 import com.twobits.appkit.ui.WhatsNewScreen
 import com.twobits.debuglogui.DebugLogScreen
+import com.twobits.given.ui.declutter.DeclutterScreen
 import com.twobits.given.ui.dropoff.DropOffScreen
+import com.twobits.given.ui.receipt.ReceiptMatchScreen
 import com.twobits.given.ui.report.ReportScreen
 import com.twobits.given.ui.settings.SettingsScreen
 import com.twobits.given.ui.year.YearScreen
@@ -31,6 +33,8 @@ object Routes {
     const val PRO = "pro"
     const val WHATS_NEW = "whats_new"
     const val DEBUG_LOG = "debug_log"
+    const val DECLUTTER = "declutter"
+    const val MATCH_RECEIPT = "match_receipt"
 
     fun dropOff(id: Long) = "drop_off/$id"
 
@@ -54,7 +58,19 @@ fun GivenNavigation(shell: AppShellViewModel = hiltViewModel()) {
                 onOpenDropOff = { nav.navigate(Routes.dropOff(it)) },
                 onOpenReport = { nav.navigate(Routes.report(it)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onDeclutter = { nav.navigate(Routes.DECLUTTER) },
+                onMatchReceipt = { nav.navigate(Routes.MATCH_RECEIPT) },
             )
+        }
+        composable(Routes.DECLUTTER) {
+            DeclutterScreen(
+                onBack = { nav.popBackStack() },
+                onOpenDropOff = { nav.navigate(Routes.dropOff(it)) { popUpTo(Routes.YEAR) } },
+                onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) },
+            )
+        }
+        composable(Routes.MATCH_RECEIPT) {
+            ReceiptMatchScreen(onBack = { nav.popBackStack() }, onAttached = { nav.navigate(Routes.dropOff(it)) { popUpTo(Routes.YEAR) } })
         }
         composable(Routes.DROP_OFF, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             // "Set up AI" goes straight to the AI choices.

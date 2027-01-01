@@ -16,8 +16,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,6 +59,8 @@ fun YearScreen(
     onOpenDropOff: (Long) -> Unit,
     onOpenReport: (Int) -> Unit,
     onOpenSettings: () -> Unit,
+    onDeclutter: () -> Unit,
+    onMatchReceipt: () -> Unit,
     viewModel: YearViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -67,6 +71,8 @@ fun YearScreen(
             TopAppBar(
                 title = { Text("Given") },
                 actions = {
+                    IconButton(onClick = onMatchReceipt) { Icon(Icons.Default.DocumentScanner, contentDescription = "Match a receipt") }
+                    IconButton(onClick = onDeclutter) { Icon(Icons.Default.Checklist, contentDescription = "Declutter") }
                     IconButton(onClick = { onOpenReport(state.year) }) { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Year-end report") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },

@@ -93,6 +93,15 @@ class HoardrRepository
 
         fun importPhoto(uri: Uri): File? = photoFiles.import(uri)
 
+        /** Photos another app shared to Hoardr, waiting for the snap screen to read them. */
+        private val shared =
+            java.util.concurrent.atomic
+                .AtomicReference<List<File>>(emptyList())
+
+        fun offerShared(files: List<File>) = shared.set(files)
+
+        fun takeShared(): List<File> = shared.getAndSet(emptyList())
+
         fun newCameraFile(): File = photoFiles.newCameraFile()
 
         val fileAuthority: String get() = photoFiles.authority

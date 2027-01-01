@@ -14,6 +14,8 @@ import androidx.room.Relation
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** One trip to a charity: where, when, and the charity's receipt once it's photographed. */
@@ -73,8 +75,64 @@ data class DropOffWithItems(
     @Relation(parentColumn = "id", entityColumn = "dropOffId") val items: List<GivenItem>,
 )
 
+/** What a declutter session decided for one thing: keep it, sell it, give it, or not yet. */
+object Decision {
+    const val NONE = ""
+    const val KEEP = "keep"
+    const val SELL = "sell"
+    const val GIVE = "give"
+}
+
+/** One thing looked at in a declutter session, with both prices from the same read. */
+@Entity(tableName = "declutter_items")
+data class DeclutterItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** The session's name, e.g. "hall closet". */
+    val session: String,
+    val name: String,
+    val category: String,
+    val condition: String,
+    /** What it would sell for used. */
+    val sellsFor: Double = 0.0,
+    /** Its thrift-store price, the gift value for taxes. */
+    val giftValue: Double = 0.0,
+    val valueBasis: String = "",
+    val photo: String = "",
+    val decision: String = Decision.NONE,
+    /** Set once a kept or sold thing has been handed to Hoardr or Shelf Snap, or a given one added to a drop-off. */
+    val done: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** Version 2 adds declutter sessions. */
+val MIGRATION_1_2 =
+    object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `declutter_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `session` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, `category` TEXT NOT NULL, `condition` TEXT NOT NULL, `sellsFor` REAL NOT NULL, `giftValue` REAL NOT NULL, " +
+                    "`valueBasis` TEXT NOT NULL, `photo` TEXT NOT NULL, `decision` TEXT NOT NULL, `done` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+            )
+        }
+    }
+
 @Dao
 interface GivenDao {
+    @Query("SELECT * FROM declutter_items WHERE done = 0 ORDER BY id")
+    fun observeDeclutter(): Flow<List<DeclutterItem>>
+
+    @Query("SELECT * FROM declutter_items WHERE done = 0 ORDER BY id")
+    suspend fun declutter(): List<DeclutterItem>
+
+    @Insert
+    suspend fun insertDeclutter(item: DeclutterItem): Long
+
+    @Update
+    suspend fun updateDeclutter(item: DeclutterItem)
+
+    @Delete
+    suspend fun deleteDeclutter(item: DeclutterItem)
+
     @Transaction
     @Query("SELECT * FROM drop_offs WHERE epochDay BETWEEN :fromDay AND :toDay ORDER BY epochDay DESC, id DESC")
     fun observeDropOffs(
@@ -124,7 +182,7 @@ interface GivenDao {
     suspend fun deleteCashGift(gift: CashGift)
 }
 
-@Database(entities = [DropOff::class, GivenItem::class, CashGift::class], version = 1, exportSchema = false)
+@Database(entities = [DropOff::class, GivenItem::class, CashGift::class, DeclutterItem::class], version = 2, exportSchema = false)
 abstract class GivenDatabase : RoomDatabase() {
     abstract fun dao(): GivenDao
 }

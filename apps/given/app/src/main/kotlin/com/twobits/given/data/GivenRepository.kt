@@ -5,6 +5,7 @@ import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.given.pro.GivenJobs
 import com.twobits.items.DonationCategory
+import com.twobits.items.FieldDef
 import com.twobits.items.ItemCondition
 import com.twobits.items.ItemReader
 import com.twobits.items.PhotoFiles
@@ -13,6 +14,7 @@ import com.twobits.items.ReadRequest
 import com.twobits.items.ValueBasis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -146,6 +148,113 @@ class GivenRepository
             return attempt.exceptionOrNull()
         }
 
+        fun observeDeclutter(): Flow<List<DeclutterItem>> = dao.observeDeclutter()
+
+        /**
+         * Reads one thing in a declutter session: its name, condition, and both prices from the same
+         * read, what it sells for used and its thrift-store gift value, so selling versus giving is
+         * compared fairly. The photo is kept with it.
+         */
+        suspend fun readForDeclutter(
+            session: String,
+            file: File,
+        ): DeclutterItem {
+            val image = photos.forAi(file) ?: error("The photo couldn't be read.")
+            val read =
+                reader
+                    .read(
+                        ReadRequest(
+                            jpegImages = listOf(image),
+                            kinds = DonationCategory.entries.map { it.wireId to it.label },
+                            value = ValueBasis.THRIFT,
+                            fieldsByKind = DonationCategory.entries.associate { it.wireId to listOf(SELLS_FOR) },
+                            manyPerPhoto = false,
+                        ),
+                    ).firstOrNull() ?: error("Nothing was found in that photo. Try again closer up.")
+            val item =
+                DeclutterItem(
+                    session = session,
+                    name = read.name,
+                    category = DonationCategory.fromWireId(read.kind).wireId,
+                    condition = (read.condition ?: ItemCondition.GOOD).wireId,
+                    sellsFor = sellsFor(read.fields[SELLS_FOR.key]) ?: 0.0,
+                    giftValue = read.estimate?.let { Math.round(it * 100) / 100.0 } ?: 0.0,
+                    valueBasis = read.valueBasis,
+                    photo = file.path,
+                )
+            return item.copy(id = dao.insertDeclutter(item))
+        }
+
+        suspend fun decide(
+            item: DeclutterItem,
+            decision: String,
+        ) = dao.updateDeclutter(item.copy(decision = decision))
+
+        /** A kept or sold thing handed to Hoardr or Shelf Snap: it leaves the session. */
+        suspend fun handedOff(item: DeclutterItem) = dao.updateDeclutter(item.copy(done = true))
+
+        suspend fun dropDeclutter(item: DeclutterItem) {
+            if (item.photo.isNotBlank()) photos.delete(item.photo)
+            dao.deleteDeclutter(item)
+        }
+
+        /** Puts the session's "give" things in a new drop-off dated today, and returns its id, or null when none. */
+        suspend fun giveDecluttered(): Long? {
+            val give = dao.declutter().filter { it.decision == Decision.GIVE }
+            if (give.isEmpty()) return null
+            val dropOffId =
+                dao.insertDropOff(
+                    DropOff(
+                        epochDay = LocalDate.now().toEpochDay(),
+                        notes =
+                            give
+                                .first()
+                                .session
+                                .takeIf { it.isNotBlank() }
+                                ?.let { "From declutter: $it" }
+                                .orEmpty(),
+                    ),
+                )
+            dao.insertItems(
+                give.map {
+                    GivenItem(
+                        dropOffId = dropOffId,
+                        name = it.name,
+                        category = it.category,
+                        condition = it.condition,
+                        valueEach = it.giftValue,
+                        valueBasis = it.valueBasis,
+                        photo = it.photo,
+                        bag = 1,
+                    )
+                },
+            )
+            give.forEach { dao.updateDeclutter(it.copy(done = true)) }
+            return dropOffId
+        }
+
+        /** Drop-offs from the last year and a half, for matching a receipt to the one it belongs to. */
+        suspend fun recentDropOffs(today: LocalDate = LocalDate.now()): List<DropOffWithItems> = dao.observeDropOffs(today.minusMonths(RECENT_MONTHS).toEpochDay(), today.plusDays(1).toEpochDay()).first()
+
+        /** Attaches a receipt photo to a drop-off, filling the charity and date from it where blank. */
+        suspend fun attachReceipt(
+            dropOffId: Long,
+            photo: File,
+            facts: ReceiptFacts?,
+        ) {
+            val entry = dao.getDropOff(dropOffId) ?: return
+            val old = entry.dropOff.receiptPhoto
+            dao.updateDropOff(
+                entry.dropOff.copy(
+                    receiptPhoto = photo.path,
+                    charity = entry.dropOff.charity.ifBlank { facts?.charity.orEmpty() },
+                ),
+            )
+            if (old.isNotBlank() && old != photo.path) photos.delete(old)
+        }
+
+        fun deletePhoto(file: File) = photos.delete(file.path)
+
         /** Reads the charity's name, the date and what the receipt lists, to check before attaching. */
         suspend fun readReceipt(file: File): ReceiptFacts? {
             val image = photos.forAi(file) ?: return null
@@ -161,6 +270,19 @@ class GivenRepository
 
         companion object {
             private const val RECEIPT_TOKENS = 400
+            private const val RECENT_MONTHS = 18L
+            private val SELLS_FOR = FieldDef("sells_for", "what it sells for used online, in US dollars, as a number")
+
+            /** A "sells for" answer as dollars: "$140", "140", "about 120-160" (the middle). */
+            internal fun sellsFor(text: String?): Double? {
+                val numbers = Regex("""\d+(?:\.\d+)?""").findAll(text?.replace(",", "").orEmpty()).map { it.value.toDouble() }.toList()
+                return when (numbers.size) {
+                    0 -> null
+                    1 -> numbers[0]
+                    else -> (numbers[0] + numbers[1]) / 2.0
+                }
+            }
+
             internal const val RECEIPT_INSTRUCTIONS =
                 "You read a charity's donation receipt. Answer with JSON only: " +
                     "{\"charity\":\"...\",\"date\":\"YYYY-MM-DD\",\"says\":\"what it lists, in its words, under 80 characters\"}. " +
