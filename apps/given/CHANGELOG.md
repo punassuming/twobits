@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.1.0 (2027-01-01)
+
+### Features
+
 **AI your way** — Pro, your own key, or the phone:
 * Given Pro reads donation photos and receipts for you within a monthly allowance, with no key to set up
 * or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
@@ -51,6 +59,7 @@
 
 * a Keep, Sell or Give tapped while sold listings are checked now stays
 * a listing priced in another currency is left out of a resale check instead of being counted as dollars
+
 
 ## 0.0.1 (2027-01-01)
 
