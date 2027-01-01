@@ -140,6 +140,13 @@ class ItemViewModel
             }
         }
 
+        val boxes: StateFlow<List<HoardItem>> = repository.observeBoxes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
+
+        fun setBox(boxId: Long?) {
+            val item = state.value.item ?: return
+            viewModelScope.launch { repository.putInBox(item, boxId) }
+        }
+
         fun setAlert(above: Double?) {
             val item = state.value.item ?: return
             viewModelScope.launch { repository.setAlert(item, above) }
@@ -184,6 +191,8 @@ fun ItemScreen(
     var editing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var settingAlert by remember { mutableStateOf(false) }
+    var choosingBox by remember { mutableStateOf(false) }
+    val boxes by viewModel.boxes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -223,6 +232,12 @@ fun ItemScreen(
                 }
             }
             item { FieldRow("Location", item.location) { editing = "location" to item.location } }
+            if (item.typeId != "boxes") {
+                item {
+                    val box = boxes.firstOrNull { it.id == item.boxId }
+                    FieldRow("Packed in", box?.name.orEmpty()) { choosingBox = true }
+                }
+            }
             item { FieldRow("Notes", item.notes) { editing = "notes" to item.notes } }
             item {
                 Text("Condition", style = MaterialTheme.typography.labelMedium)
@@ -275,6 +290,30 @@ fun ItemScreen(
                 editing = null
             },
             onDismiss = { editing = null },
+        )
+    }
+    if (choosingBox) {
+        AlertDialog(
+            onDismissRequest = { choosingBox = false },
+            title = { Text("Packed in") },
+            text = {
+                Column {
+                    if (boxes.isEmpty()) Text("No boxes yet. Add one from Boxes on the collection screen.")
+                    boxes.forEach { box ->
+                        TextButton(onClick = {
+                            viewModel.setBox(box.id)
+                            choosingBox = false
+                        }) { Text(box.name + (box.fields()["room"]?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setBox(null)
+                    choosingBox = false
+                }) { Text("Not in a box") }
+            },
+            dismissButton = { TextButton(onClick = { choosingBox = false }) { Text("Cancel") } },
         )
     }
     if (settingAlert && item != null) {

@@ -60,12 +60,13 @@ import java.io.File
 @Composable
 fun SnapScreen(
     typeId: String?,
+    boxId: Long?,
     onDone: () -> Unit,
     onOpenSettings: () -> Unit,
     onScan: (String) -> Unit,
     viewModel: SnapViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(typeId) { viewModel.start(typeId) }
+    LaunchedEffect(typeId, boxId) { viewModel.start(typeId, boxId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var cameraFile by remember { mutableStateOf<File?>(null) }
@@ -77,7 +78,7 @@ fun SnapScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Snap items") },
+                title = { Text(if (boxId != null) "Add what's in the box" else "Snap items") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
             )
         },

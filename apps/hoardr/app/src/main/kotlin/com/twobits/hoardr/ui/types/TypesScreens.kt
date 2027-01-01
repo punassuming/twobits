@@ -113,6 +113,8 @@ fun NewTypeScreen(
     val proposal by viewModel.proposal.collectAsStateWithLifecycle()
     val thinking by viewModel.thinking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val strays by viewModel.strays.collectAsStateWithLifecycle()
+    val moveStrays by viewModel.moveStrays.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf("") }
     Scaffold(
         topBar = {
@@ -159,6 +161,22 @@ fun NewTypeScreen(
                             }
                         }
                     }
+                    if (strays.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Also from your photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "I found ${strays.size} in Unsorted that look like ${type.name.lowercase()}: " +
+                                        strays.take(STRAY_NAMES).joinToString { it.name } + if (strays.size > STRAY_NAMES) ", and more." else ".",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    androidx.compose.material3.Checkbox(checked = moveStrays, onCheckedChange = { viewModel.moveStrays.value = it })
+                                    Text("Move them into ${type.name} when it's created")
+                                }
+                            }
+                        }
+                    }
                 } else if (draft.problems.isNotEmpty()) {
                     item { Text(draft.problems.joinToString("; "), color = MaterialTheme.colorScheme.error) }
                 }
@@ -166,6 +184,8 @@ fun NewTypeScreen(
         }
     }
 }
+
+private const val STRAY_NAMES = 3
 
 internal fun kindLabel(kind: String): String =
     when (kind) {

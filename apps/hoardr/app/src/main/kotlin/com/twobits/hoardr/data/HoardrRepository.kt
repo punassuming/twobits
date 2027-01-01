@@ -6,10 +6,12 @@ import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.value.ValueLookup
 import com.twobits.hoardr.domain.TypeAgent
 import com.twobits.hoardr.domain.TypeProposal
+import com.twobits.hoardr.domain.Unsorted
 import com.twobits.hoardr.domain.encodeFields
 import com.twobits.hoardr.domain.encodePhotos
 import com.twobits.hoardr.domain.factsFor
 import com.twobits.hoardr.domain.fields
+import com.twobits.hoardr.domain.matches
 import com.twobits.hoardr.domain.photos
 import com.twobits.hoardr.domain.scannedFields
 import com.twobits.hoardr.pro.HoardrJobs
@@ -61,7 +63,7 @@ class HoardrRepository
             seedLock.withLock {
                 if (seeded) return@withLock
                 val existing = dao.types().map { it.id }.toSet()
-                BuiltInItemTypes.all.forEachIndexed { i, type ->
+                (BuiltInItemTypes.all + Unsorted.type).forEachIndexed { i, type ->
                     if (type.id !in existing) dao.upsertType(ItemTypeRow(type.id, ItemTypes.encode(type), builtIn = true, position = i))
                 }
                 seeded = true
@@ -133,15 +135,19 @@ class HoardrRepository
             keep: List<ReadItem>,
             shelf: Boolean,
             fallbackType: String,
+            boxId: Long? = null,
         ): Int {
             val known = types().map { it.id }.toSet()
             val now = System.currentTimeMillis()
             val rows =
                 keep.map { read ->
+                    val typeId = read.kind.takeIf { it in known } ?: fallbackType
+                    // An unsorted item keeps what the read saw it as, so a new type can claim it later.
+                    val fields = if (typeId == Unsorted.ID && read.kind.isNotBlank()) read.fields + (Unsorted.SEEN_AS to read.kind.replace('_', ' ')) else read.fields
                     HoardItem(
-                        typeId = read.kind.takeIf { it in known } ?: fallbackType,
+                        typeId = typeId,
                         name = read.name,
-                        fieldsJson = encodeFields(read.fields),
+                        fieldsJson = encodeFields(fields),
                         condition = read.condition?.wireId.orEmpty(),
                         quantity = read.quantity,
                         // A shelf photo shows many items: each keeps the shelf photo as its picture.
@@ -151,10 +157,24 @@ class HoardrRepository
                         value = read.estimate?.let { Math.round(it * 100) / 100.0 },
                         valueBasis = read.valueBasis,
                         valueCheckedAt = if (read.estimate != null) now else 0L,
+                        boxId = boxId,
                     )
                 }
             dao.insertItems(rows)
             return rows.size
+        }
+
+        /** Unsorted items that [type] fits, for "Also from your photos" on a new type. */
+        suspend fun unsortedFitting(type: ItemType): List<HoardItem> = Unsorted.fitting(dao.items(), type)
+
+        /** Moves items into another type, dropping the unsorted note. */
+        suspend fun moveItems(
+            ids: Collection<Long>,
+            typeId: String,
+        ) {
+            dao.items().filter { it.id in ids }.forEach { item ->
+                dao.updateItem(item.copy(typeId = typeId, fieldsJson = encodeFields(item.fields() - Unsorted.SEEN_AS)))
+            }
         }
 
         suspend fun addByHand(
@@ -165,6 +185,8 @@ class HoardrRepository
         suspend fun updateItem(item: HoardItem) = dao.updateItem(item)
 
         suspend fun deleteItem(item: HoardItem) {
+            if (item.typeId == BOXES) dao.emptyBox(item.id)
+            dao.deleteValuePoints(item.id)
             dao.deleteItem(item)
             // A shelf photo can be shared by many items: it goes only once no other item uses it.
             item.photos().filter { dao.countUsingPhoto(it) == 0 }.forEach(photoFiles::delete)
@@ -232,6 +254,41 @@ class HoardrRepository
                 },
             )
 
+        /** Every box (items of the Boxes type), by number. */
+        fun observeBoxes(): Flow<List<HoardItem>> = dao.observeItems().map { items -> items.filter { it.typeId == BOXES }.sortedBy { it.fields()["box_number"]?.toIntOrNull() ?: Int.MAX_VALUE } }
+
+        fun observeInBox(boxId: Long): Flow<List<HoardItem>> = dao.observeInBox(boxId)
+
+        /** A new box numbered after the highest, going to [room]. */
+        suspend fun addBox(room: String): Long {
+            val next = (dao.items().filter { it.typeId == BOXES }.maxOfOrNull { it.fields()["box_number"]?.toIntOrNull() ?: 0 } ?: 0) + 1
+            return dao
+                .insertItems(listOf(HoardItem(typeId = BOXES, name = "Box $next", fieldsJson = encodeFields(mapOf("box_number" to "$next", "room" to room)))))
+                .first()
+        }
+
+        suspend fun boxByNumber(number: Int): HoardItem? = dao.items().firstOrNull { it.typeId == BOXES && it.fields()["box_number"]?.toIntOrNull() == number }
+
+        suspend fun putInBox(
+            item: HoardItem,
+            boxId: Long?,
+        ) = dao.updateItem(item.copy(boxId = boxId))
+
+        suspend fun setUnpacked(
+            box: HoardItem,
+            unpacked: Boolean,
+        ) = dao.updateItem(box.copy(fieldsJson = encodeFields(box.fields() + ("unpacked" to if (unpacked) "yes" else ""))))
+
+        /** Packed items matching [query], each with its box, for "Which box has the kettle?". */
+        suspend fun findInBoxes(query: String): List<Pair<HoardItem, HoardItem>> {
+            val items = dao.items()
+            val boxes = items.filter { it.typeId == BOXES }.associateBy { it.id }
+            val packed = items.mapNotNull { item -> item.boxId?.let { boxes[it] }?.let { box -> item to box } }
+            // A box's own contents list counts too, for boxes packed from a photo of their contents.
+            val byContents = boxes.values.filter { matches(it, query) && query.isNotBlank() }.map { it to it }
+            return (packed.filter { matches(it.first, query) } + byContents).distinctBy { it.first.id }
+        }
+
         /** Looks values up for [ids] one after another, away from the screen. */
         fun lookUpValuesInBackground(ids: List<Long>) {
             background.launch { ids.take(MAX_BACKGROUND_LOOKUPS).forEach { runCatching { refreshValue(it) } } }
@@ -277,6 +334,7 @@ class HoardrRepository
             const val ALERT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000L
             const val MAX_ALERT_REFRESHES = 3
             const val MAX_BACKGROUND_LOOKUPS = 40
+            const val BOXES = "boxes"
             val json = Json { ignoreUnknownKeys = true }
         }
     }

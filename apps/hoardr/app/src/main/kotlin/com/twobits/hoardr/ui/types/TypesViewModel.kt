@@ -3,6 +3,7 @@ package com.twobits.hoardr.ui.types
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.domain.TypeProposal
 import com.twobits.items.FieldDef
@@ -46,6 +47,10 @@ class TypesViewModel
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
 
         val proposal = MutableStateFlow<TypeProposal?>(null)
+
+        /** Unsorted items the drafted type fits, and whether to move them in when it's created. */
+        val strays = MutableStateFlow<List<HoardItem>>(emptyList())
+        val moveStrays = MutableStateFlow(true)
         val thinking = MutableStateFlow(false)
         val message = MutableStateFlow<String?>(null)
 
@@ -60,7 +65,13 @@ class TypesViewModel
             message.value = null
             viewModelScope.launch {
                 try {
-                    proposal.value = repository.proposeType(text)
+                    val drafted = repository.proposeType(text)
+                    proposal.value = drafted
+                    strays.value =
+                        drafted.type
+                            ?.takeIf { drafted.changes == null }
+                            ?.let { repository.unsortedFitting(it) }
+                            .orEmpty()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: NoAiSourceException) {
@@ -81,6 +92,8 @@ class TypesViewModel
             viewModelScope.launch {
                 val problems = repository.saveType(type)
                 if (problems.isEmpty()) {
+                    if (moveStrays.value && strays.value.isNotEmpty()) repository.moveItems(strays.value.map { it.id }, type.id)
+                    strays.value = emptyList()
                     proposal.value = null
                     onDone()
                 } else {

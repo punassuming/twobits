@@ -1,6 +1,7 @@
 package com.twobits.hoardr.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,8 +17,11 @@ import com.twobits.appkit.ui.OnboardingScreen
 import com.twobits.appkit.ui.ProScreen
 import com.twobits.appkit.ui.WhatsNewScreen
 import com.twobits.debuglogui.DebugLogScreen
+import com.twobits.hoardr.ui.boxes.BoxScreen
+import com.twobits.hoardr.ui.boxes.BoxesScreen
 import com.twobits.hoardr.ui.collection.CollectionScreen
 import com.twobits.hoardr.ui.item.ItemScreen
+import com.twobits.hoardr.ui.rooms.RoomsScreen
 import com.twobits.hoardr.ui.scan.ScanScreen
 import com.twobits.hoardr.ui.settings.SettingsScreen
 import com.twobits.hoardr.ui.snap.SnapScreen
@@ -27,7 +31,10 @@ import com.twobits.hoardr.ui.types.TypesScreen
 
 object Routes {
     const val COLLECTION = "collection"
-    const val SNAP = "snap?type={type}"
+    const val SNAP = "snap?type={type}&box={box}"
+    const val BOXES = "boxes"
+    const val ROOMS = "rooms/{type}"
+    const val BOX = "box/{id}"
     const val SCAN = "scan/{type}"
     const val ITEM = "item/{id}"
     const val TYPES = "types"
@@ -40,7 +47,14 @@ object Routes {
     const val WHATS_NEW = "whats_new"
     const val DEBUG_LOG = "debug_log"
 
-    fun snap(type: String?) = "snap?type=${type.orEmpty()}"
+    fun snap(
+        type: String?,
+        box: Long? = null,
+    ) = "snap?type=${type.orEmpty()}&box=${box ?: -1L}"
+
+    fun box(id: Long) = "box/$id"
+
+    fun rooms(type: String) = "rooms/$type"
 
     fun item(id: Long) = "item/$id"
 
@@ -50,7 +64,11 @@ object Routes {
 }
 
 @Composable
-fun HoardrNavigation(shell: AppShellViewModel = hiltViewModel()) {
+fun HoardrNavigation(
+    openItem: Long? = null,
+    onItemOpened: () -> Unit = {},
+    shell: AppShellViewModel = hiltViewModel(),
+) {
     val nav = rememberNavController()
     val onboarded by shell.onboarded.collectAsStateWithLifecycle()
     // Wait for the saved answer, so the collection doesn't flash before onboarding.
@@ -71,15 +89,37 @@ fun HoardrNavigation(shell: AppShellViewModel = hiltViewModel()) {
                 onSnap = { nav.navigate(Routes.snap(it)) },
                 onOpenItem = { nav.navigate(Routes.item(it)) },
                 onOpenTypes = { nav.navigate(Routes.TYPES) },
+                onOpenBoxes = { nav.navigate(Routes.BOXES) },
+                onOpenRooms = { nav.navigate(Routes.rooms(it)) },
                 onOpenSettings = toSettings,
             )
         }
-        composable(Routes.SNAP, arguments = listOf(navArgument("type") { defaultValue = "" })) { entry ->
+        composable(
+            Routes.SNAP,
+            arguments =
+                listOf(
+                    navArgument("type") { defaultValue = "" },
+                    navArgument("box") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                ),
+        ) { entry ->
             SnapScreen(
                 typeId = entry.arguments?.getString("type")?.ifBlank { null },
+                boxId = entry.arguments?.getLong("box")?.takeIf { it > 0 },
                 onDone = { nav.popBackStack() },
                 onOpenSettings = toSettings,
                 onScan = { nav.navigate(Routes.scan(it)) },
+            )
+        }
+        composable(Routes.ROOMS) { RoomsScreen(onBack = { nav.popBackStack() }, onOpenItem = { nav.navigate(Routes.item(it)) }) }
+        composable(Routes.BOXES) { BoxesScreen(onBack = { nav.popBackStack() }, onOpenBox = { nav.navigate(Routes.box(it)) }) }
+        composable(Routes.BOX, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+            BoxScreen(
+                onBack = { nav.popBackStack() },
+                onAddPhoto = { nav.navigate(Routes.snap(null, it)) },
+                onOpenItem = { nav.navigate(Routes.item(it)) },
             )
         }
         composable(Routes.SCAN) { entry ->
@@ -111,6 +151,13 @@ fun HoardrNavigation(shell: AppShellViewModel = hiltViewModel()) {
                 onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) },
                 onOpenDebugLog = { nav.navigate(Routes.DEBUG_LOG) },
             )
+        }
+    }
+    // A tapped value alert opens its item, once onboarding is done.
+    LaunchedEffect(openItem, start) {
+        if (openItem != null && start) {
+            nav.navigate(Routes.item(openItem))
+            onItemOpened()
         }
     }
     AppKitOverlays(onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) }, onOpenDebugLog = { nav.navigate(Routes.DEBUG_LOG) })

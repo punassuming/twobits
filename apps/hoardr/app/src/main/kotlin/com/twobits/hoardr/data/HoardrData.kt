@@ -116,6 +116,9 @@ interface HoardrDao {
     @Delete
     suspend fun deleteItem(item: HoardItem)
 
+    @Query("SELECT * FROM items")
+    suspend fun items(): List<HoardItem>
+
     @Query("SELECT * FROM items WHERE boxId = :boxId ORDER BY name")
     fun observeInBox(boxId: Long): Flow<List<HoardItem>>
 

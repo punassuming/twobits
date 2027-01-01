@@ -13,11 +13,20 @@
 * the app's browser reads sold and for-sale listings on eBay and Mercari
 * the AI only picks which listings are the same item; the value is worked out from their prices
 * each value shows its range, its listings, and how it changed since the first check
-* alert me when a value passes an amount, checked about weekly while the app is open
+* alert me when a value passes an amount, checked about weekly while the app is open; tap the alert to open the item
 
 **Barcode scanning** — hold up case after case:
 * music, books and other barcodes looked up in MusicBrainz, Open Library and UPCitemdb
 * items you already have are flagged as a second copy; values are looked up after you add them
+
+**Moving boxes** — know what's in every box:
+* number each box and say which room it goes to; print labels with a barcode as a PDF
+* scan a label to open its box, or ask "which box has the kettle?"
+* add a photo of what's going in, put an item in a box, and mark a box unpacked
+
+**Rooms** — furniture by room, with what it would cost to replace new beside its used value, and a PDF inventory to share
+
+**Unsorted** — photos that fit none of your types wait in Unsorted, and a new type offers to take the ones that match
 
 **Sell with Shelf Snap** — hand an item's photos and name to Shelf Snap to list it
 
