@@ -3,6 +3,7 @@ package com.twobits.hoardr.domain
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.items.FieldDef
 import com.twobits.items.ItemType
+import com.twobits.items.ReadItem
 import com.twobits.items.ValueSpec
 import com.twobits.items.ViewKind
 import com.twobits.items.ViewSpec
@@ -22,8 +23,25 @@ object Unsorted {
             fields = listOf(FieldDef(SEEN_AS, "Looks like")),
             value = ValueSpec(match = listOf(listOf("name")), sources = listOf("sold_listings"), refreshDays = 90),
             views = listOf(ViewSpec(ViewKind.GALLERY, groupBy = SEEN_AS, sort = "name", totals = listOf("value"))),
-            readHints = "Say in a few words what kind of thing each item is.",
+            readHints = "Use this only when no other kind fits, and put what kind of thing the item is, in a few plain words like \"portable speaker\", in seen_as.",
         )
+
+    /**
+     * The fields to save for a read filed under Unsorted, with "Looks like" set to what the read saw:
+     * the words it gave for that field, or else the kind it picked when that is another type's id.
+     * The Unsorted id itself ("unsorted") says nothing about the item, so it is never saved there.
+     */
+    fun withSeenAs(read: ReadItem): Map<String, String> {
+        val said = read.fields[SEEN_AS]?.trim().orEmpty()
+        val kind =
+            read.kind
+                .trim()
+                .takeIf { it.isNotEmpty() && !it.equals(ID, ignoreCase = true) }
+                ?.replace('_', ' ')
+                .orEmpty()
+        val seenAs = said.takeIf { it.isNotEmpty() && !it.equals(ID, ignoreCase = true) } ?: kind
+        return if (seenAs.isEmpty()) read.fields - SEEN_AS else read.fields + (SEEN_AS to seenAs)
+    }
 
     private val stopWords = setOf("and", "the", "of", "for", "my", "a", "an", "other", "misc", "stuff", "things", "items", "collection")
 

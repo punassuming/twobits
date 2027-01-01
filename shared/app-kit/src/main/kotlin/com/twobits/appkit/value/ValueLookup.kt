@@ -22,6 +22,8 @@ data class SourcedValue(
     val basis: String,
     val sources: List<MarketListing>,
     val checkedAt: Long,
+    /** True when the listings are close variants, not this exact item. */
+    val close: Boolean = false,
 )
 
 /**

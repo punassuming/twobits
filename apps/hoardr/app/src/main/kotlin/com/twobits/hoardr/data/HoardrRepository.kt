@@ -13,6 +13,7 @@ import com.twobits.hoardr.domain.encodePhotos
 import com.twobits.hoardr.domain.factsFor
 import com.twobits.hoardr.domain.fields
 import com.twobits.hoardr.domain.matches
+import com.twobits.hoardr.domain.noListingsBasis
 import com.twobits.hoardr.domain.photos
 import com.twobits.hoardr.domain.scannedFields
 import com.twobits.hoardr.pro.HoardrJobs
@@ -119,7 +120,8 @@ class HoardrRepository
             val types = types().filter { typeId == null || it.id == typeId }
             val images = files.mapNotNull { photoFiles.forAi(it) }
             if (images.isEmpty()) return ReadBatch(emptyList(), emptyList())
-            val hints = types.mapNotNull { type -> type.readHints.takeIf { it.isNotBlank() }?.let { "${type.id}: $it" } }
+            // Unsorted's hint is the app's own, so a read always says what an unsorted item is.
+            val hints = types.mapNotNull { type -> (if (type.id == Unsorted.ID) Unsorted.type.readHints else type.readHints).takeIf { it.isNotBlank() }?.let { "${type.id}: $it" } }
             val read =
                 reader.read(
                     ReadRequest(
@@ -148,7 +150,7 @@ class HoardrRepository
                 keep.map { read ->
                     val typeId = read.kind.takeIf { it in known } ?: fallbackType
                     // An unsorted item keeps what the read saw it as, so a new type can claim it later.
-                    val fields = if (typeId == Unsorted.ID && read.kind.isNotBlank()) read.fields + (Unsorted.SEEN_AS to read.kind.replace('_', ' ')) else read.fields
+                    val fields = if (typeId == Unsorted.ID) Unsorted.withSeenAs(read) else read.fields
                     HoardItem(
                         typeId = typeId,
                         name = read.name,
@@ -222,7 +224,8 @@ class HoardrRepository
                     )
                 dao.updateItem(updated)
                 dao.insertValuePoint(ValuePoint(itemId = id, at = sourced.checkedAt, value = sourced.value))
-                alerts.checkPassed(current, updated)
+                // A value from close variants isn't this item's own, so it sets off no alert.
+                if (!sourced.close) alerts.checkPassed(current, updated)
                 return "Value updated from ${sourced.sources.size} listings."
             }
             val estimate = estimateFromPhotos(item, type) ?: return "No matching listings, and no photo to estimate from. $note"
@@ -232,14 +235,14 @@ class HoardrRepository
                     value = estimate.estimate?.let { Math.round(it * 100) / 100.0 } ?: latest.value,
                     valueLow = estimate.valueLow,
                     valueHigh = estimate.valueHigh,
-                    valueBasis = "AI estimate from the photos; no matching listings found",
+                    valueBasis = noListingsBasis(note),
                     valueSourcesJson = "[]",
                     valueCheckedAt = System.currentTimeMillis(),
                 )
             dao.updateItem(updated)
             updated.value?.let { dao.insertValuePoint(ValuePoint(itemId = id, at = updated.valueCheckedAt, value = it)) }
             // No alert on a guess: an alert says what listings show, so it waits for sourced values.
-            return "No matching listings, so this is an AI estimate from the photos."
+            return "No matching listings, so this is an AI estimate from the photos. ${note.take(NOTE_CHARS)}".trim()
         }
 
         /** Items with a value alert get a fresh lookup when their value is a week old, a few at a time. */
@@ -338,6 +341,7 @@ class HoardrRepository
             private const val MAX_VALUE_PHOTOS = 3
             private const val ALERT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000L
             private const val MAX_ALERT_REFRESHES = 3
+            private const val NOTE_CHARS = 200
 
             /** The most value lookups one tap starts, so a big scan can't spend the month's allowance at once. */
             const val MAX_BATCH_LOOKUPS = 10

@@ -6,6 +6,16 @@
 
 ### Improvements
 
+**Smaller download** — a phone gets only its own engine:
+* the APK is now built for phones with 64-bit Arm chips, which is nearly every phone in use, instead of one file that carried the AI engines for four chip types
+* older 32-bit phones, Chromebooks and emulators have their own APK beside it on the release page
+
+**Value lookups** — clearer about what they found:
+* listings of a close variant, like another edition or size of the same product, can set what it sells for when no listing is the exact item, and the line says so
+* when no listing matches, the line says why, such as a site showing a check or finding nothing
+* each lookup's search words and what each site gave go in Debug info
+* search results are read before a page's menus and filters, and links that share no word with the search, like ads, are skipped
+
 ### Fixes
 
 ## 0.1.0 (2027-01-01)

@@ -6,6 +6,9 @@
 
 ### Improvements
 
+**Release files** — one per chip type:
+* the release page now has the 32-bit phone and x86_64 APKs beside the phone APK
+
 ### Fixes
 
 ## 1.58.0 (2027-01-01)

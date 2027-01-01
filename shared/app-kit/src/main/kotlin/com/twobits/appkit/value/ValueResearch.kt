@@ -14,10 +14,14 @@ import com.twobits.agent.Schema
 import com.twobits.agent.ToolContext
 import com.twobits.agent.ToolOutcome
 import com.twobits.agent.ToolSpec
+import com.twobits.agent.Verdict
 import com.twobits.agent.compactEvidenceJson
 import com.twobits.agent.research.DeepResearchEngine
 import com.twobits.agent.research.DeepResearchSteps
 import com.twobits.agent.stringArg
+import com.twobits.debuglog.DebugLogEntry
+import com.twobits.debuglog.DebugLogEntryType
+import com.twobits.debuglog.DebugLogStore
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -35,12 +39,43 @@ class ValueResearch(
     private val oneStep: ValueLookup,
     private val adapter: () -> ModelAdapter,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where each lookup's outcome is kept, with each site's note, so Debug info shows why one found nothing. */
+    private val log: DebugLogStore? = null,
 ) {
     suspend fun lookUp(
         item: ItemFacts,
         markets: List<Market> = Market.DEFAULT,
         onProgress: (String) -> Unit = {},
-    ): Pair<SourcedValue?, String> = DeepResearchEngine(adapter(), clock).run(Steps(item, markets, onProgress))
+    ): Pair<SourcedValue?, String> {
+        val started = clock()
+        val result = DeepResearchEngine(adapter(), clock).run(Steps(item, markets, onProgress))
+        record(item, markets, result, started)
+        return result
+    }
+
+    private fun record(
+        item: ItemFacts,
+        markets: List<Market>,
+        result: Pair<SourcedValue?, String>,
+        started: Long,
+    ) {
+        val store = log ?: return
+        runCatching {
+            val (sourced, note) = result
+            store.record(
+                DebugLogEntry(
+                    timestampMs = started,
+                    type = DebugLogEntryType.SERVICE_CALL,
+                    op = "value-research",
+                    endpoint = markets.joinToString { it.name },
+                    requestSummary = "Search words: ${item.searchWords}",
+                    success = sourced != null,
+                    responseSnippet = (sourced?.let { "${it.sources.size} listings matched, ${it.basis}. " }.orEmpty() + note).take(LOG_CHARS),
+                    durationMs = clock() - started,
+                ),
+            )
+        }
+    }
 
     /** What the opening search found, and which listing each evidence id is. */
     internal class Seed(
@@ -100,9 +135,30 @@ class ValueResearch(
                     ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
                     .orEmpty()
             val matched = run.evidence.validMatches(cited).mapNotNull { seed.byId[it.id] }
+            // Close variants (same maker and line, another edition or size): the ones the finish
+            // names, or else the ones the model judged a near match. They count only when no
+            // listing is the same item, and the value then says so.
+            val closeCited =
+                run.finish
+                    ?.getAsJsonArray("close")
+                    ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim() }
+                    .orEmpty()
+            val closeIds =
+                closeCited.ifEmpty {
+                    run.evidence
+                        .verdicts()
+                        .filterValues { it.verdict == Verdict.NEAR_MATCH }
+                        .keys
+                        .toList()
+                }
+            val close =
+                closeIds
+                    .distinct()
+                    .filter { id -> run.evidence.verdict(id)?.verdict != Verdict.REJECT }
+                    .mapNotNull { seed.byId[it] }
             val why = run.finish?.stringArg("why").orEmpty()
             val note = (listOf(why) + seed.notes).filter { it.isNotBlank() }.joinToString("; ")
-            return ValueLookup.value(matched, clock()) to note.ifBlank { "No listing was the same item." }
+            return valueFrom(matched, close, clock()) to note.ifBlank { "No listing was the same item." }
         }
 
         override suspend fun fallback(
@@ -154,6 +210,26 @@ class ValueResearch(
     }
 
     companion object {
+        private const val LOG_CHARS = 1_000
+
+        /** The fewest close-variant listings that make a value on their own. */
+        const val MIN_CLOSE = 2
+
+        /**
+         * The value from the listings for the same item; when there are none, from at least
+         * [MIN_CLOSE] close variants, with the value line saying it isn't this exact item.
+         */
+        fun valueFrom(
+            matched: List<MarketListing>,
+            close: List<MarketListing>,
+            now: Long,
+        ): SourcedValue? {
+            ValueLookup.value(matched, now)?.let { return it }
+            val variants = close.filter { listing -> matched.none { it.url == listing.url } }.distinctBy { it.url }
+            if (variants.size < MIN_CLOSE) return null
+            return ValueLookup.value(variants, now)?.let { it.copy(basis = "close variants, not this exact item: ${it.basis}", close = true) }
+        }
+
         private val BUDGET = AgentBudget(maxTurns = 6, maxToolCalls = 3, maxPageReads = 3, maxCostUsd = 0.08, maxDurationMs = 150_000L, maxParallel = 1)
         private val PRICE = ModelPrice(inputPerMillion = 1.0, outputPerMillion = 4.0)
 
@@ -198,7 +274,8 @@ class ValueResearch(
             Leave out lots, parts, reproductions and other models. An accessory counts only when the item is that accessory.
             Steps: mark listings with record_evidence. If few are the same item, search_listings once or twice with other words
             (the model number alone, a plainer name, the maker and model). Then call finish with the ids of the listings that
-            are the same item. Never give a price yourself; the app works it out from the listings you pick.
+            are the same item, and in close the ids of listings for a close variant (same maker and product line, another edition,
+            version or size; never a lot, a part or an accessory). Never give a price yourself; the app works it out from the listings you pick.
             """.trimIndent()
 
         private val FINISH_SPEC =
@@ -209,6 +286,11 @@ class ValueResearch(
                     Schema.obj(
                         mapOf(
                             "matches" to Schema.array(Schema.string("Evidence id, e.g. e3"), "Ids of listings for the same item"),
+                            "close" to
+                                Schema.array(
+                                    Schema.string("Evidence id, e.g. e5"),
+                                    "Ids of listings for a close variant: the same maker and product line, but another edition, version or size. The app uses them only when no listing is the same item, and says so",
+                                ),
                             "why" to Schema.string("One short sentence on what you picked and left out"),
                         ),
                         required = listOf("matches"),

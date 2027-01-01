@@ -169,3 +169,19 @@ fun factsFor(
 
 /** The listings a value came from. */
 fun HoardItem.valueSources(): List<com.twobits.appkit.value.MarketListing> = runCatching { json.decodeFromString(com.twobits.appkit.value.ValueLookup.sourcesSerializer, valueSourcesJson) }.getOrDefault(emptyList())
+
+/**
+ * The value line for an AI estimate made because no listing matched, with why in a few words, so
+ * the item says whether the sites were blocked, found nothing, or had listings that weren't it.
+ */
+fun noListingsBasis(note: String): String {
+    val why =
+        note
+            .trim()
+            .trimEnd('.', ';')
+            .take(NO_LISTINGS_WHY_CHARS)
+            .trim()
+    return if (why.isEmpty()) "AI estimate from the photos; no matching listings found" else "AI estimate from the photos; no matching listings ($why)"
+}
+
+private const val NO_LISTINGS_WHY_CHARS = 160

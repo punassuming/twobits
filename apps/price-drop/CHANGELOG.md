@@ -6,6 +6,13 @@
 
 ### Improvements
 
+**Smaller download** — a phone gets only its own engine:
+* the APK is now built for phones with 64-bit Arm chips, which is nearly every phone in use, instead of one file that carried the AI engines for four chip types
+* older 32-bit phones, Chromebooks and emulators have their own APK beside it on the release page
+
+**Store searches** — results first:
+* a store's search results are read before its menus and filters, so more of its products are checked
+
 ### Fixes
 
 ## 0.28.0 (2027-01-01)

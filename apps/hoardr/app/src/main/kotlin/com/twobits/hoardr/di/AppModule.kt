@@ -11,6 +11,7 @@ import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.appkit.value.MarketListings
 import com.twobits.appkit.value.ValueLookup
 import com.twobits.appkit.value.ValueResearch
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.hoardr.BuildConfig
 import com.twobits.hoardr.data.HoardrDao
 import com.twobits.hoardr.data.HoardrDatabase
@@ -71,7 +72,8 @@ object AppModule {
         listings: MarketListings,
         oneStep: ValueLookup,
         ai: AiRouter,
-    ): ValueResearch = ValueResearch(listings, oneStep, { ai.agent(HoardrJobs.VALUE) })
+        log: DebugLogStore,
+    ): ValueResearch = ValueResearch(listings, oneStep, { ai.agent(HoardrJobs.VALUE) }, log = log)
 
     @Provides
     @Singleton

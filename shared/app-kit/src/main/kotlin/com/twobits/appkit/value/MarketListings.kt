@@ -91,6 +91,9 @@ class MarketListings(
                 .map { it.copy(url = stripTrackingParams(it.url)) }
                 .filter { market.isListing(it.url) && it.text.isNotBlank() }
                 .distinctBy { it.url }
+                // A search page also lists ads and placeholders ("Shop on eBay"); a listing whose
+                // words share none with the search isn't worth one of the few page reads.
+                .filter { sharesWord(it.text, words) }
                 .take(perMarket)
         if (links.isEmpty()) return emptyList<MarketListing>() to "${market.name}: no listings for these words"
         val listings =
@@ -133,6 +136,24 @@ class MarketListings(
 
     companion object {
         const val PER_MARKET = 5
+
+        /** True when [label] has a word of [words], or [words] has none to compare; case and punctuation don't count. */
+        fun sharesWord(
+            label: String,
+            words: String,
+        ): Boolean {
+            val wanted = wordsOf(words)
+            return wanted.isEmpty() || wordsOf(label).any { it in wanted }
+        }
+
+        private fun wordsOf(text: String): Set<String> =
+            text
+                .lowercase()
+                .split(Regex("[^\\p{L}\\p{N}]+"))
+                .filter { it.length >= 2 && it !in FILLER }
+                .toSet()
+
+        private val FILLER = setOf("the", "and", "for", "with", "of", "in", "on", "a", "an", "to", "by", "new", "used")
 
         /** True for a price in US dollars, or one whose page names no currency (the US sites searched). */
         fun isUsd(currency: String?): Boolean = currency.isNullOrBlank() || currency.trim().equals("USD", ignoreCase = true)
