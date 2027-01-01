@@ -21,7 +21,7 @@
 **Tell me more** — chat about an item, as in Shelf Snap:
 * say what you know, like the year, the pressing or a chip on the lid, and it goes into the right fields
 * ask a question and nothing changes
-* every change is listed with Undo, and the chat is kept with the item
+* every change is listed with Undo, and the chat is kept with the item until the item is deleted
 
 **Crop before reading** — tap a photo on the snap screen or an item to crop it, so a label or a model number is framed before the AI reads it
 

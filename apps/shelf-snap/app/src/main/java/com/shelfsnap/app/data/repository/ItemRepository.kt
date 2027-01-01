@@ -272,6 +272,21 @@ class ItemRepository
                 }
 
                 ExecutionMode.LOCAL -> {
+                    if (getDeepResearch()) {
+                        // Deep research on the phone's model, with the same tools and searches.
+                        return priceAgent.research(
+                            DeepResearchRequest(
+                                item = item,
+                                model = "on-device",
+                                openAiAuthHeader = "",
+                                searchProviders = enabledSearchProviders(),
+                                readerProvider = getReaderProvider(),
+                                readerKey = getActiveReaderKey().ifBlank { null },
+                                onDeviceModel = requireNotNull(localModelFile()) { "checked above" },
+                            ),
+                            onProgress,
+                        )
+                    }
                     priceResearchService.researchLocal(
                         item = item,
                         modelFile = requireNotNull(localModelFile()) { "checked above" },
@@ -630,6 +645,9 @@ class ItemRepository
         suspend fun saveReasoningModel(model: ReasoningModel) {
             dataStore.edit { it[KEY_REASONING_MODEL] = model.apiName }
         }
+
+        /** The on-device model for text jobs such as the item chat, or null when none is downloaded. */
+        fun localTextModelFile(): java.io.File? = localModelFile()
 
         /** The user's selected local model file if downloaded, else any other downloaded one. */
         private fun localModelFile() =

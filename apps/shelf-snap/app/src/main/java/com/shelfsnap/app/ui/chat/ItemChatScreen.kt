@@ -163,6 +163,7 @@ fun ItemChatScreen(
                         is ItemChatRoute.Unavailable -> route.reason
                         is ItemChatRoute.Pro -> stringResource(R.string.item_chat_via_pro)
                         is ItemChatRoute.OwnKey -> stringResource(R.string.item_chat_via_key)
+                        is ItemChatRoute.OnDevice -> stringResource(R.string.item_chat_via_phone)
                         null -> null
                     }
                 if (routeLine != null) {

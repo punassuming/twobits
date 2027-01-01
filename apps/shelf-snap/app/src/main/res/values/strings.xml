@@ -357,5 +357,6 @@
     <string name="item_chat_research_again">Research again</string>
     <string name="item_chat_via_pro">Uses Shelf Snap Pro</string>
     <string name="item_chat_via_key">Uses your OpenAI key</string>
+    <string name="item_chat_via_phone">Uses the model on this phone; replies can take a minute</string>
     <string name="item_chat_clear">Clear chat</string>
 </resources>

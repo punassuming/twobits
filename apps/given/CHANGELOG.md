@@ -11,7 +11,7 @@
 
 **Tell me more** — chat about an item, as in Shelf Snap:
 * open an item and say what you know; its name, kind, condition, count and value are filled in
-* every change is listed with Undo
+* every change is listed with Undo, and deleted with it
 
 **Crop before reading** — photos wait in a row under the bag:
 * tap one to crop it, or remove it

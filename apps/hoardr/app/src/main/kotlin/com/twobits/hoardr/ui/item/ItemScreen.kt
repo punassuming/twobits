@@ -197,6 +197,7 @@ class ItemViewModel
             val item = state.value.item ?: return onDone()
             viewModelScope.launch {
                 repository.deleteItem(item)
+                chat.value?.clear()
                 onDone()
             }
         }

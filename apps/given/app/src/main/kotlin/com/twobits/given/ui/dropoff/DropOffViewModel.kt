@@ -22,11 +22,13 @@ import com.twobits.given.pro.GivenJobs
 import com.twobits.items.DonationCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -75,11 +77,13 @@ class DropOffViewModel
                 scope = viewModelScope,
                 store = chatStore,
                 appName = "Given",
-                key = "given-item-$itemId",
+                key = chatKey(itemId),
                 adapter = { ai.agent(GivenJobs.ITEM_CHAT) },
                 subject = { currentItem(itemId)?.let(::chatSubject) },
                 apply = { changes -> currentItem(itemId)?.let { repository.updateItem(applyChat(it, changes)) } },
             )
+
+        private fun chatKey(itemId: Long) = "given-item-$itemId"
 
         private fun currentItem(itemId: Long): GivenItem? =
             mutableState.value.entry
@@ -254,7 +258,10 @@ class DropOffViewModel
         }
 
         fun deleteItem(item: GivenItem) {
-            viewModelScope.launch { repository.deleteItem(item) }
+            viewModelScope.launch {
+                repository.deleteItem(item)
+                withContext(Dispatchers.IO) { chatStore.clear(chatKey(item.id)) }
+            }
         }
 
         fun addByHand(name: String) {
