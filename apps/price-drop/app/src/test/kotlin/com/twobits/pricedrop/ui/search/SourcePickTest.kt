@@ -125,4 +125,25 @@ class SourcePickTest {
 
         assertEquals(listOf(target2), pick.ticked.map { it.url })
     }
+
+    @Test
+    fun `a page ticked in search is ticked only once read with this item's price`() {
+        var pick = withPages(SourcePick(item = item, touched = true, wantedUrls = setOf(bestBuy, amazon)), listOf(bestBuy to null, amazon to null), ::site)
+
+        assertTrue(pick.ticked.isEmpty())
+        pick = withRead(pick, priced(bestBuy, 199.0))
+        pick = withRead(pick, ResearchTab(amazon, "amazon.com", state = ResearchTabState.NO_PRICE))
+
+        assertEquals(listOf(bestBuy), pick.ticked.map { it.url })
+    }
+
+    @Test
+    fun `a store's page you untick after it was ticked for you stays unticked`() {
+        var pick = withPages(SourcePick(item = item, touched = true, wantedStores = setOf("target")), listOf(target to null, walmart to null), ::site).copy(searching = false)
+        pick = withRead(pick, priced(target, 199.99))
+        pick = toggled(pick, target)
+        pick = withRead(pick, priced(walmart, 179.0))
+
+        assertTrue(pick.ticked.isEmpty())
+    }
 }

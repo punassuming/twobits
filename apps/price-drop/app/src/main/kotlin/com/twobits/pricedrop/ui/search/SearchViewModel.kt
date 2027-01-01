@@ -209,10 +209,11 @@ class SearchViewModel
             val leads = picked.filter { it.url.isNotBlank() }.map { it.url to it.price }
             // A ticked store known only by name gets its page from the store search, ticked once read.
             val wanted = picked.filter { it.url.isBlank() }.map { storeKey(it.site) }.toSet()
-            val start = withPages(SourcePick(item = itemFor(result), touched = true, wantedStores = wanted), leads, ::siteName)
-            val tickedUrls = leads.map { it.first }.toSet()
+            // The ticked pages are ticked on the pick screen once read, never before (Codex on #275).
+            val start =
+                withPages(SourcePick(item = itemFor(result), touched = true, wantedStores = wanted, wantedUrls = leads.map { it.first }.toSet()), leads, ::siteName)
             resultsBeforePick = results
-            startPick(start.copy(rows = start.rows.map { it.copy(ticked = it.url in tickedUrls) }), result)
+            startPick(start, result)
         }
 
         private var pickJob: Job? = null

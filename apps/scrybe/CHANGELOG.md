@@ -18,6 +18,8 @@
 
 ### Fixes
 
+* the split between speakers picks up again after a stretch the transcript left out
+
 ## 1.56.4 (2026-12-30)
 
 ### Features

@@ -40,6 +40,11 @@ data class SourcePick(
      * the cheapest priced page found for each is ticked once read (Codex on #275).
      */
     val wantedStores: Set<String> = emptySet(),
+    /**
+     * Pages you ticked in the search results that haven't been read yet: each is ticked once its
+     * page shows this item's price, never before, so nothing unread can be tracked (Codex on #275).
+     */
+    val wantedUrls: Set<String> = emptySet(),
 ) {
     val reading: Boolean get() = searching || rows.any { it.tab.state == ResearchTabState.READING }
     val ticked: List<PickRow> get() = rows.filter { it.ticked }
@@ -126,9 +131,9 @@ internal fun withRead(
             if (row.url != tab.url) return@map row
             val read = row.copy(tab = tab)
             // A page that turned out to be another product, or showed no price, can't stay ticked.
-            read.copy(ticked = row.ticked && pick.canTick(read))
+            read.copy(ticked = (row.ticked || row.url in pick.wantedUrls) && pick.canTick(read))
         }
-    return withWantedStores(withDefaultTicks(pick.copy(rows = rows)))
+    return withWantedStores(withDefaultTicks(pick.copy(rows = rows, wantedUrls = pick.wantedUrls - tab.url)))
 }
 
 /**
@@ -153,7 +158,16 @@ internal fun withWantedStores(pick: SourcePick): SourcePick {
                     ?.url
             }.toSet()
     if (toTick.isEmpty()) return pick
-    return pick.copy(rows = pick.rows.map { if (it.url in toTick) it.copy(ticked = true) else it })
+    // Each store is ticked once; if you then untick its page, it stays unticked (Codex on #275).
+    val done =
+        pick.rows
+            .filter { it.url in toTick }
+            .map { storeKey(it.tab.marketplace) }
+            .toSet()
+    return pick.copy(
+        rows = pick.rows.map { if (it.url in toTick) it.copy(ticked = true) else it },
+        wantedStores = pick.wantedStores - done,
+    )
 }
 
 /** The ticked pages to pin, each with the price its page showed (0 when none). */

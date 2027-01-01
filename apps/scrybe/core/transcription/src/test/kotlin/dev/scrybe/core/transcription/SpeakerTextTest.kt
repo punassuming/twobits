@@ -82,4 +82,18 @@ class SpeakerTextTest {
 
         assertEquals(listOf(0L, 1_000L, 2_000L, 3_000L, 4_000L), times)
     }
+
+    @Test
+    fun `alignment picks up again after a stretch the transcript left out`() {
+        // Thirteen timed words the transcript doesn't have, then the transcript goes on (Codex on #275).
+        val extra = (1..13).joinToString(" ") { "filler$it" }
+        val times = SpeakerText.wordTimes(listOf("alpha", "bravo", "charlie", "delta", "echo", "foxtrot"), timed("alpha bravo charlie $extra delta echo foxtrot"))
+
+        assertEquals(listOf(0L, 1_000L, 2_000L, 16_000L, 17_000L, 18_000L), times)
+    }
+
+    @Test
+    fun `a long tail with nothing lined up isn't trusted`() {
+        assertNull(SpeakerText.wordTimes(listOf("alpha", "bravo", "charlie", "x1", "x2", "x3"), timed("alpha bravo charlie")))
+    }
 }

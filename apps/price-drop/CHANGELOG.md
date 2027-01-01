@@ -34,6 +34,7 @@
 * a price far below other stores is held back to check
 
 * the same store page found by two searches counts once
+* a listing ticked in search is tracked only once its page shows the item's price
 
 ## 0.26.6 (2026-12-31)
 

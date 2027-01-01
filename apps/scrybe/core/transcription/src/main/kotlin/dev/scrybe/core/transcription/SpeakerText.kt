@@ -42,6 +42,24 @@ object SpeakerText {
 
     private const val MIN_MATCHED_WORDS = 3
 
+    /** How far ahead two matching words in a row are looked for, after a stretch that didn't line up. */
+    private const val RESYNC_WINDOW = 400
+
+    /** More than this share of words after the last lined-up word, and word times aren't trusted. */
+    private const val MAX_UNMATCHED_TAIL_SHARE = 0.2
+
+    /** Where [word] then [following] appear together in [keys], from [from], or null. */
+    private fun resync(
+        keys: List<String>,
+        from: Int,
+        word: String,
+        following: String?,
+    ): Int? {
+        if (word.length < 3 || following.isNullOrEmpty() || from > keys.lastIndex - 1) return null
+        val last = minOf(keys.lastIndex - 1, from + RESYNC_WINDOW)
+        return (from..last).firstOrNull { keys[it] == word && keys[it + 1] == following }
+    }
+
     private val WORD = Regex("\\S+")
 
     fun spans(
@@ -64,20 +82,30 @@ object SpeakerText {
         if (words.isEmpty() || timed.isEmpty()) return null
         val keys = timed.map { normalize(it.word) }
         val anchors = arrayOfNulls<Long>(words.size)
+        val norm = words.map(::normalize)
         var next = 0
         var matched = 0
-        words.forEachIndexed { i, raw ->
-            val word = normalize(raw)
+        var lastMatch = -1
+        norm.forEachIndexed { i, word ->
             if (word.isEmpty() || next > keys.lastIndex) return@forEachIndexed
             val window = if (word.length <= 2) SHORT_WORD_WINDOW else MATCH_WINDOW
             val last = minOf(keys.lastIndex, next + window)
-            val hit = (next..last).firstOrNull { keys[it] == word } ?: return@forEachIndexed
+            // Close by first; past a stretch the transcript left out, two words in a row that match
+            // further on pick the alignment up again (Codex on #275).
+            val hit =
+                (next..last).firstOrNull { keys[it] == word }
+                    ?: resync(keys, next + window + 1, word, norm.getOrNull(i + 1))
+                    ?: return@forEachIndexed
             anchors[i] = timed[hit].startMs
             next = hit + 1
             matched++
+            lastMatch = i
         }
-        val counted = words.count { normalize(it).isNotEmpty() }
+        val counted = norm.count { it.isNotEmpty() }
         if (matched < MIN_MATCHED_WORDS || matched < counted * MIN_MATCHED_SHARE) return null
+        // A long tail with no word lined up would all get the last match's time: don't trust it.
+        val unmatchedTail = norm.drop(lastMatch + 1).count { it.isNotEmpty() }
+        if (unmatchedTail > counted * MAX_UNMATCHED_TAIL_SHARE) return null
         return fillGaps(anchors)
     }
 
