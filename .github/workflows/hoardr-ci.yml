@@ -1,0 +1,52 @@
+name: Hoardr CI
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'apps/hoardr/**'
+      - 'shared/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/ksp-guard.gradle.kts'
+      - '.github/workflows/hoardr-ci.yml'
+      - '.github/workflows/hoardr-release.yml'
+      - '.github/workflows/reusable-validate.yml'
+      - '.github/workflows/reusable-build.yml'
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - 'apps/hoardr/**'
+      - 'shared/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/ksp-guard.gradle.kts'
+      - '.github/workflows/hoardr-ci.yml'
+      - '.github/workflows/hoardr-release.yml'
+      - '.github/workflows/reusable-validate.yml'
+      - '.github/workflows/reusable-build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: hoardr-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    uses: ./.github/workflows/reusable-validate.yml
+    with:
+      changelog_path: apps/hoardr/CHANGELOG.md
+      app_root: apps/hoardr
+      require_changelog_update: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
+      base_sha: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      head_sha: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+
+  build:
+    name: Build & Verify
+    needs: validate
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      app_root: apps/hoardr
+      app_name: hoardr
