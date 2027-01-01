@@ -2,6 +2,7 @@ package com.twobits.appkit.ai
 
 import com.twobits.network.llm.CloudLlmVendor
 import com.twobits.network.llm.CloudTextClient
+import com.twobits.network.llm.CloudTextException
 import com.twobits.network.llm.CloudTextRequest
 import com.twobits.network.llm.CloudTextResult
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
-import java.io.IOException
 
 /**
  * Pro calls through the TwoBits worker. The worker speaks OpenAI's API, checks the app's own
@@ -63,7 +63,7 @@ class ProGateway(
                     .build()
             okHttpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IOException("Pro transcription failed (${response.code}): ${text.take(MAX_ERROR)}")
+                if (!response.isSuccessful) throw CloudTextException(CloudLlmVendor.OPENAI, response.code, "Pro transcription failed (${response.code}): ${text.take(MAX_ERROR)}")
                 runCatching {
                     JSON
                         .parseToJsonElement(text)

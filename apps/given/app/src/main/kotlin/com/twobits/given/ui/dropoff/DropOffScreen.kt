@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.twobits.appkit.barcode.BarcodeCamera
+import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
@@ -88,7 +90,7 @@ fun DropOffScreen(
     LaunchedEffect(dropOffId) { viewModel.load(dropOffId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     var receiptCamera by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GivenItem?>(null) }
     var pickingDate by remember { mutableStateOf(false) }

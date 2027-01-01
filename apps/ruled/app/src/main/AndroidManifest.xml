@@ -10,7 +10,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <uses-permission android:name="android.permission.CAMERA" />
     <!-- The on-device model download runs as a dataSync foreground job (SharedModelDownloadWorker). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application

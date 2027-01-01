@@ -39,7 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +52,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.items.CaptureMode
 import com.twobits.items.Money
@@ -70,7 +71,7 @@ fun SnapScreen(
     LaunchedEffect(typeId, boxId) { viewModel.start(typeId, boxId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     val takePicture =
         rememberTakePicture { saved ->
             cameraFile?.takeIf { saved }?.let(viewModel::addPhoto)

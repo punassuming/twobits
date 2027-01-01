@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +43,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.DropOffWithItems
 import com.twobits.given.data.GivenRepository
@@ -138,7 +140,7 @@ fun ReceiptMatchScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     var picking by remember { mutableStateOf(false) }
     val takePicture = rememberTakePicture { saved -> cameraFile?.takeIf { saved }?.let(viewModel::taken) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(viewModel::picked) }

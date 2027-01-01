@@ -6,6 +6,7 @@
 
 **Course plan from your syllabus** — photograph the schedule:
 * every class gets a dated slot, with its topic, and exams, due dates and readings are listed
+* the photo is taken with your camera app, so Ruled never asks for camera access
 * a recording made on a class day files itself under that lecture
 * check the plan before it's saved, tap a line to fix its date, and add it to any calendar
 * the next exam spaces your flashcard reviews
@@ -18,8 +19,6 @@
 **Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
 
 ### Improvements
-
-* taking a syllabus or page photo asks for the camera first
 
 ### Fixes
 

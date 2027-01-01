@@ -38,6 +38,10 @@ class SharedPhotosTest {
     @Test
     fun `a share of only Shelf Snap's own files, or of something that isn't an image, is ignored`() {
         assertNull(sharedPhotosOf(share("content://com.shelfsnap.app.fileprovider/files/items.db"), own))
+        // A user prefix on the authority is dropped when opened, so it's still Shelf Snap's own provider.
+        assertNull(sharedPhotosOf(share("content://0@com.shelfsnap.app.fileprovider/files/items.db"), own))
+        // A provider Shelf Snap owns under another name is refused too.
+        assertNull(sharedPhotosOf(share("content://media.cache.other/files/x.jpg"), own) { if (it == "media.cache.other") own else null })
         assertNull(sharedPhotosOf(Intent(Intent.ACTION_SEND).setType("text/plain"), own))
         assertNull(sharedPhotosOf(Intent(Intent.ACTION_VIEW).setType("image/jpeg"), own))
     }

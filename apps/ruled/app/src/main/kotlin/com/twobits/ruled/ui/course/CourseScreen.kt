@@ -67,6 +67,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.items.PhotoFiles
 import com.twobits.ruled.data.Course
@@ -263,7 +264,7 @@ fun CourseScreen(
     var pickingExam by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<StudyCard?>(null) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     val takePicture =
         rememberTakePicture { saved ->
             cameraFile?.takeIf { saved }?.let { if (syllabusCamera) viewModel.syllabusTaken(it) else viewModel.pageTaken(it, onOpenPage) }

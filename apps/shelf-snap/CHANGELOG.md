@@ -7,6 +7,7 @@
 **Share photos to Shelf Snap** — from Hoardr or any app:
 * share one or more photos to Shelf Snap and they open as a new draft item
 * Hoardr's Sell with Shelf Snap hands over the item's photos and name this way
+* only photos from other apps are taken, up to 12 at a time
 
 ### Improvements
 

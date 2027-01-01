@@ -9,6 +9,7 @@ import com.twobits.items.AiSettingsStore
 import com.twobits.items.TextModel
 import com.twobits.network.llm.CloudLlmVendor
 import com.twobits.network.llm.CloudTextClient
+import com.twobits.network.llm.CloudTextException
 import com.twobits.network.llm.CloudTextRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -103,10 +104,11 @@ class AiRouter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Automatic moves on to the next source (Pro's cap reached, a key refused, a network
-                // error); a picked source has no next one, so its error is what the person sees.
+                // Automatic moves on only when this source never did the work (Pro's cap reached, a key
+                // refused, no connection), so a job is never run twice; the first error is what's shown.
                 record(op, source, started, false, "${images.size} photos, ${text.length} chars", e.message?.take(SNIPPET))
-                failure = e
+                if (failure == null) failure = e
+                if (!shouldFallBack(e)) break
             }
         }
         throw failure ?: NoAiSourceException(job)
@@ -143,7 +145,8 @@ class AiRouter(
                     throw e
                 } catch (e: Exception) {
                     record(op, source, started, false, "${audio.length() / 1024} KB audio", e.message?.take(SNIPPET))
-                    failure = e
+                    if (failure == null) failure = e
+                    if (!shouldFallBack(e)) break
                 }
             }
             throw requireNotNull(failure)
@@ -175,6 +178,25 @@ class AiRouter(
 
     companion object {
         private const val SNIPPET = 200
+        private val FALL_BACK_CODES = setOf(401, 402, 403, 429)
+        private const val SERVER_ERROR = 500
+
+        /**
+         * Whether Automatic may try the next source after [e]: only when this source certainly didn't
+         * do the work, so nothing is charged or uploaded twice. A refused key, Pro's cap (402/429),
+         * a server error or no connection moves on; a timeout (the work may have finished) or a
+         * problem with the request itself (400, a declined reply) stops.
+         */
+        fun shouldFallBack(e: Throwable): Boolean =
+            when (e) {
+                is NoAiSourceException, is NoOnDeviceModelException -> true
+                is CloudTextException -> e.httpCode?.let { it in FALL_BACK_CODES || it >= SERVER_ERROR } ?: false
+                is java.net.SocketTimeoutException -> false
+                is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> true
+                is java.io.IOException -> false
+                // The phone model failing (out of memory, a runtime error) charged nothing.
+                else -> true
+            }
 
         /**
          * The source a job runs on. A picked source is used as picked, and fails with a clear

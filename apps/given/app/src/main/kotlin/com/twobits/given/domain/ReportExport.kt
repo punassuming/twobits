@@ -45,12 +45,17 @@ fun reportCsv(dropOffs: List<DropOffWithItems>): String {
  */
 private const val RECEIPT_HEIGHT = 420f
 
+// The PDF keeps every picture until it's written, uncompressed, so each is decoded only as large as
+// it prints: a thumbnail at about 3x its 56-point size, a receipt sharp enough to read.
+private const val THUMB_PX = 170
+private const val RECEIPT_PX = 1000
+
 fun writeReportPdf(
     report: YearReport,
     out: OutputStream,
     preparedOn: LocalDate = LocalDate.now(),
     dropOffs: List<DropOffWithItems> = emptyList(),
-    photo: (String) -> Bitmap? = { null },
+    photo: (path: String, longSidePx: Int) -> Bitmap? = { _, _ -> null },
 ) {
     val pdf = PdfDocument()
     val writer = PdfWriter(pdf)
@@ -74,7 +79,7 @@ fun writeReportPdf(
         writer.title("${entry.dropOff.charity.ifBlank { "No charity" }} · ${LocalDate.ofEpochDay(entry.dropOff.epochDay)}")
         if (entry.dropOff.receiptPhoto.isNotBlank()) {
             writer.line("Charity receipt", bold = true)
-            photo(entry.dropOff.receiptPhoto)?.let { writer.image(it, RECEIPT_HEIGHT) } ?: writer.line("(receipt photo missing)", small = true)
+            photo(entry.dropOff.receiptPhoto, RECEIPT_PX)?.let { writer.image(it, RECEIPT_HEIGHT) } ?: writer.line("(receipt photo missing)", small = true)
         } else {
             writer.line("No charity receipt saved.", small = true)
         }
@@ -82,7 +87,7 @@ fun writeReportPdf(
         entry.items.sortedWith(compareBy({ it.bag }, { it.id })).forEach { item ->
             val each = if (item.quantity > 1) " × ${item.quantity}" else ""
             writer.itemRow(
-                item.photo.takeIf { it.isNotBlank() }?.let(photo),
+                item.photo.takeIf { it.isNotBlank() }?.let { photo(it, THUMB_PX) },
                 "${item.name}$each",
                 "Bag ${item.bag} · ${item.condition.replace('_', ' ')} · ${Money.format(countedValue(item))}" +
                     item.valueBasis
@@ -191,7 +196,6 @@ private class PdfWriter(
         val h = bitmap.height * scale
         room(h + BODY)
         canvas().drawBitmap(bitmap, null, RectF(MARGIN, y + BODY / 2, MARGIN + w, y + BODY / 2 + h), null)
-        bitmap.recycle()
         y += h + BODY
     }
 
@@ -206,7 +210,6 @@ private class PdfWriter(
         bitmap?.let {
             val scale = minOf(THUMB / it.width, THUMB / it.height)
             canvas().drawBitmap(it, null, RectF(MARGIN, top, MARGIN + it.width * scale, top + it.height * scale), null)
-            it.recycle()
         }
         val textLeft = MARGIN + THUMB + 10f
         val width = WIDTH - MARGIN - textLeft

@@ -87,13 +87,16 @@ object AppKitModule {
             pro = pro,
             local = local,
             hasPro = {
-                // A cold-started Pro user reads as Free until the store answers once.
-                subscriptions.ensureFresh()
+                // A cold-started Pro user reads as Free until the store answers once. A slow store
+                // doesn't hold up the job: after a few seconds it goes with what's known.
+                kotlinx.coroutines.withTimeoutOrNull(PRO_CHECK_MS) { subscriptions.ensureFresh() }
                 billingManager.subscriptionTier.value == SubscriptionTier.Pro
             },
             log = log,
         )
 }
+
+private const val PRO_CHECK_MS = 3_000L
 
 @Module
 @InstallIn(SingletonComponent::class)

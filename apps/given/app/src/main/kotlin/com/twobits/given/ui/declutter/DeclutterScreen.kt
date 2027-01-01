@@ -94,10 +94,12 @@ class DeclutterViewModel
                 } catch (e: NoAiSourceException) {
                     needsAi.value = true
                     message.value = e.message
+                    repository.deletePhoto(file)
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
                     message.value = "Couldn't read that photo: ${e.message ?: e.javaClass.simpleName}"
+                    repository.deletePhoto(file)
                 } finally {
                     reading.value = false
                 }
@@ -124,6 +126,14 @@ class DeclutterViewModel
         fun give(onCreated: (Long) -> Unit) = viewModelScope.launch { repository.giveDecluttered()?.let(onCreated) }
 
         fun handedOff(item: DeclutterItem) = viewModelScope.launch { repository.handedOff(item) }
+
+        /** Ends the session: anything not decided or not sent yet is dropped, with its photo. */
+        fun endSession(onDone: () -> Unit) =
+            viewModelScope.launch {
+                items.value.forEach { repository.dropDeclutter(it) }
+                decided.clear()
+                onDone()
+            }
     }
 
 /** Keep, sell or give, one thing at a time (canvas "Declutter"). Both prices come from the same read. */
@@ -193,7 +203,24 @@ fun DeclutterScreen(
                 handOffSection(keep, "Keep in Hoardr", HOARDR) { item -> sendTo(context, HOARDR, item, viewModel.fileAuthority) { viewModel.handedOff(item) } }
                 handOffSection(sell, "Sell with Shelf Snap", SHELF_SNAP) { item -> sendTo(context, SHELF_SNAP, item, viewModel.fileAuthority) { viewModel.handedOff(item) } }
                 if (items.none { it.decision != Decision.NONE }) item { Text("Nothing decided yet.") }
-                item { TextButton(onClick = { finishing = false }) { Text("Back to the session") } }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { finishing = false }) { Text("Back to the session") }
+                        TextButton(onClick = {
+                            viewModel.endSession {
+                                finishing = false
+                                session = ""
+                            }
+                        }) { Text(if (items.isEmpty()) "Done" else "End and clear the rest") }
+                    }
+                    if (items.isNotEmpty()) {
+                        Text(
+                            "Ending clears what's left here: things not decided, or kept and sold ones not sent yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             } else {
                 current?.let { thing ->
                     item { ThingCard(thing) }
@@ -284,7 +311,8 @@ private fun sendTo(
             .putExtra(Intent.EXTRA_SUBJECT, thing.name)
             .putExtra(Intent.EXTRA_TEXT, thing.name)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    thing.photo.takeIf { it.isNotBlank() && File(it).isFile }?.let { send.putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, authority, File(it))) }
+    val photo = thing.photo.takeIf { it.isNotBlank() && File(it).isFile } ?: return
+    send.putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, authority, File(photo)))
     val opened = runCatching { context.startActivity(send) }.isSuccess
     if (opened) {
         onSent()

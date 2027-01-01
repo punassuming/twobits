@@ -151,7 +151,33 @@ class LocalLlmManager
                     ),
                 )
             }
-            return withContext(Dispatchers.Default) {
+            return try {
+                runModel(file, instructions, prompt, image, timeoutMs)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // A stopped run isn't a crash: close the start entry so no warning shows next launch.
+                debugLogStore.record(
+                    DebugLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        type = DebugLogEntryType.AI_CALL,
+                        op = "on-device-cancelled",
+                        endpoint = "on-device",
+                        model = file.name,
+                        success = false,
+                        responseSnippet = "Stopped before it finished",
+                    ),
+                )
+                throw e
+            }
+        }
+
+        private suspend fun runModel(
+            file: File,
+            instructions: String?,
+            prompt: String,
+            image: ByteArray?,
+            timeoutMs: Long,
+        ): String =
+            withContext(Dispatchers.Default) {
                 LiteRtLmEngine
                     .acquire(
                         appContext,
@@ -173,7 +199,6 @@ class LocalLlmManager
                         }
                     }
             }
-        }
     }
 
 class NoOnDeviceModelException(

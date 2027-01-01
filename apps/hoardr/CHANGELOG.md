@@ -28,7 +28,9 @@
 
 **Unsorted** — photos that fit none of your types wait in Unsorted, and a new type offers to take the ones that match
 
-**Share photos to Hoardr** — from Given's Keep, the gallery or any app; they open ready to read as new items
+**Share photos to Hoardr** — from Given's Keep, the gallery or any app:
+* they open ready to read as new items
+* only photos from other apps are taken, up to 12 at a time
 
 **Sell with Shelf Snap** — hand an item's photos and name to Shelf Snap to list it
 

@@ -21,6 +21,7 @@ data class SharedPhotos(
 fun sharedPhotosOf(
     intent: Intent?,
     ownPackage: String,
+    ownerOf: (String) -> String? = { null },
 ): SharedPhotos? {
     if (intent == null || intent.type?.startsWith("image/") != true) return null
     val uris =
@@ -30,7 +31,7 @@ fun sharedPhotosOf(
             else -> return null
         }
     // Only content the sender grants; a file:// address could point into Shelf Snap's own files.
-    val allowed = uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwn(it, ownPackage) }.take(MAX_SHARED_PHOTOS)
+    val allowed = uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwn(it, ownPackage, ownerOf) }.take(MAX_SHARED_PHOTOS)
     if (allowed.isEmpty()) return null
     val title =
         (intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TEXT))
@@ -43,13 +44,23 @@ fun sharedPhotosOf(
     return SharedPhotos(allowed, title)
 }
 
+/**
+ * True when [uri] is served by this app. The host is compared, not the authority: an authority can
+ * carry a user prefix ("0@com.shelfsnap.app.fileprovider") that the system drops when opening it.
+ * [ownerOf] names the app that owns a provider host, when known.
+ */
 internal fun isOwn(
     uri: Uri,
     ownPackage: String,
+    ownerOf: (String) -> String? = { null },
 ): Boolean {
-    val authority = uri.authority?.lowercase().orEmpty()
+    val host =
+        uri.host?.lowercase() ?: uri.authority
+            ?.substringAfterLast('@')
+            ?.lowercase()
+            .orEmpty()
     val own = ownPackage.lowercase()
-    return authority == own || authority.startsWith("$own.") || authority.split(';').any { it == own || it.startsWith("$own.") }
+    return host == own || host.startsWith("$own.") || ownerOf(host)?.lowercase() == own
 }
 
 /** Copies shared photos into Shelf Snap's own pictures folder, skipping any that can't be read or are too big. */

@@ -236,7 +236,7 @@ class GivenRepository
         /** Drop-offs from the last year and a half, for matching a receipt to the one it belongs to. */
         suspend fun recentDropOffs(today: LocalDate = LocalDate.now()): List<DropOffWithItems> = dao.observeDropOffs(today.minusMonths(RECENT_MONTHS).toEpochDay(), today.plusDays(1).toEpochDay()).first()
 
-        /** Attaches a receipt photo to a drop-off, filling the charity and date from it where blank. */
+        /** Attaches a receipt photo to a drop-off, filling its charity from the receipt when it has none. */
         suspend fun attachReceipt(
             dropOffId: Long,
             photo: File,

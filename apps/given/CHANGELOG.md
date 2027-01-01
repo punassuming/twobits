@@ -11,24 +11,29 @@
 
 **Barcode scanning** — scan books, CDs, DVDs and games one after another into the current bag:
 * each is looked up in MusicBrainz, Open Library or UPCitemdb
-* the AI values them at thrift-store prices from their names; with no AI set up they're added for you to value
+* the AI values them at thrift-store prices from their names
+* if they can't be valued, they're added for you to value, and Given says why
 
 **Declutter** — go through a closet one thing at a time:
 * photograph each thing and see what it would sell for beside its gift value, both from the same read
-* keep it (to Hoardr), sell it (to Shelf Snap) or give it; undo or skip as you go
+* keep it (to Hoardr), sell it (to Shelf Snap) or give it
+* undo a decision, or skip a thing to leave it out
 * finish the session to put everything you're giving in a new drop-off
 
-**Bags** — items are grouped bag by bag with each bag's count and total; tap a condition to change it, and seal a bag to start the next
+**Bags** — items are grouped bag by bag:
+* each bag shows its count and total
+* tap an item's condition to change it
+* seal a bag to start the next
 
-**Match a receipt** — scan a charity receipt and Given finds the drop-off it belongs to by charity and date, or pick another
+**Match a receipt** — scan a charity receipt:
+* Given finds the drop-off it belongs to by charity and date
+* or pick another drop-off
 
 **Report with photos** — the year-end PDF now has each drop-off's receipt and every item's photo
 
 **Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
 
 ### Improvements
-
-* if scanned items can't be valued, Given says why, and taking a photo asks for the camera first
 
 ### Fixes
 

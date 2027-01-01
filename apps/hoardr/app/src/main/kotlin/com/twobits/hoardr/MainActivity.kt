@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
                 Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
                 else -> return
-            }.filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.startsWith(packageName) != true }
+            }.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwnProvider(it) }
                 .take(MAX_SHARED)
         if (uris.isEmpty()) return
         lifecycleScope.launch {
@@ -91,6 +91,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Served by Hoardr itself: compared by host, since an authority can carry a user prefix ("0@…"). */
+    private fun isOwnProvider(uri: Uri): Boolean {
+        val host = uri.host ?: return true
+        return host.startsWith(packageName) || packageManager.resolveContentProvider(host, 0)?.packageName == packageName
     }
 
     private companion object {

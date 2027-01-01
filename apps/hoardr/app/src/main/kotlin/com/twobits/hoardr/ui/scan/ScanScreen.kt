@@ -126,10 +126,14 @@ class ScanViewModel
                 if (batch.isEmpty()) return@launch
                 state.update { it.copy(valuing = 0 to batch.size) }
                 try {
+                    var failed = 0
                     batch.forEachIndexed { i, id ->
-                        runCatching { repository.refreshValue(id) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                        state.update { s -> s.copy(valuing = (i + 1) to batch.size, unvalued = s.unvalued - id) }
+                        val ok = runCatching { repository.refreshValue(id) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.isSuccess
+                        if (!ok) failed++
+                        // A failed lookup stays in the list, so the button can try it again.
+                        state.update { s -> s.copy(valuing = (i + 1) to batch.size, unvalued = if (ok) s.unvalued - id else s.unvalued) }
                     }
+                    if (failed > 0) state.update { it.copy(error = "$failed value lookups didn't finish. Tap Look up values to try them again.") }
                 } finally {
                     state.update { it.copy(valuing = null) }
                 }

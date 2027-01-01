@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
 
     /** Photos shared to Shelf Snap (from Hoardr, the gallery or any app) become a new draft item. */
     private fun takeShare(intent: Intent?) {
-        val shared = sharedPhotosOf(intent, packageName) ?: return
+        val shared = sharedPhotosOf(intent, packageName) { host -> packageManager.resolveContentProvider(host, 0)?.packageName } ?: return
         lifecycleScope.launch {
             val paths = withContext(Dispatchers.IO) { copySharedPhotos(applicationContext, shared.uris) }
             if (paths.isEmpty()) return@launch
