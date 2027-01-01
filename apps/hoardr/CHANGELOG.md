@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.1.0 (2027-01-01)
+
+### Features
+
 **AI your way** — Pro, your own key, or the phone:
 * Hoardr Pro runs the AI for you within a monthly allowance, with no key to set up
 * or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
@@ -55,6 +63,7 @@
 
 * a value lookup no longer undoes an edit, crop or chat change made while it was running
 * a listing priced in another currency is left out of a value instead of being counted as dollars
+
 
 ## 0.0.1 (2027-01-01)
 
