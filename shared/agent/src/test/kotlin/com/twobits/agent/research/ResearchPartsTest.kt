@@ -33,6 +33,14 @@ class ResearchPartsTest {
     }
 
     @Test
+    fun storeTagsComeOffSoOneListingFromTwoSearchesIsOnePage() {
+        val a = stripTrackingParams("https://www.walmart.com/ip/Sony-WH-1000XM6/123456?athbdg=L1600&classType=REGULAR")
+        val b = stripTrackingParams("https://www.walmart.com/ip/Sony-WH-1000XM6/123456?classType=REGULAR&athcpid=99&from=/search")
+        assertEquals("https://www.walmart.com/ip/Sony-WH-1000XM6/123456?classType=REGULAR", a)
+        assertEquals(a, b)
+    }
+
+    @Test
     fun theTallyCountsEachServiceInTheOrderItWasFirstUsed() {
         val tally =
             ServiceTally().apply {

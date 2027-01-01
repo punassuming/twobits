@@ -4,6 +4,7 @@ import com.twobits.pricedrop.data.local.PriceObservationDao
 import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.domain.product.ProductOffer
+import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
 import java.math.RoundingMode
 import javax.inject.Inject
@@ -35,6 +36,36 @@ class PriceObservationRepository
                     observedAt = offer.observedAt.toEpochMilli(),
                     provider = offer.provider.id,
                     provenance = provenance,
+                ),
+            )
+
+        /** Every per-store reading of a product, oldest first, for its line-per-store chart. */
+        fun observeForProduct(productId: Long): Flow<List<PriceObservationEntity>> = dao.observeForProduct(productId)
+
+        /**
+         * One watched page's price at one check, kept per store so the chart can draw a line for
+         * each store and not only the cheapest one's (Rich, Dec 31).
+         */
+        suspend fun recordPagePrice(
+            product: WatchedProduct,
+            url: String,
+            retailer: String,
+            price: Double,
+            observedAt: Long,
+        ): Long =
+            dao.insert(
+                PriceObservationEntity(
+                    productId = product.id,
+                    canonicalProductId = product.canonicalProductId.ifBlank { "legacy:${product.id}" },
+                    merchantId = retailer.ifBlank { "unknown" },
+                    listingId = url.substringBefore('?'),
+                    itemPriceMinor = price.toMinor(),
+                    totalPriceMinor = price.toMinor(),
+                    currency = "USD",
+                    availability = "UNKNOWN",
+                    observedAt = observedAt,
+                    provider = "page",
+                    provenance = "local_observation",
                 ),
             )
 

@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -85,6 +87,7 @@ import coil.compose.AsyncImage
 import com.shelfsnap.app.R
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.VisionModel
+import com.shelfsnap.app.ui.crop.PhotoCropDialog
 import com.shelfsnap.app.ui.inventory.conditionColor
 import com.shelfsnap.app.ui.theme.LocalEstimateLabel
 import com.twobits.core.pro.ExecutionMode
@@ -105,9 +108,24 @@ fun ItemDetailScreen(
     onNavigateToListingSummary: () -> Unit = {},
     openListTabRequested: Boolean = false,
     onOpenListTabConsumed: () -> Unit = {},
+    onOpenChat: () -> Unit = {},
+    chatChangedItem: Boolean = false,
+    onChatChangeConsumed: () -> Unit = {},
     viewModel: ItemDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LaunchedEffect(uiState.openChat) {
+        if (uiState.openChat) {
+            viewModel.chatOpened()
+            onOpenChat()
+        }
+    }
+    LaunchedEffect(chatChangedItem) {
+        if (chatChangedItem) {
+            viewModel.reload()
+            onChatChangeConsumed()
+        }
+    }
 
     LaunchedEffect(itemId) { viewModel.load(itemId) }
     LaunchedEffect(uiState.isDeleted) { if (uiState.isDeleted) onDeleted() }
@@ -163,6 +181,13 @@ fun ItemDetailScreen(
         )
     }
 
+    var cropIndex by remember { mutableStateOf<Int?>(null) }
+    var cropFailures by remember { mutableIntStateOf(0) }
+    val cropFailedMessage = stringResource(R.string.crop_failed)
+    LaunchedEffect(cropFailures) {
+        if (cropFailures > 0) snackbarHostState.showSnackbar(cropFailedMessage)
+    }
+
     if (uiState.showPhotoViewer) {
         val photos = uiState.item?.photoPaths ?: emptyList()
         if (photos.isNotEmpty()) {
@@ -170,8 +195,30 @@ fun ItemDetailScreen(
                 photos = photos,
                 initialIndex = uiState.viewerPhotoIndex,
                 onDismiss = viewModel::closePhotoViewer,
+                onCrop = { index ->
+                    viewModel.closePhotoViewer()
+                    cropIndex = index
+                },
             )
         }
+    }
+
+    val cropPath = cropIndex?.let { uiState.item?.photoPaths?.getOrNull(it) }
+    if (cropIndex != null && cropPath != null) {
+        val index = cropIndex ?: 0
+        PhotoCropDialog(
+            path = cropPath,
+            photoNumber = index + 1,
+            onCropped = { newPath ->
+                cropIndex = null
+                viewModel.replacePhoto(index, newPath)
+            },
+            onFailed = {
+                cropIndex = null
+                cropFailures++
+            },
+            onDismiss = { cropIndex = null },
+        )
     }
 
     ItemDetailScaffold(
@@ -400,6 +447,8 @@ private fun DetailsTab(
             }
             AddPhotoSlot(onClick = onAddPhoto)
         }
+
+        ItemChatEntry(onClick = viewModel::openChat)
 
         if (item.confidencePercent > 0) {
             Row(
@@ -762,11 +811,52 @@ private fun ConditionSelector(
     }
 }
 
+/** The way into the item chat, under the photos. */
+@Composable
+private fun ItemChatEntry(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                Icons.Default.Forum,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.item_chat_entry_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = stringResource(R.string.item_chat_entry_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
 @Composable
 private fun PhotoViewerDialog(
     photos: List<String>,
     initialIndex: Int,
     onDismiss: () -> Unit,
+    onCrop: (Int) -> Unit,
 ) {
     var currentIndex by remember { mutableIntStateOf(initialIndex) }
 
@@ -805,7 +895,14 @@ private fun PhotoViewerDialog(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onCrop(currentIndex) }) {
+                        Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.crop))
+                    }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                }
             }
         }
     }

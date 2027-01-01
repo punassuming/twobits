@@ -33,6 +33,20 @@ data class ListingPageData(
      * search page lists, so PriceDrop can open the product pages it shows (Dec 30 plan).
      */
     val links: List<PageLink> = emptyList(),
+    /**
+     * The item's own codes from the page's listing data (Rich, Dec 31: tell the item from an
+     * accessory by what it is, not by words): its barcode (GTIN, UPC or EAN), the maker's part
+     * number and model, and the store's own item number.
+     */
+    val gtin: String? = null,
+    val mpn: String? = null,
+    val model: String? = null,
+    val sku: String? = null,
+    /**
+     * What kind of product the page says it is: its listing data's category, or the last step of
+     * its breadcrumb trail ("Headphones", "Headphone Cases"), to tell an item from an accessory.
+     */
+    val category: String? = null,
 )
 
 /** A link on a page: where it goes and the words it shows. */
@@ -195,6 +209,16 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
                 else -> null
             },
         links = pageLinks(obj.getAsJsonArray("links")),
+        category =
+            product?.category ?: obj
+                .getAsJsonArray("jsonld")
+                .orEmpty()
+                .mapNotNull { it.stringOrNull() }
+                .firstNotNullOfOrNull { breadcrumbCategory(it, title) },
+        gtin = product?.gtin,
+        mpn = product?.mpn,
+        model = product?.model,
+        sku = product?.sku,
     )
 }
 
@@ -352,6 +376,11 @@ private data class ProductOffer(
     val ambiguousPrice: Boolean = false,
     /** Every price the listing's own offers give, a range's ends included. */
     val offerPrices: List<Double> = emptyList(),
+    val gtin: String? = null,
+    val mpn: String? = null,
+    val model: String? = null,
+    val sku: String? = null,
+    val category: String? = null,
 )
 
 /** Every Product (or bare Offer) in one JSON-LD script, including inside `@graph` and arrays. */
@@ -402,8 +431,75 @@ private fun productOf(obj: JsonObject): ProductOffer {
         currency = offer?.let { priceOf(it) }?.second,
         condition = conditionWord(obj.get("itemCondition").stringOrNull() ?: offer?.get("itemCondition").stringOrNull()),
         availability = availabilityWord(offer?.get("availability").stringOrNull()),
+        gtin = GTIN_KEYS.firstNotNullOfOrNull { key -> codeOf(obj.get(key)) ?: offer?.let { codeOf(it.get(key)) } },
+        mpn = codeOf(obj.get("mpn")) ?: offer?.let { codeOf(it.get("mpn")) },
+        model = codeOf(obj.get("model")),
+        sku = codeOf(obj.get("sku")) ?: offer?.let { codeOf(it.get("sku")) },
+        category =
+            codeOf(obj.get("category"))
+                ?.substringAfterLast('>')
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.ifBlank { null },
     )
 }
+
+/**
+ * The last step of a page's breadcrumb trail before the product itself, from a BreadcrumbList in
+ * [script], or null. [title] is the product's name, which a trail often ends with.
+ */
+private fun breadcrumbCategory(
+    script: String,
+    title: String?,
+): String? {
+    val root = runCatching { JsonParser.parseString(script) }.getOrNull() ?: return null
+    val lists = mutableListOf<JsonObject>()
+
+    fun visit(
+        element: JsonElement?,
+        depth: Int,
+    ) {
+        if (element == null || depth > MAX_JSONLD_DEPTH) return
+        when {
+            element.isJsonArray -> element.asJsonArray.forEach { visit(it, depth + 1) }
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                if ("breadcrumblist" in typesOf(obj)) lists += obj else visit(obj.get("@graph"), depth + 1)
+            }
+        }
+    }
+    visit(root, 0)
+    val names =
+        lists.firstOrNull()?.getAsJsonArray("itemListElement").orEmpty().mapNotNull { step ->
+            val item = step.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            (
+                item.get("name").stringOrNull() ?: item
+                    .get("item")
+                    ?.takeIf { it.isJsonObject }
+                    ?.asJsonObject
+                    ?.get("name")
+                    .stringOrNull()
+            )?.trim()?.ifBlank { null }
+        }
+    return names.lastOrNull { name -> title == null || !title.trim().equals(name, ignoreCase = true) }
+}
+
+private val GTIN_KEYS = listOf("gtin", "gtin13", "gtin12", "gtin14", "gtin8", "upc", "ean")
+
+/** A code given as text or a number, or as an object with a name (schema.org's `model` can be either). */
+private fun codeOf(element: JsonElement?): String? {
+    val value =
+        when {
+            element == null || element.isJsonNull -> null
+            element.isJsonObject -> element.asJsonObject.get("name").stringOrNull()
+            element.isJsonArray -> element.asJsonArray.firstOrNull()?.stringOrNull()
+            else -> element.stringOrNull()
+        }
+    return value?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_CODE_CHARS }
+}
+
+/** Longer than this, a "code" is a description, not a code. */
+private const val MAX_CODE_CHARS = 40
 
 private fun offerOnly(obj: JsonObject): ProductOffer =
     ProductOffer(

@@ -8,7 +8,9 @@ import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.remote.DraftItemResult
 import com.shelfsnap.app.data.repository.ItemRepository
 import com.shelfsnap.app.util.ApiKeyValidator
+import com.shelfsnap.app.util.PhotoCropper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,6 +94,16 @@ class CameraViewModel
                 )
                 _uiState.update { it.copy(savedItemId = target) }
             }
+        }
+
+        /** Puts a crop (or, after Full photo, the original) in place of [old]; a replaced crop file is deleted. */
+        fun replacePhoto(
+            old: String,
+            new: String,
+        ) {
+            if (old == new) return
+            _uiState.update { state -> state.copy(capturedPaths = state.capturedPaths.map { if (it == old) new else it }) }
+            viewModelScope.launch(Dispatchers.IO) { PhotoCropper.deleteIfCrop(old) }
         }
 
         fun removePhoto(path: String) {

@@ -4,9 +4,49 @@
 
 ### Features
 
+**Price history** — a line for each store you track:
+* each store's latest price shows beside its colour
+* replaces the single line for the cheapest store
+
+**Research** — one button, with AI review shown plainly:
+* AI review switch beside the button, on by default
+* shows its cost: about 1¢ a run, 6¢ at most
+* replaces the separate Deep research button
+
+**Research list** — folds as pages are read:
+* a progress bar and only the pages still being read
+* read pages move into Found, Not this item and Couldn't read
+* one group shows at a time
+
+**Used prices** — used, refurbished and open box listings for the same item:
+* research also searches eBay, Mercari, Swappa, Back Market, OfferUp and Facebook Marketplace
+* research results, the pick screen and Sources show New and Used apart
+* used prices never set the item's price; the chart gets a line for the lowest used price
+* optional "Tell me about used deals" alert with its own target, checked about once a day
+
+**Search** — results grouped by the site that sells them:
+* tick each listing you want to track
+* the cheapest three sites start ticked
+* Track lists each page by site and price before saving
+
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; PriceDrop is otherwise unchanged
+
 ### Fixes
+
+**Research** — tells the item from an accessory by what each page is:
+* a page with the item's barcode or part number counts
+* a page with another one is set aside
+* a page made "for" the item is set aside
+* a price far below other stores is held back to check
+
+* the same store page found by two searches counts once
+* a listing ticked in search is tracked only once its page shows the item's price
+* a page filed under a wholly different kind of product than the other stores is set aside
+* the tracking rules card lists the stores an item tracks by its pages, instead of "Picked on the next check"
+* the pick screen shows progress while it searches, with no empty New header
+* after a run with AI review, PriceDrop says what it cost, and the switch shows your last run's cost
 
 ## 0.26.6 (2026-12-31)
 

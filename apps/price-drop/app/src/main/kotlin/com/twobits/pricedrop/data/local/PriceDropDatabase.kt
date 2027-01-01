@@ -22,7 +22,7 @@ import com.twobits.pricedrop.data.model.WatchedProduct
         Activity::class,
         ChatMessageEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class PriceDropDatabase : RoomDatabase() {

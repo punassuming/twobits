@@ -33,12 +33,16 @@ class LocalDiarizationService
         ): Result<List<SpeakerSegment>> {
             // By voice first (Rich, Dec 27): the text model below only guesses turns from the
             // words, and often hears one speaker where there were several.
-            byVoice(sessionId, audioFile)?.let { return Result.success(it) }
-            return byText(sessionId, audioFile, transcriptText)
+            diarizeByVoice(sessionId, audioFile)?.let { return Result.success(it) }
+            return diarizeByText(sessionId, audioFile, transcriptText)
         }
 
-        /** Speakers separated by their voices, or null when the speaker models can't run. */
-        private suspend fun byVoice(
+        /**
+         * Speakers separated by their voices, on the phone, or null when the speaker models can't
+         * run. Used whatever does the transcript (Rich, Dec 31): the cloud path only guessed
+         * speakers from the words.
+         */
+        suspend fun diarizeByVoice(
             sessionId: String,
             audioFile: File,
         ): List<SpeakerSegment>? {
@@ -96,7 +100,7 @@ class LocalDiarizationService
         )
 
         /** The old way, when the speaker models can't be downloaded: the text model guesses turns. */
-        private suspend fun byText(
+        suspend fun diarizeByText(
             sessionId: String,
             audioFile: File,
             transcriptText: String,

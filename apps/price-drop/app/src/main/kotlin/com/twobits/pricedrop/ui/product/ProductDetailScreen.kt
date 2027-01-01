@@ -3,6 +3,7 @@ package com.twobits.pricedrop.ui.product
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -43,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -63,13 +68,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.layer.dashed
+import com.patrykandpatrick.vico.compose.cartesian.layer.point
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
+import com.patrykandpatrick.vico.compose.common.fill
 import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.core.common.shape.CorneredShape
 import com.twobits.design.components.AppLoadingState
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
@@ -80,11 +93,13 @@ import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.DiscountType
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
+import com.twobits.pricedrop.data.research.conditionLabel
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.pricedrop.ui.watch.ProductThumb
@@ -93,6 +108,7 @@ import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
 import com.twobits.webresearch.ResearchTraySection
 import com.twobits.webresearch.ResearchTrayText
+import com.twobits.webresearch.isSecondHand
 import com.twobits.webresearch.researchTabLabel
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -123,6 +139,7 @@ fun ProductDetailScreen(
 
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     var showTargetEditor by remember { mutableStateOf(false) }
+    var showUsedTargetEditor by remember { mutableStateOf(false) }
     var showModelNumberEditor by remember { mutableStateOf(false) }
     var showCouponEditor by remember { mutableStateOf(false) }
     var openResearchTab by remember { mutableStateOf<ResearchTab?>(null) }
@@ -194,8 +211,8 @@ fun ProductDetailScreen(
                 item {
                     ResearchPricesSection(
                         uiState = uiState,
-                        onResearch = { viewModel.researchPrices(productId) },
-                        onDeepResearch = { viewModel.deepResearch(productId) },
+                        onResearch = { viewModel.research(productId) },
+                        onAiReview = viewModel::setAiReview,
                         onOpen = { openResearchTab = it },
                         onWatch = { viewModel.watchPage(productId, it) },
                         onStopWatching = { url -> viewModel.stopWatchingPage(productId, url) },
@@ -213,7 +230,7 @@ fun ProductDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    items(found, key = { "offer-${it.id}" }) { offer ->
+                    items(found.filter { !isSecondHand(it.condition) }, key = { "offer-${it.id}" }) { offer ->
                         FoundSourceRow(
                             offer = offer,
                             fmt = fmt,
@@ -222,6 +239,21 @@ fun ProductDetailScreen(
                             onPin = { viewModel.pinSource(productId, offer) },
                             onDismiss = { viewModel.dismissSource(productId, offer.url) },
                         )
+                    }
+                    // Used prices in their own group, never the item's price (Dec 30 plan, section 4).
+                    val used = found.filter { isSecondHand(it.condition) }.sortedBy { it.effectivePrice }
+                    if (used.isNotEmpty()) {
+                        item { SectionHeader("Used and refurbished") }
+                        items(used, key = { "offer-${it.id}" }) { offer ->
+                            FoundSourceRow(
+                                offer = offer,
+                                fmt = fmt,
+                                isNew = offer.url in uiState.newSources,
+                                canPin = offer.url.isNotBlank() && !uiState.isResearching,
+                                onPin = { viewModel.pinSource(productId, offer) },
+                                onDismiss = { viewModel.dismissSource(productId, offer.url) },
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(80.dp)) }
@@ -242,7 +274,17 @@ fun ProductDetailScreen(
                     }
                 }
             }
-            if (uiState.priceHistory.size < 2 && product.asin.isBlank()) {
+            // A line per tracked store, not only the cheapest store's price (Rich, Dec 31).
+            val trackedStores =
+                uiState.offers
+                    .filter { it.source == PAGE_SOURCE && it.state != SourceState.DISMISSED }
+                    .map { storeKey(it.retailer) }
+                    .toSet()
+            // Research's lowest used price gets a line of its own next to the stores (Dec 30 plan).
+            val chartStores = if (trackedStores.isEmpty()) trackedStores else trackedStores + USED_LINE_KEY
+            val storeLineCount = storeTrends(uiState.storeHistory, preferredStores = chartStores).size
+            val showHistory = uiState.priceHistory.size >= 2 || storeLineCount >= 2
+            if (!showHistory && product.asin.isBlank()) {
                 item {
                     Text(
                         "Price history starts when you added this item. PriceDrop has no earlier prices for stores other than Amazon.",
@@ -251,10 +293,12 @@ fun ProductDetailScreen(
                     )
                 }
             }
-            if (uiState.priceHistory.size >= 2) {
+            if (showHistory) {
                 item {
                     PriceHistoryCard(
                         history = uiState.priceHistory,
+                        storeHistory = uiState.storeHistory,
+                        trackedStores = chartStores,
                         addedAt = product.addedAt,
                         hasOutsideHistorySource = product.asin.isNotBlank(),
                         targetPrice = product.targetPrice,
@@ -306,6 +350,20 @@ fun ProductDetailScreen(
                     onEditTarget = { showTargetEditor = true },
                     onPinStore = { store -> viewModel.setPinnedStore(productId, store) },
                     onEditModelNumbers = { showModelNumberEditor = true },
+                    trackedPages =
+                        uiState.offers
+                            .filter { it.source == PAGE_SOURCE && it.state != SourceState.DISMISSED }
+                            .map { it.retailer }
+                            .distinct(),
+                )
+            }
+            item {
+                UsedDealsCard(
+                    product = product,
+                    fmt = fmt,
+                    onTurnOn = { showUsedTargetEditor = true },
+                    onTurnOff = { viewModel.setUsedAlerts(productId, false, product.usedTargetPrice) },
+                    onEditTarget = { showUsedTargetEditor = true },
                 )
             }
             if (uiState.activity.isNotEmpty()) {
@@ -331,6 +389,18 @@ fun ProductDetailScreen(
         )
     }
 
+    if (showUsedTargetEditor) {
+        uiState.product?.let { item ->
+            UsedTargetDialog(
+                start = suggestedUsedTarget(item, uiState.offers),
+                onSave = { target ->
+                    viewModel.setUsedAlerts(productId, true, target)
+                    showUsedTargetEditor = false
+                },
+                onDismiss = { showUsedTargetEditor = false },
+            )
+        }
+    }
     if (showTargetEditor) {
         var input by remember { mutableStateOf(uiState.product?.targetPrice?.toString() ?: "") }
         androidx.compose.material3.AlertDialog(
@@ -586,6 +656,8 @@ private fun TrackingRulesCard(
     onEditTarget: () -> Unit,
     onPinStore: (String) -> Unit,
     onEditModelNumbers: () -> Unit,
+    /** The stores of the pages an item tracked by its pages reads, for its "Stores tracked" line. */
+    trackedPages: List<String> = emptyList(),
 ) {
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     val alertLabel =
@@ -616,7 +688,32 @@ private fun TrackingRulesCard(
                 },
             )
             HorizontalDivider()
-            TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
+            if (product.source == PAGE_SOURCE) {
+                // An item tracked by its pages follows the cheapest of them; there's no store to pick,
+                // so the store picker's "Picked on the next check" was wrong here (Rich, Dec 31).
+                val pages =
+                    trackedPages.ifEmpty {
+                        product.retailers
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    }
+                ListItem(
+                    headlineContent = { Text(if (pages.size == 1) "Store tracked" else "Stores tracked") },
+                    supportingContent = {
+                        Text(
+                            when (pages.size) {
+                                0 -> "The pages on the Sources tab"
+                                1 -> pages.single()
+                                else -> pages.joinToString(", ") + " · alerts follow the cheapest"
+                            },
+                        )
+                    },
+                )
+            } else {
+                TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
+            }
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Also matches model numbers") },
@@ -723,6 +820,9 @@ private fun FoundSourceRow(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         OfferRow(offer = offer, fmt = fmt)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            conditionLabel(offer.condition).takeIf { it.isNotBlank() }?.let { label ->
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            }
             if (isNew) {
                 Text(
                     "New",
@@ -754,6 +854,8 @@ private fun PriceLabel(
 @Composable
 private fun PriceHistoryCard(
     history: List<PriceEvent>,
+    storeHistory: List<PriceObservationEntity>,
+    trackedStores: Set<String>,
     addedAt: Long,
     hasOutsideHistorySource: Boolean,
     targetPrice: Double?,
@@ -770,6 +872,11 @@ private fun PriceHistoryCard(
             val subset = if (cutoff == null) history else history.filter { it.recordedAt >= now - cutoff }
             subset.ifEmpty { history }
         }
+    val stores =
+        remember(storeHistory, trackedStores, range) {
+            val inRange = storeTrends(storeHistory, sinceMs = range.millis?.let { now - it }, preferredStores = trackedStores)
+            inRange.takeIf { it.size >= 2 } ?: storeTrends(storeHistory, preferredStores = trackedStores)
+        }
 
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -783,12 +890,22 @@ private fun PriceHistoryCard(
                     )
                 }
             }
-            PriceHistoryChart(history = filtered, targetPrice = targetPrice)
-            Text(
-                historyCaption(filtered, addedAt, hasOutsideHistorySource),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (stores.size >= 2) {
+                StoreTrendChart(stores = stores, targetPrice = targetPrice)
+                StoreLegend(stores = stores, targetPrice = targetPrice, fmt = fmt)
+                Text(
+                    "One line per store you track. Low, Avg and High follow the cheapest store at each check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                PriceHistoryChart(history = filtered, targetPrice = targetPrice)
+                Text(
+                    historyCaption(filtered, addedAt, hasOutsideHistorySource),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             MetricsRow(
                 current = filtered.lastOrNull()?.price,
                 low = trackedLow,
@@ -839,6 +956,100 @@ private fun PriceHistoryChart(
         modelProducer = modelProducer,
         modifier = Modifier.fillMaxWidth().height(160.dp),
     )
+}
+
+/** Colours for the store lines, told apart by lightness as well as hue. */
+@Composable
+private fun storeColors(): List<Color> =
+    listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        Color(0xFF89C7FF),
+        MaterialTheme.colorScheme.tertiary,
+        Color(0xFFC6A0F6),
+    )
+
+@Composable
+private fun StoreTrendChart(
+    stores: List<StoreTrend>,
+    targetPrice: Double?,
+) {
+    val colors = storeColors()
+    val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val start = stores.minOf { trend -> trend.points.first().at }
+    val end = stores.maxOf { trend -> trend.points.last().at }
+
+    fun day(at: Long) = (at - start) / TimeUnit.DAYS.toMillis(1).toDouble()
+    LaunchedEffect(stores, targetPrice) {
+        modelProducer.runTransaction {
+            lineSeries {
+                stores.forEach { trend -> series(trend.points.map { day(it.at) }, trend.points.map { it.price }) }
+                if (targetPrice != null) series(listOf(0.0, day(end).coerceAtLeast(1.0)), listOf(targetPrice, targetPrice))
+            }
+        }
+    }
+    val lines =
+        stores.indices.map { i ->
+            val color = colors[i % colors.size]
+            LineCartesianLayer.rememberLine(
+                fill = LineCartesianLayer.LineFill.single(fill(color)),
+                areaFill = null,
+                pointProvider =
+                    LineCartesianLayer.PointProvider.single(
+                        LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
+                    ),
+            )
+        } +
+            listOfNotNull(
+                targetPrice?.let {
+                    LineCartesianLayer.rememberLine(
+                        fill = LineCartesianLayer.LineFill.single(fill(targetColor)),
+                        areaFill = null,
+                        stroke = LineCartesianLayer.LineStroke.dashed(),
+                    )
+                },
+            )
+    CartesianChartHost(
+        chart = rememberCartesianChart(rememberLineCartesianLayer(LineCartesianLayer.LineProvider.series(lines))),
+        modelProducer = modelProducer,
+        modifier = Modifier.fillMaxWidth().height(180.dp),
+    )
+}
+
+@Composable
+private fun StoreLegend(
+    stores: List<StoreTrend>,
+    targetPrice: Double?,
+    fmt: NumberFormat,
+) {
+    val colors = storeColors()
+    val lowest = stores.minOf { it.latest }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        stores.forEachIndexed { i, trend ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(10.dp).background(colors[i % colors.size], CircleShape))
+                Text(trend.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(fmt.format(trend.latest), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                val gap = trend.latest - lowest
+                Text(
+                    if (gap < 0.005) "lowest" else "+${fmt.format(gap)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (gap < 0.005) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(64.dp),
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+        if (targetPrice != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(width = 10.dp, height = 2.dp).background(MaterialTheme.colorScheme.onSurfaceVariant))
+                Text("Your target", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(fmt.format(targetPrice), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(64.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -1093,20 +1304,40 @@ private fun WatchedPagesList(
 private fun ResearchPricesSection(
     uiState: ProductDetailUiState,
     onResearch: () -> Unit,
-    onDeepResearch: () -> Unit,
+    onAiReview: (Boolean) -> Unit,
     onOpen: (ResearchTab) -> Unit,
     onWatch: (ResearchTab) -> Unit,
     onStopWatching: (String) -> Unit,
     onShareDetails: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
-            Text(if (uiState.isResearching) "Reading pages…" else "Research prices on other pages")
+        // One button (Rich, Dec 31): whether the AI checks the pages is a switch beside it, with its cost.
+        Button(onClick = onResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
+            Text(if (uiState.isResearching) "Researching…" else "Research prices")
         }
         if (uiState.canDeepResearch) {
-            OutlinedButton(onClick = onDeepResearch, enabled = !uiState.isResearching, modifier = Modifier.fillMaxWidth()) {
-                Text("Deep research with AI (your OpenAI key, about 6¢ at most)")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("AI review", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "The AI searches the stores and checks each page is this item. About 1¢ of OpenAI credit a run, 6¢ at most, plus any searches it runs." +
+                            uiState.lastAiCostUsd?.let { " Your last run cost ${costLabel(it)}." }.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = uiState.aiReview, onCheckedChange = onAiReview, enabled = !uiState.isResearching)
             }
+        } else {
+            Text(
+                "Research reads every store page a search turns up. Add your OpenAI key in AI settings to have the AI check each page is this item.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         WatchedPagesList(
             pages = uiState.offers.filter { it.source == PAGE_SOURCE && it.url in uiState.watchedPages },
@@ -1124,6 +1355,7 @@ private fun ResearchPricesSection(
             label = { tab ->
                 when (tab.state) {
                     ResearchTabState.ADDED -> "Watching · $%.2f".format(tab.price ?: 0.0)
+                    ResearchTabState.NOT_USED -> "Check: ${tab.note ?: "not counted"} · $%.2f".format(tab.price ?: 0.0)
                     else -> researchTabLabel(tab)
                 }
             },

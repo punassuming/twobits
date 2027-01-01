@@ -4,9 +4,35 @@
 
 ### Features
 
+**AI review** — Deep research, renamed and on by default:
+* a line under Research price says whether it will run
+* the line also says what it costs
+
+**Photo cropping** — crop any item photo to frame just the item:
+* Crop from the camera's photo strip or the item's photo viewer
+* free or square frame, and Full photo puts the original back
+* cropped photos are what the AI analyses and what listings show
+
+**Tell me more** — chat about an item to fill in its details:
+* say what you know, like the model, size or wear
+* every field and listing it touches is updated, with Undo
+* flags price research that's out of date after a model change
+
+**Research list** — folds as listings are read:
+* a progress bar and only the pages still being read
+* read pages move into Found, Not this item and Couldn't read
+* one group shows at a time
+
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; Shelf Snap is otherwise unchanged
+
+* the shared research list can show used finds in a group of their own, for PriceDrop; Shelf Snap's list is unchanged
+
 ### Fixes
+
+* a listing found by two searches counts once more often: more tracking tags come off its link
+* the shared page reader also reads a page's product category and codes; Shelf Snap doesn't use them yet
 
 ## 1.35.5 (2026-12-30)
 

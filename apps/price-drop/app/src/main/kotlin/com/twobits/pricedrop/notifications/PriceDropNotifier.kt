@@ -110,7 +110,7 @@ class PriceDropNotifier
             isCoupon: Boolean,
         ): Int =
             when {
-                type == TYPE_TARGET_HIT -> Color.parseColor("#88D7A8")
+                type == TYPE_TARGET_HIT || type == TYPE_USED_DEAL -> Color.parseColor("#88D7A8")
                 isCoupon || type == TYPE_COUPON_FOUND -> Color.parseColor("#FFD580")
                 type == TYPE_BIG_DROP -> Color.parseColor("#FF8066")
                 type == TYPE_PROVIDER_ERROR -> Color.parseColor("#FF8A80")
@@ -123,6 +123,7 @@ class PriceDropNotifier
         ): String =
             when {
                 type == TYPE_TARGET_HIT -> "Below target price"
+                type == TYPE_USED_DEAL -> "Used deal"
                 isCoupon || type == TYPE_COUPON_FOUND -> "Coupon may apply"
                 type == TYPE_BIG_DROP -> "Big price drop"
                 type == TYPE_PROVIDER_ERROR -> "Provider needs attention"
@@ -138,6 +139,10 @@ class PriceDropNotifier
                 drop.type == TYPE_TARGET_HIT && drop.newPrice != null && drop.oldPrice != null -> {
                     val savings = fmt.format(drop.oldPrice - drop.newPrice)
                     "$name is now ${fmt.format(drop.newPrice)} — $savings below your target"
+                }
+
+                drop.type == TYPE_USED_DEAL && drop.newPrice != null -> {
+                    "$name is ${fmt.format(drop.newPrice)} used at ${drop.retailer.ifBlank { "a marketplace" }}"
                 }
 
                 drop.type == TYPE_BIG_DROP && drop.newPrice != null && drop.oldPrice != null && drop.oldPrice > 0.0 -> {
@@ -162,6 +167,7 @@ class PriceDropNotifier
         private fun subTextFor(drop: Drop): String =
             when {
                 drop.type == TYPE_TARGET_HIT -> "Tap to view deal"
+                drop.type == TYPE_USED_DEAL && drop.oldPrice != null -> "Your used target is ${fmt.format(drop.oldPrice)}"
                 drop.type == TYPE_BIG_DROP && drop.oldPrice != null -> "Down from ${fmt.format(drop.oldPrice)}"
                 drop.couponCode.isNotBlank() -> "Unverified · test before relying on it"
                 drop.type == TYPE_PROVIDER_ERROR -> "Check Settings → Providers"
@@ -213,6 +219,9 @@ class PriceDropNotifier
             const val EXTRA_PRODUCT_ID = "product_id"
 
             const val TYPE_TARGET_HIT = "target_hit"
+
+            /** A used listing at or under the item's used target (Dec 30 plan: opt-in used alerts). */
+            const val TYPE_USED_DEAL = "used_deal"
             const val TYPE_BIG_DROP = "big_drop"
             const val TYPE_COUPON_FOUND = "coupon_found"
             const val TYPE_PROVIDER_ERROR = "provider_error"

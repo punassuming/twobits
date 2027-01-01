@@ -24,6 +24,10 @@ sealed class Screen(
         fun createRoute(itemId: Long) = "listing_summary/$itemId"
     }
 
+    data object ItemChat : Screen("item_chat/{itemId}") {
+        fun createRoute(itemId: Long) = "item_chat/$itemId"
+    }
+
     data object Pro : Screen("pro")
 
     data object Summary : Screen("summary")

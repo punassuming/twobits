@@ -1,5 +1,8 @@
 package com.twobits.pricedrop.ui.product
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twobits.pricedrop.data.model.Activity
@@ -8,6 +11,7 @@ import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.Drop
 import com.twobits.pricedrop.data.model.Offer
 import com.twobits.pricedrop.data.model.PriceEvent
+import com.twobits.pricedrop.data.model.PriceObservationEntity
 import com.twobits.pricedrop.data.model.SourceState
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.DropsRepository
@@ -18,13 +22,17 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchRunStore
+import com.twobits.pricedrop.data.research.conditionOf
+import com.twobits.pricedrop.data.research.pageVerdict
 import com.twobits.pricedrop.data.research.storePageUrl
-import com.twobits.pricedrop.data.research.titleIsAboutProduct
 import com.twobits.pricedrop.data.research.usdPrice
+import com.twobits.pricedrop.data.research.wordsOf
+import com.twobits.pricedrop.data.settings.SettingsPrefs
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.isSecondHand
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +44,8 @@ import javax.inject.Inject
 data class ProductDetailUiState(
     val product: WatchedProduct? = null,
     val priceHistory: List<PriceEvent> = emptyList(),
+    /** Every per-store reading, for a price line per tracked store (Rich, Dec 31). */
+    val storeHistory: List<PriceObservationEntity> = emptyList(),
     val drops: List<Drop> = emptyList(),
     val coupons: List<Coupon> = emptyList(),
     val offers: List<Offer> = emptyList(),
@@ -52,6 +62,10 @@ data class ProductDetailUiState(
     val researchMessage: String? = null,
     /** True when Deep research can run: your own OpenAI key is set. */
     val canDeepResearch: Boolean = false,
+    /** Research has the AI check each page, when it can (Rich, Dec 31: one button, on by default). */
+    val aiReview: Boolean = true,
+    /** What the last research with AI review cost, by the app's own prices; null before one ran. */
+    val lastAiCostUsd: Double? = null,
     /** True when a research run is saved for this product, so its details can be shared. */
     val hasResearchRun: Boolean = false,
     /** Found sources you hadn't seen when they arrived on this screen: marked New until you leave. */
@@ -101,15 +115,29 @@ internal fun researchTabFor(
             ?.substringBefore(" | ")
             ?.trim()
             .orEmpty()
-    // A priced page about another product is set aside, not offered or counted: Rich's AirPods
-    // research offered three RIDGID tool-bag pages (Dec 29).
-    if (price != null && !watched && product != null && !titleIsAboutProduct(title, product)) {
-        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = "another product")
+    // A priced page that isn't this item is set aside, not offered or counted, judged by the page's
+    // own codes first, then its title (Rich, Dec 31). It can still be added with +.
+    val verdict = if (price != null && !watched && product != null) pageVerdict(title, page.data, product) else null
+    val condition = conditionOf(url, page.data, title)
+    if (verdict != null && !verdict.isProduct) {
+        return ResearchTab(
+            url,
+            siteName(url),
+            title = title,
+            state = ResearchTabState.SET_ASIDE,
+            price = price,
+            note = verdict.reason,
+            canAdd = true,
+            category = page.data?.category,
+            condition = condition,
+        )
     }
     return ResearchTab(
         url = url,
         marketplace = siteName(url),
         title = title,
+        category = page.data?.category,
+        condition = condition,
         state =
             if (watched) {
                 ResearchTabState.ADDED
@@ -124,6 +152,72 @@ internal fun researchTabFor(
     )
 }
 
+/** Below this share of the middle price, a page's price is far enough off to check. */
+private const val OUTLIER_SHARE = 0.4
+
+/** It takes this many priced pages to know what the middle price is. */
+private const val MIN_PRICES_FOR_OUTLIERS = 3
+
+/**
+ * Pages priced far below the others are held back for you to check rather than counted (Rich,
+ * Dec 31): a part, a case or a listing for something else often costs a fraction of the item.
+ * They stay under Found, marked, and + still adds one.
+ */
+internal fun flagPriceOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
+    // New and used prices are compared within their own group: a used price is lower by nature.
+    val middles =
+        tabs
+            .filter { it.state == ResearchTabState.PRICED && it.price != null }
+            .groupBy { isSecondHand(it.condition) }
+            .mapValues { (_, group) -> group.mapNotNull { it.price }.sorted() }
+            .filterValues { it.size >= MIN_PRICES_FOR_OUTLIERS }
+            .mapValues { (_, prices) -> prices[prices.size / 2] }
+    if (middles.isEmpty()) return tabs
+    return tabs.map { tab ->
+        val price = tab.price
+        val middle = middles[isSecondHand(tab.condition)]
+        if (tab.state == ResearchTabState.PRICED && price != null && middle != null && price < middle * OUTLIER_SHARE) {
+            tab.copy(state = ResearchTabState.NOT_USED, note = "far below the other stores: check it's this item", canAdd = true)
+        } else {
+            tab
+        }
+    }
+}
+
+/**
+ * Pages filed under another kind of product than the other stores file the item under are set
+ * aside (Rich, Dec 31: tell an accessory by what it is): when more than half the priced pages'
+ * categories share a word, a priced page whose category has none of those words ("Replacement
+ * Ear Pads" among "Headphones") is held back with its reason. "Headphone Cases" shares one, so
+ * only a wholly different kind goes; the other checks catch the rest.
+ */
+internal fun flagCategoryOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
+    fun words(category: String) = wordsOf(category).toSet()
+    val priced = tabs.filter { it.state == ResearchTabState.PRICED && !it.category.isNullOrBlank() }
+    // The words most stores' categories share ("headphone"), when more than half share one.
+    val counts = priced.flatMap { words(it.category!!) }.groupingBy { it }.eachCount()
+    val common = counts.filter { (_, n) -> n >= MIN_SAME_CATEGORY && n * 2 > priced.size }.keys
+    if (common.isEmpty()) return tabs
+    val usual = priced.first { tab -> words(tab.category!!).any { it in common } }.category
+    return tabs.map { tab ->
+        val category = tab.category
+        if (tab.state == ResearchTabState.PRICED && !category.isNullOrBlank() && words(category).none { it in common }) {
+            tab.copy(state = ResearchTabState.SET_ASIDE, note = "listed under $category, not $usual like the other stores", canAdd = true)
+        } else {
+            tab
+        }
+    }
+}
+
+/** It takes this many priced pages in one category to say what kind of product the item is. */
+private const val MIN_SAME_CATEGORY = 2
+
+/** A run's cost in cents, to a tenth of a cent below 10¢: "0.8¢", "2¢". */
+internal fun costLabel(usd: Double): String {
+    val cents = usd * 100
+    return if (cents < 10) "%.1f¢".format(java.util.Locale.US, cents).replace(".0¢", "¢") else "${cents.toInt()}¢"
+}
+
 /** What the tray says while the app's browser reads pages it doesn't show. */
 internal fun readingMessage(pages: Int): String = "Reading ${if (pages == 1) "1 page" else "$pages pages"} in the app's browser, out of sight. Tap a page to see it."
 
@@ -136,8 +230,10 @@ internal fun researchSummary(
     saved: Int = 0,
 ): String {
     val priced = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE }
+    val used = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE && isSecondHand(it.condition) }
     val other = tabs.count { it.state == ResearchTabState.SET_ASIDE }
-    val head = "$priced of ${tabs.size} pages showed this product's price."
+    val usedPart = if (used == 0) "" else ", $used of them used or refurbished"
+    val head = "$priced of ${tabs.size} pages showed this product's price$usedPart."
     val withOther = if (other == 0) head else "$head ${if (other == 1) "1 page was" else "$other pages were"} another product."
     return withOther + savedLine(saved)
 }
@@ -186,6 +282,7 @@ class ProductDetailViewModel
         private val pageReader: PagePriceReader,
         private val researchAgent: PriceResearchAgent,
         private val researchRuns: ResearchRunStore,
+        private val dataStore: DataStore<Preferences>,
     ) : ViewModel() {
         private val _product = MutableStateFlow<WatchedProduct?>(null)
         val product: StateFlow<WatchedProduct?> = _product
@@ -194,6 +291,9 @@ class ProductDetailViewModel
         val uiState: StateFlow<ProductDetailUiState> = _uiState
 
         fun load(productId: Long) {
+            viewModelScope.launch {
+                dataStore.data.collect { prefs -> _uiState.update { it.copy(aiReview = prefs[SettingsPrefs.AI_REVIEW] ?: true) } }
+            }
             viewModelScope.launch {
                 val canRun = runCatching { researchAgent.canRun() }.getOrDefault(false)
                 val hasRun = runCatching { researchRuns.hasRun(productId) }.getOrDefault(false)
@@ -209,6 +309,11 @@ class ProductDetailViewModel
                             priceHistory = history,
                             isLoading = false,
                         )
+                }
+            }
+            viewModelScope.launch {
+                watchlistRepo.observeStoreHistory(productId).collect { rows ->
+                    _uiState.update { it.copy(storeHistory = rows) }
                 }
             }
             viewModelScope.launch {
@@ -276,6 +381,20 @@ class ProductDetailViewModel
             }
         }
 
+        fun setAiReview(on: Boolean) {
+            viewModelScope.launch { dataStore.edit { it[SettingsPrefs.AI_REVIEW] = on } }
+        }
+
+        /**
+         * The one Research button (Rich, Dec 31): with your OpenAI key and AI review on, the AI
+         * searches the stores and checks each page is this item; otherwise every page a search
+         * turns up is read and priced as it is.
+         */
+        fun research(productId: Long) {
+            val state = _uiState.value
+            if (state.canDeepResearch && state.aiReview) deepResearch(productId) else researchPrices(productId)
+        }
+
         /**
          * Opens the pages that may show this product's price in the hidden browser and shows each
          * in the research tray, with the price it shows; any priced page can then be watched
@@ -313,7 +432,8 @@ class ProductDetailViewModel
                             }
                         }
                     }
-                    val tabs = _uiState.value.researchTabs
+                    val tabs = flagPriceOutliers(flagCategoryOutliers(_uiState.value.researchTabs))
+                    _uiState.update { it.copy(researchTabs = tabs) }
                     val saved = runCatching { watchlistRepo.recordResearchPrices(productId, researchFinds(tabs), log) }.getOrDefault(0)
                     val message = researchSummary(tabs, saved)
                     _uiState.update { it.copy(researchMessage = message) }
@@ -335,7 +455,7 @@ class ProductDetailViewModel
                 _uiState.update {
                     it.copy(
                         isResearching = true,
-                        researchMessage = "Deep research searches the stores and reads pages in the app's browser, out of sight. Each page shows below as it's read.",
+                        researchMessage = "The AI searches the stores and checks each page in the app's browser, out of sight. Each page shows below as it's read.",
                         researchTabs = emptyList(),
                     )
                 }
@@ -351,15 +471,16 @@ class ProductDetailViewModel
                             onPageRead = { read -> researchRuns.pageRead(log, read.url, read.startMs, read.endMs, read.page, read.tab) },
                         )
                     val saved = runCatching { watchlistRepo.recordResearchPrices(productId, outcome.matches, log) }.getOrDefault(0)
-                    val message = outcome.message + savedLine(saved)
-                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = message) }
+                    val cost = outcome.costUsd?.let { " AI review cost about ${costLabel(it)}." }.orEmpty()
+                    val message = outcome.message + savedLine(saved) + cost
+                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = message, lastAiCostUsd = outcome.costUsd ?: it.lastAiCostUsd) }
                     saveRun(productId, log, message, outcome.tabs)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
-                    val message = "Deep research failed: ${e.message ?: e.javaClass.simpleName}"
+                    val message = "Research with AI review failed: ${e.message ?: e.javaClass.simpleName}"
                     _uiState.update { it.copy(researchMessage = message) }
                     saveRun(productId, log, message, _uiState.value.researchTabs)
                 } finally {
@@ -392,7 +513,7 @@ class ProductDetailViewModel
             tab: ResearchTab,
         ) {
             val price = tab.price?.takeIf { tab.canAdd } ?: return
-            watch(productId, tab.url, price)
+            watch(productId, tab.url, price, tab.condition ?: CONDITION_NEW)
         }
 
         /** Stops reading one watched page; with none left, checks search the stores again. */
@@ -432,16 +553,17 @@ class ProductDetailViewModel
                 _uiState.update { it.copy(researchMessage = "This page shows no price in US dollars to watch.") }
                 return
             }
-            watch(productId, url, price)
+            watch(productId, url, price, conditionOf(url, data))
         }
 
         private fun watch(
             productId: Long,
             url: String,
             price: Double,
+            condition: String = CONDITION_NEW,
         ) {
             viewModelScope.launch {
-                watchlistRepo.watchPage(productId, url, price)
+                watchlistRepo.watchPage(productId, url, price, condition)
                 val updated = watchlistRepo.getById(productId)
                 val watched = watchlistRepo.watchedPages(productId)
                 _product.value = updated
@@ -476,7 +598,7 @@ class ProductDetailViewModel
             offer: Offer,
         ) {
             val url = storePageUrl(offer.url)
-            watch(productId, url, offer.effectivePrice)
+            watch(productId, url, offer.effectivePrice, offer.condition)
         }
 
         /** Hides a source and never offers it again for this product. */
@@ -510,6 +632,24 @@ class ProductDetailViewModel
             description: String,
         ) {
             viewModelScope.launch { watchlistRepo.addManualCoupon(productId, code, description) }
+        }
+
+        /**
+         * "Tell me about used deals" for this item, with the used price to be told about (Dec 30
+         * decision: used prices alert only when you switch this on). The checks then search the used
+         * marketplaces about once a day.
+         */
+        fun setUsedAlerts(
+            productId: Long,
+            on: Boolean,
+            target: Double,
+        ) {
+            viewModelScope.launch {
+                watchlistRepo.setUsedAlerts(productId, on, target)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.update { it.copy(product = updated) }
+            }
         }
 
         fun updateTargetPrice(

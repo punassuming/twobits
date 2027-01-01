@@ -1,9 +1,12 @@
 package com.twobits.pricedrop.ui.search
 
+import com.twobits.pricedrop.data.model.CONDITION_NEW
 import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.repository.PickedSource
+import com.twobits.pricedrop.ui.product.storeKey
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.isSecondHand
 
 /** How many new sellers start ticked: the cheapest that showed a price (Dec 30 decision). */
 internal const val DEFAULT_TICKS = 3
@@ -34,13 +37,27 @@ data class SourcePick(
     val touched: Boolean = false,
     val pastedUrl: String? = null,
     val message: String? = null,
+    /**
+     * Stores you ticked in the search results whose page the search didn't give, by store key:
+     * the cheapest priced page found for each is ticked once read (Codex on #275).
+     */
+    val wantedStores: Set<String> = emptySet(),
+    /**
+     * Pages you ticked in the search results that haven't been read yet: each is ticked once its
+     * page shows this item's price, never before, so nothing unread can be tracked (Codex on #275).
+     */
+    val wantedUrls: Set<String> = emptySet(),
 ) {
     val reading: Boolean get() = searching || rows.any { it.tab.state == ResearchTabState.READING }
     val ticked: List<PickRow> get() = rows.filter { it.ticked }
 
-    /** Rows that sell this item, cheapest page price first; rows still reading or unpriced follow. */
+    /** Rows that sell this item new, cheapest page price first; rows still reading or unpriced follow. */
     val sellers: List<PickRow>
-        get() = rows.filter { it.tab.state != ResearchTabState.SET_ASIDE }.sortedWith(sellerOrder)
+        get() = rows.filter { it.tab.state != ResearchTabState.SET_ASIDE && !isSecondHand(it.tab.condition) }.sortedWith(sellerOrder)
+
+    /** Used, refurbished and open box rows for this item, in a group of their own, cheapest first. */
+    val usedSellers: List<PickRow>
+        get() = rows.filter { it.tab.state != ResearchTabState.SET_ASIDE && isSecondHand(it.tab.condition) }.sortedWith(sellerOrder)
 
     /** Pages for other products, accessories or bundles, each with its reason. */
     val setAside: List<PickRow> get() = rows.filter { it.tab.state == ResearchTabState.SET_ASIDE }
@@ -69,8 +86,9 @@ internal fun SourcePick.canTick(row: PickRow): Boolean = row.url == pastedUrl ||
  */
 internal fun defaultTicks(pick: SourcePick): Set<String> {
     pick.pastedUrl?.let { return setOf(it) }
+    // Used rows start unticked (Dec 30 plan, section 2).
     return pick.rows
-        .filter { it.tab.state == ResearchTabState.PRICED && it.tab.price != null }
+        .filter { it.tab.state == ResearchTabState.PRICED && it.tab.price != null && !isSecondHand(it.tab.condition) }
         .sortedBy { it.tab.price }
         .distinctBy { it.tab.marketplace }
         .take(DEFAULT_TICKS)
@@ -120,19 +138,55 @@ internal fun withRead(
             if (row.url != tab.url) return@map row
             val read = row.copy(tab = tab)
             // A page that turned out to be another product, or showed no price, can't stay ticked.
-            read.copy(ticked = row.ticked && pick.canTick(read))
+            read.copy(ticked = (row.ticked || row.url in pick.wantedUrls) && pick.canTick(read))
         }
-    return withDefaultTicks(pick.copy(rows = rows))
+    return withWantedStores(withDefaultTicks(pick.copy(rows = rows, wantedUrls = pick.wantedUrls - tab.url)))
+}
+
+/**
+ * Ticks the cheapest priced page of each store you asked for that has no ticked page yet, once
+ * the store search is done and none of that store's pages is still being read.
+ */
+internal fun withWantedStores(pick: SourcePick): SourcePick {
+    if (pick.wantedStores.isEmpty() || pick.searching) return pick
+    val tickedStores = pick.ticked.map { storeKey(it.tab.marketplace) }.toSet()
+    val stillReading =
+        pick.rows
+            .filter { it.tab.state == ResearchTabState.READING }
+            .map { storeKey(it.tab.marketplace) }
+            .toSet()
+    val toTick =
+        pick.wantedStores
+            .filter { it !in tickedStores && it !in stillReading }
+            .mapNotNull { store ->
+                pick.rows
+                    .filter { storeKey(it.tab.marketplace) == store && pick.canTick(it) }
+                    .minByOrNull { it.tab.price ?: Double.MAX_VALUE }
+                    ?.url
+            }.toSet()
+    if (toTick.isEmpty()) return pick
+    // Each store is ticked once; if you then untick its page, it stays unticked (Codex on #275).
+    val done =
+        pick.rows
+            .filter { it.url in toTick }
+            .map { storeKey(it.tab.marketplace) }
+            .toSet()
+    return pick.copy(
+        rows = pick.rows.map { if (it.url in toTick) it.copy(ticked = true) else it },
+        wantedStores = pick.wantedStores - done,
+    )
 }
 
 /** The ticked pages to pin, each with the price its page showed (0 when none). */
-internal fun pinnedSources(pick: SourcePick): List<PickedSource> = pick.ticked.map { PickedSource(it.url, it.tab.price ?: 0.0) }
+internal fun pinnedSources(pick: SourcePick): List<PickedSource> = pick.ticked.map { it.picked() }
 
 /** The other pages that showed this item's price, saved as found sources to pin later. */
 internal fun foundSources(pick: SourcePick): List<PickedSource> =
     pick.rows
         .filter { !it.ticked && it.tab.state == ResearchTabState.PRICED && it.tab.price != null }
-        .map { PickedSource(it.url, it.tab.price ?: 0.0) }
+        .map { it.picked() }
+
+private fun PickRow.picked() = PickedSource(url, tab.price ?: 0.0, tab.condition ?: CONDITION_NEW)
 
 /** The screen's progress line: "Model MFHP4LL/A · read 14 of 18 pages". */
 internal fun pickProgress(pick: SourcePick): String {

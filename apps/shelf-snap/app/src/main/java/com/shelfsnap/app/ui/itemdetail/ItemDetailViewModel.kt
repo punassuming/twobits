@@ -2,6 +2,7 @@ package com.shelfsnap.app.ui.itemdetail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shelfsnap.app.data.chat.ItemChatStore
 import com.shelfsnap.app.data.listing.ListingCopy
 import com.shelfsnap.app.data.listing.ListingCopyGenerator
 import com.shelfsnap.app.data.model.Condition
@@ -23,6 +24,7 @@ import com.shelfsnap.app.data.remote.researchExportJson
 import com.shelfsnap.app.data.remote.search.ResearchTabSession
 import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
+import com.shelfsnap.app.util.PhotoCropper
 import com.twobits.debuglog.DebugLogStore
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.ResearchTab
@@ -58,6 +60,8 @@ data class ItemDetailUiState(
     val isLoading: Boolean = true,
     val isAnalysing: Boolean = false,
     val isResearching: Boolean = false,
+    /** Research has the AI check each listing (AI settings; on by default since Dec 31). */
+    val aiReview: Boolean = true,
     val isCrossListing: Boolean = false,
     val isSaved: Boolean = false,
     /** Set when Save draft or Confirm finishes; the screen reports it once and clears it. */
@@ -95,6 +99,8 @@ data class ItemDetailUiState(
     val visionSource: String = "byok",
     val overrideVisionModel: VisionModel? = null,
     val lastAnalysisModel: VisionModel? = null,
+    /** True once edits are saved and the item chat can open; the screen navigates and clears it. */
+    val openChat: Boolean = false,
 )
 
 @HiltViewModel
@@ -105,6 +111,7 @@ class ItemDetailViewModel
         private val marketResearchProgressTracker: MarketResearchProgressTracker,
         private val researchTabTracker: ResearchTabTracker,
         private val debugLogStore: DebugLogStore,
+        private val chatStore: ItemChatStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(ItemDetailUiState())
 
@@ -116,6 +123,9 @@ class ItemDetailViewModel
         val liveTray: StateFlow<ResearchTabSession?> = researchTabTracker.session
 
         init {
+            viewModelScope.launch {
+                repository.observeAiReviewRuns().collect { on -> _uiState.update { it.copy(aiReview = on) } }
+            }
             // A research run outlives this screen (see researchPrice), so the screen follows the
             // tracker rather than its own coroutine: the spinner shows while this item's run is
             // in flight, and a run that finishes while the screen is open refreshes it.
@@ -633,11 +643,59 @@ class ItemDetailViewModel
             val item = _uiState.value.item ?: return
             viewModelScope.launch {
                 repository.delete(item.id)
+                chatStore.delete(item.id)
                 _uiState.update { it.copy(isDeleted = true) }
             }
         }
 
         fun setPrimaryPhoto(index: Int) = _uiState.update { it.copy(editPrimaryPhotoIndex = index) }
+
+        /**
+         * Puts a cropped photo (or, after Full photo, the original) in place of the photo at
+         * [index] and saves only the photo list, so unsaved field edits stay as they are. The
+         * crop it replaces is deleted; an original photo never is.
+         */
+        fun replacePhoto(
+            index: Int,
+            newPath: String,
+        ) {
+            val item = _uiState.value.item ?: return
+            val old = item.photoPaths.getOrNull(index) ?: return
+            if (old == newPath) return
+            viewModelScope.launch {
+                val saved = repository.getById(item.id) ?: item
+                val photos = saved.photoPaths.toMutableList()
+                val at = photos.indexOf(old).takeIf { it >= 0 } ?: index.coerceAtMost(photos.lastIndex)
+                if (at < 0) return@launch
+                photos[at] = newPath
+                repository.update(saved.copy(photoPaths = photos, updatedAt = System.currentTimeMillis()))
+                _uiState.update { state ->
+                    state.copy(item = state.item?.let { cur -> cur.copy(photoPaths = cur.photoPaths.map { if (it == old) newPath else it }) })
+                }
+                withContext(Dispatchers.IO) { PhotoCropper.deleteIfCrop(old) }
+            }
+        }
+
+        /** Saves the fields as they are (keeping draft or confirmed) so the item chat starts from them. */
+        fun openChat() {
+            val edited = currentEditedItem() ?: return
+            viewModelScope.launch {
+                val updated = edited.copy(updatedAt = System.currentTimeMillis())
+                repository.update(updated)
+                _uiState.update { it.copy(item = updated, openChat = true) }
+            }
+        }
+
+        fun chatOpened() = _uiState.update { it.copy(openChat = false) }
+
+        /** Reads the item again after the chat changed it, so the fields show what the chat wrote. */
+        fun reload() {
+            val id = _uiState.value.item?.id ?: return
+            viewModelScope.launch {
+                val item = repository.getById(id) ?: return@launch
+                _uiState.update { it.copyFromItem(item) }
+            }
+        }
 
         fun openPhotoViewer(index: Int) = _uiState.update { it.copy(showPhotoViewer = true, viewerPhotoIndex = index) }
 

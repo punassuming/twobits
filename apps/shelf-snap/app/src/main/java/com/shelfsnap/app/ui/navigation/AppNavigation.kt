@@ -21,6 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shelfsnap.app.data.remote.ResearchProgress
 import com.shelfsnap.app.ui.camera.CameraScreen
+import com.shelfsnap.app.ui.chat.ItemChatScreen
 import com.shelfsnap.app.ui.components.LocalAnalysisProgressViewModel
 import com.shelfsnap.app.ui.components.MarketResearchProgressViewModel
 import com.shelfsnap.app.ui.inventory.InventoryScreen
@@ -219,6 +220,9 @@ fun AppNavigation(
                     val openListTab by backStackEntry.savedStateHandle
                         .getStateFlow("open_list_tab", false)
                         .collectAsState()
+                    val chatChangedItem by backStackEntry.savedStateHandle
+                        .getStateFlow(ITEM_CHAT_CHANGED, false)
+                        .collectAsState()
                     ItemDetailScreen(
                         itemId = itemId,
                         onBack = { navController.popBackStack() },
@@ -236,6 +240,30 @@ fun AppNavigation(
                         },
                         openListTabRequested = openListTab,
                         onOpenListTabConsumed = { backStackEntry.savedStateHandle["open_list_tab"] = false },
+                        onOpenChat = { navController.navigate(Screen.ItemChat.createRoute(itemId)) },
+                        chatChangedItem = chatChangedItem,
+                        onChatChangeConsumed = { backStackEntry.savedStateHandle[ITEM_CHAT_CHANGED] = false },
+                    )
+                }
+
+                composable(
+                    route = Screen.ItemChat.route,
+                    arguments = listOf(navArgument("itemId") { type = NavType.LongType }),
+                ) { backStackEntry ->
+                    val itemId = backStackEntry.arguments?.getLong("itemId") ?: -1L
+                    ItemChatScreen(
+                        itemId = itemId,
+                        onBack = { changed ->
+                            if (changed) {
+                                navController.previousBackStackEntry?.savedStateHandle?.set(ITEM_CHAT_CHANGED, true)
+                            }
+                            navController.popBackStack()
+                        },
+                        onResearchAgain = {
+                            navController.previousBackStackEntry?.savedStateHandle?.set(ITEM_CHAT_CHANGED, true)
+                            navController.popBackStack()
+                            navController.navigate(Screen.MarketResearch.createRoute(itemId))
+                        },
                     )
                 }
 
@@ -351,3 +379,6 @@ private fun ResearchProgress.countsLabel(): String =
         if (resultsFound > 0) add("$resultsFound found")
         if (pagesTarget > 0) add("$pagesConfirmed/$pagesTarget verified")
     }.joinToString(" · ")
+
+/** Set on the item screen's back stack entry when the item chat changed the item. */
+private const val ITEM_CHAT_CHANGED = "item_chat_changed"

@@ -37,6 +37,29 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun theItemsOwnCodesComeFromItsListingData() {
+        val ld =
+            """{"@type":"Product","name":"Sony WH-1000XM6","gtin12":"027242934507","mpn":"WH1000XM6/B","sku":6505727,
+              "model":{"@type":"ProductModel","name":"WH-1000XM6"},"offers":{"@type":"Offer","price":"429.99","priceCurrency":"USD"}}"""
+        val data = parseListingPage(page(jsonld = listOf(ld)))
+        assertEquals("027242934507", data.gtin)
+        assertEquals("WH1000XM6/B", data.mpn)
+        assertEquals("WH-1000XM6", data.model)
+        assertEquals("6505727", data.sku)
+    }
+
+    @Test
+    fun theKindOfProductComesFromItsCategoryOrBreadcrumbs() {
+        val product = """{"@type":"Product","name":"Case","category":"Electronics > Audio > Headphone Cases"}"""
+        assertEquals("Headphone Cases", parseListingPage(page(jsonld = listOf(product))).category)
+        val crumbs =
+            """{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Audio"},
+              {"@type":"ListItem","position":2,"item":{"name":"Headphones"}},{"@type":"ListItem","position":3,"name":"Sony WH-1000XM6"}]}"""
+        val ld = """{"@type":"Product","name":"Sony WH-1000XM6"}"""
+        assertEquals("Headphones", parseListingPage(page(jsonld = listOf(ld, crumbs))).category)
+    }
+
+    @Test
     fun pageDataPriceWinsOverTheShownPrice() {
         val ld = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","price":"18.00","priceCurrency":"USD"}}"""
         val data = parseListingPage(page(jsonld = listOf(ld), shown = "50.00"))

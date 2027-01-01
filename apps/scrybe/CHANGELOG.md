@@ -6,7 +6,22 @@
 
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; Scrybe is otherwise unchanged
+
+**Speakers** — told apart by voice for every recording:
+* the voice step runs on the phone, whatever does the transcript
+* before, it ran only with AI set to Local
+
+**Transcript** — split between speakers by word timing:
+* each word goes to whoever was speaking then
+* falls back to splitting by position without word times
+
+* the shared research list, page reader and link cleaning used by PriceDrop and Shelf Snap changed; Scrybe is unchanged
+* the shared research list can show used finds in a group of their own, for PriceDrop; Scrybe is unchanged
+
 ### Fixes
+
+* the split between speakers picks up again after a stretch the transcript left out
 
 ## 1.56.4 (2026-12-30)
 

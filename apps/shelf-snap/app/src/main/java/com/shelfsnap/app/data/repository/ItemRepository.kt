@@ -62,7 +62,7 @@ class ItemRepository
         private val crypto: CredentialCrypto,
     ) {
         companion object {
-            private const val WORKER_BASE = "https://api.twobits.app"
+            const val WORKER_BASE = "https://api.twobits.app"
             private val KEY_API_KEY = stringPreferencesKey("openai_api_key")
             private val KEY_SEARCH_PROVIDER = stringPreferencesKey("search_provider")
             private val KEY_SEARCH_API_KEY = stringPreferencesKey("search_api_key") // legacy — migration fallback for Jina
@@ -691,13 +691,20 @@ class ItemRepository
         }
 
         /**
-         * Deep research (beta): the tool-using price agent instead of the one-step estimate, for
-         * own-key and Pro market research. Off by default until it beats the standard pipeline on
-         * the evaluation set.
+         * AI review (Deep research): the tool-using price agent instead of the one-step estimate,
+         * for own-key and Pro market research. On unless you turn it off (Rich, Dec 31: the
+         * default when it costs little more).
          */
-        fun observeDeepResearch(): Flow<Boolean> = dataStore.data.map { it[KEY_DEEP_RESEARCH] ?: false }
+        fun observeDeepResearch(): Flow<Boolean> = dataStore.data.map { it[KEY_DEEP_RESEARCH] ?: true }
 
-        suspend fun getDeepResearch(): Boolean = dataStore.data.firstOrNull()?.get(KEY_DEEP_RESEARCH) ?: false
+        /** True when the next research will have the AI check each listing: on, with Pro or your own key. */
+        fun observeAiReviewRuns(): Flow<Boolean> =
+            dataStore.data.map { prefs ->
+                val mode = executionModeFromSourceKey(prefs[KEY_TEXT_SOURCE] ?: "byok")
+                (prefs[KEY_DEEP_RESEARCH] ?: true) && (mode == ExecutionMode.PRO || mode == ExecutionMode.BYOK)
+            }
+
+        suspend fun getDeepResearch(): Boolean = dataStore.data.firstOrNull()?.get(KEY_DEEP_RESEARCH) ?: true
 
         suspend fun saveDeepResearch(enabled: Boolean) {
             dataStore.edit { it[KEY_DEEP_RESEARCH] = enabled }

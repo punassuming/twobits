@@ -132,6 +132,12 @@ fun MarketTab(
                 Text(stringResource(R.string.research_price))
             }
         }
+        // One button; whether the AI checks the listings is said plainly beside it (Rich, Dec 31).
+        Text(
+            text = stringResource(if (uiState.aiReview) R.string.ai_review_on else R.string.ai_review_off),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         if (research.retrievedAt > 0) {
             Text(

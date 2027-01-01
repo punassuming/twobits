@@ -101,6 +101,30 @@ if [[ -n "$STAGED_PRICE_DROP_CODE" && -n "$STAGED_PRICE_DROP_CHANGELOG" ]]; then
 fi
 ok "PriceDrop changelog update check"
 
+# The newer apps (Given, Hoardr, Ruled) follow the same rules, for each app folder that exists.
+for NEW_APP in given hoardr ruled; do
+    NEW_DIR="$REPO_ROOT/apps/$NEW_APP"
+    [[ -d "$NEW_DIR" ]] || continue
+    python3 "$REPO_ROOT/scripts/manage-changelog.py" validate --changelog "$NEW_DIR/CHANGELOG.md" \
+        || fail "apps/$NEW_APP/CHANGELOG.md structure is invalid."
+    NEW_CODE=$(echo "$STAGED_ALL" | grep -E "^apps/$NEW_APP/|^shared/|^\.github/workflows/$NEW_APP-" \
+        | grep -v "^apps/$NEW_APP/CHANGELOG\.md$" || true)
+    NEW_CHANGELOG=$(echo "$STAGED_ALL" | grep -x "apps/$NEW_APP/CHANGELOG.md" || true)
+    if [[ -n "$NEW_CODE" && -z "$NEW_CHANGELOG" ]]; then
+        echo -e "${RED}apps/$NEW_APP/CHANGELOG.md must be updated when $NEW_APP code files change.${NC}" >&2
+        echo "$NEW_CODE" | sed 's/^/  - /' >&2
+        fail "Stage an apps/$NEW_APP/CHANGELOG.md update and re-commit."
+    fi
+    if [[ -n "$NEW_CODE" && -n "$NEW_CHANGELOG" ]]; then
+        python3 "$REPO_ROOT/scripts/manage-changelog.py" \
+            check-staged-unreleased-new --changelog "$NEW_DIR/CHANGELOG.md" \
+            || fail "apps/$NEW_APP/CHANGELOG.md must have new ## Unreleased bullets when $NEW_APP code changes."
+    fi
+    python3 "$REPO_ROOT/scripts/validate-manifests.py" --root "$NEW_DIR" \
+        || fail "apps/$NEW_APP AndroidManifest.xml validation failed."
+    ok "$NEW_APP changelog and manifest"
+done
+
 # ── 2. AndroidManifest.xml files ─────────────────────────────────────────────
 python3 "$REPO_ROOT/scripts/validate-manifests.py" --root "$SCRYBE_DIR" \
     || fail "apps/scrybe AndroidManifest.xml validation failed."
@@ -135,7 +159,7 @@ fi
 
 # Collect staged .kt / .kts files within both app directories.
 STAGED_KT=$(git diff --cached --name-only --diff-filter=ACM \
-    | grep -E "^apps/(scrybe|shelf-snap|price-drop)/.*\.kts?$" || true)
+    | grep -E "^apps/(scrybe|shelf-snap|price-drop|given|hoardr|ruled)/.*\.kts?$" || true)
 
 if [[ -z "$STAGED_KT" ]]; then
     ok "Kotlin formatting (no .kt/.kts files staged)"
