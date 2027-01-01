@@ -1,5 +1,6 @@
 package com.shelfsnap.app.data.chat
 
+import android.content.Context
 import com.google.gson.JsonObject
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.pro.executionModeFromSourceKey
@@ -14,12 +15,16 @@ import com.twobits.agent.ModelAdapter
 import com.twobits.agent.OpenAiResponsesAdapter
 import com.twobits.agent.OpenAiResponsesConfig
 import com.twobits.agent.StopReason
+import com.twobits.agent.TextCompletion
+import com.twobits.agent.TextToolAdapter
 import com.twobits.billing.SubscriptionRepository
 import com.twobits.billing.SubscriptionTier
 import com.twobits.core.pro.ExecutionMode
 import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
+import com.twobits.localai.withLocalLlmEngine
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -27,6 +32,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,6 +45,11 @@ sealed class ItemChatRoute {
 
     data class Pro(
         val appUserId: String,
+    ) : ItemChatRoute()
+
+    /** The downloaded model on the phone, through the shared agent loop's plain-text tool calls. */
+    data class OnDevice(
+        val modelFile: File,
     ) : ItemChatRoute()
 
     data class Unavailable(
@@ -55,6 +66,7 @@ sealed class ItemChatRoute {
 class ItemChatService
     @Inject
     constructor(
+        @ApplicationContext private val context: Context,
         private val repository: ItemRepository,
         private val subscriptionRepository: SubscriptionRepository,
         private val debugLogStore: DebugLogStore,
@@ -75,11 +87,16 @@ class ItemChatService
                     return ItemChatRoute.Pro(subscriptionRepository.getAppUserId())
                 }
             }
+            if (mode == ExecutionMode.LOCAL) {
+                repository.localTextModelFile()?.let { return ItemChatRoute.OnDevice(it) }
+            }
             val key = repository.getApiKey()
             return if (ApiKeyValidator.isValid(key)) {
                 ItemChatRoute.OwnKey(key)
             } else {
-                ItemChatRoute.Unavailable("Add an OpenAI key in AI configuration, or use Shelf Snap Pro, to chat about items.")
+                // No key: a model already on the phone still lets the chat work.
+                repository.localTextModelFile()?.let { ItemChatRoute.OnDevice(it) }
+                    ?: ItemChatRoute.Unavailable("Add an OpenAI key or download an on-device model in AI configuration, or use Shelf Snap Pro, to chat about items.")
             }
         }
 
@@ -93,6 +110,7 @@ class ItemChatService
                 when (val route = route()) {
                     is ItemChatRoute.Unavailable -> return failure(item, route.reason)
                     is ItemChatRoute.OwnKey -> adapterFor(model, "Bearer ${route.apiKey}", OPENAI_BASE, emptyMap()) to OWN_KEY_CAP_USD
+                    is ItemChatRoute.OnDevice -> onDeviceAdapter(route.modelFile) to OWN_KEY_CAP_USD
                     is ItemChatRoute.Pro -> {
                         val auth = "Bearer ${route.appUserId}"
                         val grant = startProRun(auth)
@@ -122,6 +140,47 @@ class ItemChatService
             )
             return result
         }
+
+        /**
+         * The phone's model: it has no tool-call API, so tools go as JSON in plain text
+         * ([TextToolAdapter]). Each turn loads the engine, with a start marker written first, as every
+         * on-device call does, so a native crash still shows in the debug log.
+         */
+        private fun onDeviceAdapter(modelFile: File): ModelAdapter =
+            TextToolAdapter(
+                TextCompletion { system, conversation, _ ->
+                    withContext(Dispatchers.IO) {
+                        debugLogStore.record(
+                            DebugLogEntry(
+                                timestampMs = System.currentTimeMillis(),
+                                type = DebugLogEntryType.AI_CALL,
+                                op = "item-chat-start",
+                                startMarker = true,
+                                endpoint = "on-device",
+                                model = modelFile.name,
+                                requestSummary = "${conversation.length} chars",
+                                success = true,
+                            ),
+                        )
+                        try {
+                            withLocalLlmEngine(context, modelFile, systemInstruction = system) { engine -> engine.generate(conversation) }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            // Closes the start marker above, so a chat left mid-reply isn't taken for a crash.
+                            debugLogStore.record(
+                                DebugLogEntry(
+                                    timestampMs = System.currentTimeMillis(),
+                                    type = DebugLogEntryType.AI_CALL,
+                                    op = "item-chat-cancelled",
+                                    endpoint = "on-device",
+                                    model = modelFile.name,
+                                    success = false,
+                                ),
+                            )
+                            throw e
+                        }
+                    }
+                },
+            )
 
         private fun adapterFor(
             model: String,

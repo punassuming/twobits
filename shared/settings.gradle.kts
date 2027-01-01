@@ -17,6 +17,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // sherpa-onnx for :speech, fetched by the settings of the apps that use it (Scrybe, Ruled).
+        maven { url = settingsDir.resolve("../.gradle/local-maven").toPath().toUri() }
     }
     versionCatalogs {
         create("libs") {
@@ -41,3 +43,5 @@ include(":pro")
 include(":agent")
 include(":web-research")
 include(":items")
+include(":app-kit")
+include(":speech")

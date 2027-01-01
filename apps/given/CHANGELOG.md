@@ -4,14 +4,57 @@
 
 ### Features
 
+**AI your way** — Pro, your own key, or the phone:
+* Given Pro reads donation photos and receipts for you within a monthly allowance, with no key to set up
+* or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
+* AI settings pick where each job runs: reading donations, reading receipts, item chat, resale checks
+
+**Tell me more** — chat about an item, as in Shelf Snap:
+* open an item and say what you know; its name, kind, condition, count and value are filled in
+* every change is listed with Undo, and deleted with it
+
+**Crop before reading** — photos wait in a row under the bag:
+* tap one to crop it, or remove it
+* then read them all at once
+
+**Check sold listings** — while decluttering, check what a thing resells for against sold and for-sale listings read in the app's browser, with the listings' summary; the gift value stays on thrift prices
+
+**Barcode scanning** — scan books, CDs, DVDs and games one after another into the current bag:
+* each is looked up in MusicBrainz, Open Library or UPCitemdb
+* the AI values them at thrift-store prices from their names
+* if they can't be valued, they're added for you to value, and Given says why
+
+**Declutter** — go through a closet one thing at a time:
+* photograph each thing and see what it would sell for beside its gift value, both from the same read
+* keep it (to Hoardr), sell it (to Shelf Snap) or give it
+* undo a decision, or skip a thing to leave it out
+* finish the session to put everything you're giving in a new drop-off
+
+**Bags** — items are grouped bag by bag:
+* each bag shows its count and total
+* tap an item's condition to change it
+* seal a bag to start the next
+
+**Match a receipt** — scan a charity receipt:
+* Given finds the drop-off it belongs to by charity and date
+* or pick another drop-off
+
+**Report with photos** — the year-end PDF now has each drop-off's receipt and every item's photo
+
+**Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
+
 ### Improvements
 
+* undo in Tell me more keeps a field that was changed again since that reply, and says so
+
 ### Fixes
+
+* a Keep, Sell or Give tapped while sold listings are checked now stays
+* a listing priced in another currency is left out of a resale check instead of being counted as dollars
 
 ## 0.0.1 (2027-01-01)
 
 ### Features
-
 **Given** — a donation tracker with a year-end report for taxes:
 * log each drop-off: the charity, the date and photos of what you gave
 * bag mode reads one item per photo; a shelf or bag photo can hold many

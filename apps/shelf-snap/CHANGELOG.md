@@ -4,7 +4,20 @@
 
 ### Features
 
+**Share photos to Shelf Snap** — from Hoardr or any app:
+* share one or more photos to Shelf Snap and they open as a new draft item
+* Hoardr's Sell with Shelf Snap hands over the item's photos and name this way
+* only photos from other apps are taken, up to 12 at a time
+
+**Tell me more on the phone** — with an on-device model downloaded, the item chat works on it when AI configuration picks the phone, or when there's no key; replies are slower than in the cloud
+
 ### Improvements
+
+* Under the hood: the shared app kit's item chat and photo grid were hardened for the newer apps; nothing changes here
+* Under the hood: the shared app kit leaves listings priced in other currencies out of the newer apps' values; nothing changes here
+* Under the hood: the shared AI client can send extra request headers, which the newer apps use for Pro; nothing changes here
+* Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
+* Under the hood: photo cropping moved to a shared module that Hoardr, Given and Ruled also use; nothing changes here
 
 ### Fixes
 

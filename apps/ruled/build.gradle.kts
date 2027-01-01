@@ -72,5 +72,7 @@ tasks.register("sharedUnitTest") {
     description = "Runs unit tests in the composite `shared` build, which app-side test tasks never reach."
     group = "verification"
     dependsOn(gradle.includedBuild("shared").task(":items:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":app-kit:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":speech:testDebugUnitTest"))
 }

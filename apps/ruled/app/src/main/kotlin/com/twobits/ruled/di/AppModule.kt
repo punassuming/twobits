@@ -5,24 +5,24 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
-import com.twobits.items.AiSettingsStore
-import com.twobits.items.CloudTextModel
-import com.twobits.items.KeyCodec
+import com.twobits.appkit.AppProfile
+import com.twobits.appkit.ai.AiRouter
+import com.twobits.appkit.ai.OnDeviceSpeech
+import com.twobits.debuglog.DebugLogEntry
+import com.twobits.debuglog.DebugLogEntryType
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.items.PhotoFiles
-import com.twobits.items.SiblingKeys
-import com.twobits.items.TextModel
-import com.twobits.network.llm.CloudLlmVendor
-import com.twobits.network.llm.CloudTextClient
+import com.twobits.localai.LocalInferenceMemoryGuard
 import com.twobits.ruled.data.LectureStorage
-import com.twobits.ruled.data.OpenAiTranscriber
+import com.twobits.ruled.data.MIGRATION_1_2
 import com.twobits.ruled.data.RuledDao
 import com.twobits.ruled.data.RuledDatabase
 import com.twobits.ruled.data.RuledRepository
+import com.twobits.ruled.data.RuledSpeech
 import com.twobits.ruled.data.Transcriber
-import com.twobits.securestore.CredentialBridge
-import com.twobits.securestore.CredentialCrypto
-import com.twobits.securestore.SharedCredentialId
-import com.twobits.securestore.ipc.SharedCredentialClient
+import com.twobits.ruled.pro.RuledJobs
+import com.twobits.ruled.pro.RuledPlan
+import com.twobits.speech.PhoneSpeech
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -34,14 +34,6 @@ import javax.inject.Singleton
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "ruled_settings")
 
-/** The shared credential id for each AI vendor, so a key saved in a sibling app is found here. */
-fun CloudLlmVendor.sharedId(): SharedCredentialId =
-    when (this) {
-        CloudLlmVendor.OPENAI -> SharedCredentialId.OPENAI
-        CloudLlmVendor.ANTHROPIC -> SharedCredentialId.ANTHROPIC
-        CloudLlmVendor.GEMINI -> SharedCredentialId.GEMINI
-    }
-
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -49,7 +41,7 @@ object AppModule {
     @Singleton
     fun database(
         @ApplicationContext context: Context,
-    ): RuledDatabase = Room.databaseBuilder(context, RuledDatabase::class.java, "ruled.db").build()
+    ): RuledDatabase = Room.databaseBuilder(context, RuledDatabase::class.java, "ruled.db").addMigrations(MIGRATION_1_2).build()
 
     @Provides
     fun dao(db: RuledDatabase): RuledDao = db.dao()
@@ -62,72 +54,50 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun aiSettings(
-        dataStore: DataStore<Preferences>,
-        crypto: CredentialCrypto,
-        siblings: SharedCredentialClient,
-    ): AiSettingsStore =
-        AiSettingsStore(
-            dataStore,
-            object : KeyCodec {
-                override fun encode(plain: String) = crypto.encrypt(plain)
+    fun profile(): AppProfile = RuledPlan.profile
 
-                override fun decode(stored: String) = crypto.tryDecryptOrPassthrough(stored)
+    @Provides
+    @Singleton
+    fun speech(
+        @ApplicationContext context: Context,
+        client: OkHttpClient,
+        dataStore: DataStore<Preferences>,
+        log: DebugLogStore,
+    ): RuledSpeech =
+        RuledSpeech(
+            PhoneSpeech(context, client) { model, audio ->
+                log.record(
+                    DebugLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        type = DebugLogEntryType.AI_CALL,
+                        op = "transcribe-start",
+                        startMarker = true,
+                        endpoint = "on-device",
+                        model = model.name,
+                        requestSummary = "${audio.length() / 1024} KB audio · " + (LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown"),
+                        success = true,
+                    ),
+                )
             },
-            SiblingKeys { vendor -> siblings.readThrough(vendor.sharedId()) },
+            dataStore,
         )
 
+    /** Lets the shared AI router transcribe on the phone (see AppKitBindings.onDeviceSpeech). */
     @Provides
     @Singleton
-    fun textModel(
-        client: CloudTextClient,
-        settings: AiSettingsStore,
-    ): TextModel = CloudTextModel(client, settings)
+    fun onDeviceSpeech(speech: RuledSpeech): OnDeviceSpeech = speech
 
     @Provides
     @Singleton
-    fun photos(
-        @ApplicationContext context: Context,
-    ): PhotoFiles = PhotoFiles(context)
-
-    @Provides
-    @Singleton
-    fun transcriber(
-        client: OkHttpClient,
-        settings: AiSettingsStore,
-    ): Transcriber = OpenAiTranscriber(client, settings)
+    fun transcriber(ai: AiRouter): Transcriber = Transcriber { audio, hint -> ai.transcriber(RuledJobs.TRANSCRIBE).transcribe(audio, hint?.takeIf { it.isNotBlank() }?.let { "A class lecture: $it." }) }
 
     @Provides
     @Singleton
     fun repository(
         dao: RuledDao,
-        model: TextModel,
+        ai: AiRouter,
         transcriber: Transcriber,
         photos: PhotoFiles,
         @ApplicationContext context: Context,
-    ): RuledRepository = RuledRepository(dao, model, transcriber, photos, LectureStorage(File(context.filesDir, "lectures")))
-
-    @Provides
-    @Singleton
-    fun credentialBridge(settings: AiSettingsStore): CredentialBridge =
-        object : CredentialBridge {
-            private fun vendorOf(id: SharedCredentialId) = CloudLlmVendor.entries.firstOrNull { it.sharedId() == id }
-
-            override suspend fun get(id: SharedCredentialId): String? {
-                val vendor = vendorOf(id) ?: return null
-                // Only this app's own key, never one read through from a sibling, so two apps can't loop.
-                return settings.ownKey(vendor)
-            }
-
-            override suspend fun set(
-                id: SharedCredentialId,
-                value: String,
-            ) {
-                vendorOf(id)?.let { settings.saveKey(it, value) }
-            }
-
-            override suspend fun clear(id: SharedCredentialId) {
-                vendorOf(id)?.let { settings.clearKey(it) }
-            }
-        }
+    ): RuledRepository = RuledRepository(dao, { op -> ai.model(op) }, transcriber, photos, LectureStorage(File(context.filesDir, "lectures")))
 }

@@ -147,6 +147,25 @@ dependencies {
     implementation("com.twobits.core:design")
     implementation("com.twobits.core:secure-store")
     implementation("com.twobits.core:items")
+    implementation("com.twobits.core:app-kit")
+    implementation("com.twobits.core:billing")
+    implementation("com.twobits.core:pro")
+    implementation("com.twobits.core:local-models")
+    implementation("com.twobits.core:local-ai")
+    implementation("com.twobits.core:debug-log")
+    implementation("com.twobits.core:debug-log-ui")
+    implementation("com.twobits.core:web-research")
+    implementation("com.twobits.core:agent")
+
+    // On-device model downloads run as WorkManager jobs.
+    implementation(libs.work.runtime.ktx)
+
+    // Barcode scanning (ML Kit) on a CameraX preview; it also reads box labels back.
+    implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

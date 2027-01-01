@@ -13,6 +13,12 @@ private val photosSerializer = ListSerializer(String.serializer())
 
 fun HoardItem.fields(): Map<String, String> = runCatching { json.decodeFromString(fieldsSerializer, fieldsJson) }.getOrDefault(emptyMap())
 
+/** The item with photo [index] swapped for [path], e.g. after a crop. */
+fun HoardItem.withPhotoAt(
+    index: Int,
+    path: String,
+): HoardItem = copy(photosJson = json.encodeToString(photosSerializer, photos().mapIndexed { i, p -> if (i == index) path else p }))
+
 fun HoardItem.photos(): List<String> = runCatching { json.decodeFromString(photosSerializer, photosJson) }.getOrDefault(emptyList())
 
 fun encodeFields(fields: Map<String, String>): String = json.encodeToString(fieldsSerializer, fields.filterValues { it.isNotBlank() })
@@ -133,3 +139,33 @@ private fun sortItems(
         items.sortedWith(compareBy({ fieldValue(it, key).lowercase().ifBlank { "\uFFFF" } }, { it.name.lowercase() }))
     }
 }
+
+/**
+ * What a value lookup needs: a description to match listings against, and the words to search.
+ * The search uses the first of the type's match groups whose fields are all filled in, leaving
+ * out a barcode, which marketplaces search poorly; the description keeps every field.
+ */
+fun factsFor(
+    item: HoardItem,
+    type: ItemType?,
+): com.twobits.appkit.value.ItemFacts {
+    val fields = item.fields()
+    val named = fields + ("name" to item.name)
+    val group =
+        type
+            ?.value
+            ?.match
+            .orEmpty()
+            .map { keys -> keys.filter { it != "barcode" } }
+            .firstOrNull { keys -> keys.isNotEmpty() && keys.all { !named[it].isNullOrBlank() } }
+    val words = group?.mapNotNull { named[it] }?.joinToString(" ")?.takeIf { it.isNotBlank() } ?: item.name
+    val described =
+        listOf(item.name) +
+            (type?.fields.orEmpty()).mapNotNull { field -> fields[field.key]?.takeIf { it.isNotBlank() }?.let { "${field.label}: $it" } } +
+            listOfNotNull(item.condition.takeIf { it.isNotBlank() }?.let { "Condition: $it" }, type?.name?.let { "Type: $it" })
+    return com.twobits.appkit.value
+        .ItemFacts(description = described.joinToString("; "), searchWords = words)
+}
+
+/** The listings a value came from. */
+fun HoardItem.valueSources(): List<com.twobits.appkit.value.MarketListing> = runCatching { json.decodeFromString(com.twobits.appkit.value.ValueLookup.sourcesSerializer, valueSourcesJson) }.getOrDefault(emptyList())

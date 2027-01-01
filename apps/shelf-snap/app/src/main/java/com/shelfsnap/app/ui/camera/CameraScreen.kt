@@ -60,8 +60,8 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.shelfsnap.app.R
-import com.shelfsnap.app.ui.crop.PhotoCropDialog
 import com.shelfsnap.app.util.ImageUtils
+import com.twobits.items.crop.PhotoCropDialog
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -210,7 +210,7 @@ private fun CameraContent(
     val flashAlpha = remember { Animatable(0f) }
     var previewPath by remember { mutableStateOf<String?>(null) }
     var cropPath by remember { mutableStateOf<String?>(null) }
-    val cropFailedMessage = stringResource(R.string.crop_failed)
+    val cropFailedMessage = stringResource(com.twobits.items.R.string.crop_failed)
 
     cropPath?.let { path ->
         PhotoCropDialog(
@@ -376,7 +376,7 @@ private fun CameraContent(
                     if (capturedPaths.isEmpty()) {
                         stringResource(R.string.hint_center_item)
                     } else {
-                        stringResource(R.string.hint_photos_captured, capturedPaths.size) + " · " + stringResource(R.string.crop_tap_hint)
+                        stringResource(R.string.hint_photos_captured, capturedPaths.size) + " · " + stringResource(com.twobits.items.R.string.crop_tap_hint)
                     }
                 Row(
                     modifier =

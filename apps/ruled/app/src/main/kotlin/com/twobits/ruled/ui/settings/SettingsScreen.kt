@@ -14,55 +14,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import com.twobits.items.AiSettingsStore
-import com.twobits.items.AiSetup
-import com.twobits.items.ui.AiSetupCard
-import com.twobits.network.llm.CloudLlmVendor
-import com.twobits.ruled.BuildConfig
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import javax.inject.Inject
+import com.twobits.appkit.ui.AppKitSettingsSection
 
-@HiltViewModel
-class SettingsViewModel
-    @Inject
-    constructor(
-        private val settings: AiSettingsStore,
-    ) : ViewModel() {
-        val setup: StateFlow<AiSetup> = settings.setup.stateIn(viewModelScope, SharingStarted.Eagerly, AiSetup())
-
-        init {
-            // A key saved in another TwoBits app is picked up here without pasting.
-            viewModelScope.launch { settings.key(settings.setup.first().vendor) }
-        }
-
-        fun setVendor(vendor: CloudLlmVendor) = viewModelScope.launch { settings.setVendor(vendor) }
-
-        fun setModel(model: String) = viewModelScope.launch { settings.setModel(model) }
-
-        fun saveKey(key: String) = viewModelScope.launch { settings.saveKey(setup.value.vendor, key) }
-
-        fun clearKey() = viewModelScope.launch { settings.clearKey(setup.value.vendor) }
-    }
-
+/** Ruled's settings: what every TwoBits app has (Pro, AI, theme, About), then how transcribing works and who Ruled is for. */
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
+    onOpenPro: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onOpenWhatsNew: () -> Unit,
+    onOpenDebugLog: () -> Unit,
 ) {
-    val setup by viewModel.setup.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -77,31 +42,29 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                AiSetupCard(
-                    setup = setup,
-                    onVendor = { viewModel.setVendor(it) },
-                    onModel = { viewModel.setModel(it) },
-                    onSaveKey = { viewModel.saveKey(it) },
-                    onClearKey = { viewModel.clearKey() },
+                AppKitSettingsSection(
+                    onOpenPro = onOpenPro,
+                    onOpenAiSettings = onOpenAiSettings,
+                    onOpenWhatsNew = onOpenWhatsNew,
+                    onOpenDebugLog = onOpenDebugLog,
                 )
             }
             item {
                 Text("Transcribing", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Recordings are transcribed with an OpenAI key, whichever AI writes the notes. An OpenAI key saved in another " +
-                        "TwoBits app is used here too. Audio goes to OpenAI only to be transcribed and stays on this phone.",
+                    "Recordings are transcribed by Ruled Pro, with an OpenAI key, or by a speech model on this phone, whichever AI settings " +
+                        "picks. An OpenAI key saved in another TwoBits app is used here too. In the cloud, audio is sent only to be transcribed, " +
+                        "and the recording stays on this phone.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            item { SpeechModelsSection() }
             item {
                 Text("Who Ruled is for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Ruled is for students aged 13 and up. Ask your teacher before recording a class, and follow your school's rules on recordings and AI help.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            }
-            item {
-                Text("Ruled ${BuildConfig.VERSION_NAME} · no account, your classes stay on this phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

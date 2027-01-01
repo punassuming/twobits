@@ -4,6 +4,13 @@ import com.twobits.debuglog.DebugLogEntry
 import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.LocalInferenceGate
+import com.twobits.speech.AudioDecoder
+import com.twobits.speech.SampleSpan
+import com.twobits.speech.SegmentCuts
+import com.twobits.speech.SileroSpeechDetector
+import com.twobits.speech.StretchRunner
+import com.twobits.speech.WhisperEngine
+import com.twobits.speech.WhisperLanguage
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.model.ProviderType
 import dev.scrybe.core.model.SpeechEngineKind

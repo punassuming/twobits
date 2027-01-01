@@ -52,7 +52,11 @@ class CollectionViewModel
         private val layout = MutableStateFlow(CollectionLayout.TABLE)
 
         init {
-            viewModelScope.launch { repository.seedTypes() }
+            viewModelScope.launch {
+                repository.seedTypes()
+                // Values with an alert on them are looked up again when they're a week old.
+                runCatching { repository.refreshAlertedValues() }
+            }
         }
 
         val state: StateFlow<CollectionState> =

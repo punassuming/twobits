@@ -4,13 +4,17 @@ import com.twobits.items.PhotoFiles
 import com.twobits.items.TextModel
 import com.twobits.ruled.domain.CardDraft
 import com.twobits.ruled.domain.CourseAnswer
+import com.twobits.ruled.domain.CoursePlan
 import com.twobits.ruled.domain.Grade
 import com.twobits.ruled.domain.LectureBrief
+import com.twobits.ruled.domain.PlanKind
 import com.twobits.ruled.domain.QuizQuestion
 import com.twobits.ruled.domain.Schedule
 import com.twobits.ruled.domain.Scheduler
 import com.twobits.ruled.domain.Study
+import com.twobits.ruled.domain.SyllabusPlan
 import com.twobits.ruled.domain.joinSegments
+import com.twobits.ruled.pro.RuledJobs
 import com.twobits.ruled.recording.LectureRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +40,8 @@ class LectureStorage(
 
 class RuledRepository(
     private val dao: RuledDao,
-    private val model: TextModel,
+    /** The AI for each job, by the worker's operation name: Pro, the person's key or the phone. */
+    private val models: (String) -> TextModel,
     private val transcriber: Transcriber,
     private val photos: PhotoFiles,
     private val storage: LectureStorage,
@@ -81,11 +86,71 @@ class RuledRepository(
         dao.deleteCourse(course)
     }
 
-    /** A new lecture for [courseId], numbered after the last, and the folder its audio goes in. */
+    /**
+     * A new lecture for [courseId] and the folder its audio goes in. When the course plan has a class
+     * today that hasn't been recorded, the lecture files under that slot's number and topic; otherwise
+     * it's numbered after the last.
+     */
     suspend fun newLecture(courseId: Long): Pair<Long, File> {
-        val number = dao.lastLectureNumber(courseId) + 1
-        val id = dao.insertLecture(Lecture(courseId = courseId, number = number, recordedAt = clock()))
+        val today =
+            java.time.Instant
+                .ofEpochMilli(clock())
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .toEpochDay()
+        val taken = dao.lectures(courseId).map { it.number }.toSet()
+        val slot = dao.plan(courseId).firstOrNull { it.kind == PlanKind.CLASS && it.epochDay == today && it.lecture != null && it.lecture !in taken }
+        val number = slot?.lecture ?: (dao.lastLectureNumber(courseId) + 1)
+        val title = slot?.title?.substringAfter(": ", "").orEmpty()
+        val id = dao.insertLecture(Lecture(courseId = courseId, number = number, title = title, recordedAt = clock()))
         return id to storage.folder(id)
+    }
+
+    fun observePlan(courseId: Long): Flow<List<PlanEntry>> = dao.observePlan(courseId)
+
+    /** Reads a syllabus photo into a plan for the student to check; nothing is saved yet. */
+    suspend fun readSyllabus(photo: File): SyllabusPlan {
+        val image = photos.forAi(photo) ?: error("The photo couldn't be read.")
+        val today =
+            java.time.Instant
+                .ofEpochMilli(clock())
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+        val reply = models(RuledJobs.COURSE_PLAN).complete(CoursePlan.INSTRUCTIONS, CoursePlan.prompt(today), listOf(image), PLAN_TOKENS)
+        return CoursePlan.parse(reply) ?: error("No dates could be read from that page. Try a photo of the schedule part of the syllabus.")
+    }
+
+    /** Saves a checked plan in place of the course's old one, and spaces reviews to its next exam. */
+    suspend fun savePlan(
+        courseId: Long,
+        plan: SyllabusPlan,
+    ) {
+        dao.clearPlan(courseId)
+        dao.insertPlan(plan.lines.map { PlanEntry(courseId = courseId, epochDay = it.day.toEpochDay(), kind = it.kind, title = it.title, lecture = it.lecture) })
+        val today =
+            java.time.Instant
+                .ofEpochMilli(clock())
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+        plan.nextExam(today)?.let { exam -> dao.course(courseId)?.let { dao.updateCourse(it.copy(examEpochDay = exam.toEpochDay())) } }
+    }
+
+    /** Moves one plan line to another day ("Fix a date"). */
+    suspend fun moveEntry(
+        entry: PlanEntry,
+        day: LocalDate,
+    ) {
+        dao.updatePlanEntry(entry.copy(epochDay = day.toEpochDay()))
+        if (entry.kind != PlanKind.EXAM) return
+        // Reviews are spaced to the course's next exam, so a moved exam moves that deadline too.
+        val today =
+            java.time.Instant
+                .ofEpochMilli(clock())
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .toEpochDay()
+        val next = nextExamDay(dao.plan(entry.courseId), today)
+        dao.course(entry.courseId)?.let { dao.updateCourse(it.copy(examEpochDay = next)) }
     }
 
     suspend fun finishRecording(
@@ -128,14 +193,20 @@ class RuledRepository(
                 lecture = lecture.copy(status = LectureStatus.TRANSCRIBING)
                 dao.updateLecture(lecture)
                 val pieces = LectureRecorder.segments(storage.folder(lectureId))
-                val texts = pieces.map { transcriber.transcribe(it, course.name) }
+                // Each piece's text is kept beside it as it finishes, so a class interrupted part way
+                // (the app closed during a long on-phone transcription) picks up where it stopped.
+                val texts =
+                    pieces.map { piece ->
+                        val saved = File(piece.parentFile, TEXT_PREFIX + piece.name + ".txt")
+                        saved.takeIf { it.isFile }?.readText() ?: transcriber.transcribe(piece, course.name).also { saved.writeText(it) }
+                    }
                 val transcript = joinSegments(texts)
                 check(transcript.isNotBlank()) { "No speech was heard in this recording." }
                 lecture = lecture.copy(transcript = transcript)
             }
             lecture = lecture.copy(status = LectureStatus.WRITING)
             dao.updateLecture(lecture)
-            val reply = model.complete(Study.NOTES_INSTRUCTIONS, Study.notesText(course.name, lecture.number, lecture.transcript), emptyList(), NOTES_TOKENS)
+            val reply = models(RuledJobs.NOTES).complete(Study.NOTES_INSTRUCTIONS, Study.notesText(course.name, lecture.number, lecture.transcript), emptyList(), NOTES_TOKENS)
             val notes = Study.parseNotes(reply) ?: error("The notes couldn't be read from the AI's reply. Try again.")
             lecture =
                 lecture.copy(
@@ -155,7 +226,7 @@ class RuledRepository(
     }
 
     suspend fun quiz(lecture: Lecture): List<QuizQuestion> =
-        Study.parseQuiz(model.complete(Study.QUIZ_INSTRUCTIONS, lecture.notes, emptyList(), QUIZ_TOKENS)).ifEmpty {
+        Study.parseQuiz(models(RuledJobs.QUIZ).complete(Study.QUIZ_INSTRUCTIONS, lecture.notes, emptyList(), QUIZ_TOKENS)).ifEmpty {
             error("The quiz couldn't be read from the AI's reply. Try again.")
         }
 
@@ -190,6 +261,16 @@ class RuledRepository(
         return id
     }
 
+    /** Reads the page again from a cropped photo, so a cut-off or cluttered shot can be framed. */
+    suspend fun recropPage(
+        pageId: Long,
+        croppedPath: String,
+    ) {
+        val page = dao.observePage(pageId).first() ?: return
+        dao.updatePage(page.copy(photoPath = croppedPath))
+        helpWithPage(pageId, page.courseId, File(croppedPath))
+    }
+
     private suspend fun helpWithPage(
         pageId: Long,
         courseId: Long,
@@ -197,7 +278,7 @@ class RuledRepository(
     ) {
         val lectures = dao.lectures(courseId).filter { it.status == LectureStatus.READY }
         val image = photos.forAi(photo) ?: error("The photo couldn't be read.")
-        val reply = model.complete(Study.pageHelpInstructions(lectures.map { it.brief() }), "Help me with this page.", listOf(image), PAGE_TOKENS)
+        val reply = models(RuledJobs.PAGE_HELP).complete(Study.pageHelpInstructions(lectures.map { it.brief() }), "Help me with this page.", listOf(image), PAGE_TOKENS)
         val help = Study.parsePageHelp(reply) ?: error("The page couldn't be read. Try a sharper photo.")
         val covered = help.coveredLecture?.let { n -> lectures.firstOrNull { it.number == n } }
         val page = dao.pages(courseId).firstOrNull { it.id == pageId } ?: return
@@ -228,7 +309,7 @@ class RuledRepository(
                 lectures.map { LectureBrief(it.number, it.title, it.notes + "\n\nTranscript:\n" + it.transcript) },
                 pages.map { LectureBrief(0, it.title, it.problem + "\n" + it.answer) },
             )
-        return Study.parseAnswer(model.complete(Study.ASK_INSTRUCTIONS, text, emptyList(), ASK_TOKENS))
+        return Study.parseAnswer(models(RuledJobs.ASK).complete(Study.ASK_INSTRUCTIONS, text, emptyList(), ASK_TOKENS))
     }
 
     /** Five cards from a passage (an answer, say), saved to the course. Returns how many were made. */
@@ -237,7 +318,7 @@ class RuledRepository(
         passage: String,
         source: String,
     ): Int {
-        val drafts = Study.parseCards(model.complete(Study.CARDS_INSTRUCTIONS, passage, emptyList(), CARDS_TOKENS))
+        val drafts = Study.parseCards(models(RuledJobs.CARDS).complete(Study.CARDS_INSTRUCTIONS, passage, emptyList(), CARDS_TOKENS))
         dao.insertCards(drafts.map { it.toCard(courseId, source) })
         return drafts.size
     }
@@ -249,7 +330,11 @@ class RuledRepository(
     ) = Card(courseId = courseId, lectureId = lectureId, question = question, answer = answer, source = source, dueAt = clock())
 
     companion object {
+        /** Not "piece_", so the recorder never lists a saved text as audio. */
+        private const val TEXT_PREFIX = "text_"
+
         private const val NOTES_TOKENS = 6_000
+        private const val PLAN_TOKENS = 4_000
         private const val QUIZ_TOKENS = 2_000
         private const val PAGE_TOKENS = 2_500
         private const val ASK_TOKENS = 1_500
@@ -268,3 +353,9 @@ class RuledRepository(
                 .toEpochMilli()
     }
 }
+
+/** The first exam on or after [today] in a course plan, as an epoch day, or null when none is left. */
+internal fun nextExamDay(
+    plan: List<PlanEntry>,
+    today: Long,
+): Long? = plan.filter { it.kind == PlanKind.EXAM && it.epochDay >= today }.minOfOrNull { it.epochDay }

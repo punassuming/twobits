@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -36,24 +35,27 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
+import com.twobits.items.crop.PhotoStrip
 import com.twobits.ruled.data.Lecture
 import com.twobits.ruled.data.PagePhoto
 import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.ui.common.BackButton
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import java.io.File
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class PageState(
     val page: PagePhoto? = null,
     val coveredBy: Lecture? = null,
+    val rereading: Boolean = false,
+    val message: String? = null,
 )
 
 @HiltViewModel
@@ -61,15 +63,28 @@ class PageViewModel
     @Inject
     constructor(
         handle: SavedStateHandle,
-        repository: RuledRepository,
+        private val repository: RuledRepository,
     ) : ViewModel() {
-        private val page = repository.observePage(handle["pageId"] ?: 0L)
+        private val pageId: Long = handle["pageId"] ?: 0L
+        private val page = repository.observePage(pageId)
+        private val work = MutableStateFlow(false to (null as String?))
 
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         val state: StateFlow<PageState> =
-            combine(page, page.flatMapLatest { p -> p?.coveredByLectureId?.let { repository.observeLecture(it) } ?: flowOf(null) }) { p, l ->
-                PageState(p, l)
+            combine(page, page.flatMapLatest { p -> p?.coveredByLectureId?.let { repository.observeLecture(it) } ?: flowOf(null) }, work) { p, l, w ->
+                PageState(p, l, w.first, w.second)
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState())
+
+        /** The photo was cropped: read the page again from the new frame. */
+        fun recrop(path: String) {
+            if (work.value.first) return
+            work.value = true to null
+            viewModelScope.launch {
+                val failure = runCatching { repository.recropPage(pageId, path) }.exceptionOrNull()
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                work.value = false to failure?.let { "Couldn't read the page again: ${it.message ?: it.javaClass.simpleName}" }
+            }
+        }
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,12 +117,19 @@ fun PageScreen(
                 Text(page.title.ifBlank { "Page" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             item {
-                AsyncImage(
-                    model = File(page.photoPath),
-                    contentDescription = "The page photo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                PhotoStrip(
+                    paths = listOf(page.photoPath),
+                    onCropped = { _, path -> viewModel.recrop(path) },
+                    thumbSize = 160.dp,
+                    showHint = false,
                 )
+                Text(
+                    "Tap the photo to crop it; the page is read again from the new frame.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.rereading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
             if (page.problem.isNotBlank()) {
                 item { Card { Text(page.problem, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyLarge) } }

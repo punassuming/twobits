@@ -343,14 +343,6 @@
     <string name="research_browser_hint">Sign in here if the site asks. Nothing is added until you tap Use this page.</string>
     <!-- Photo cropping -->
     <string name="crop">Crop</string>
-    <string name="crop_photo_n">Crop photo %1$d</string>
-    <string name="crop_done">Done</string>
-    <string name="crop_free">Free</string>
-    <string name="crop_square">Square</string>
-    <string name="crop_reset">Full photo</string>
-    <string name="crop_failed">Couldn\'t crop that photo. Try again.</string>
-    <string name="crop_hint">Drag the corners to frame the item.</string>
-    <string name="crop_tap_hint">tap a photo to crop</string>
     <!-- Item chat -->
     <string name="item_chat_title">Tell me more</string>
     <string name="item_chat_entry_title">Tell me more about this item</string>
@@ -365,5 +357,6 @@
     <string name="item_chat_research_again">Research again</string>
     <string name="item_chat_via_pro">Uses Shelf Snap Pro</string>
     <string name="item_chat_via_key">Uses your OpenAI key</string>
+    <string name="item_chat_via_phone">Uses the model on this phone; replies can take a minute</string>
     <string name="item_chat_clear">Clear chat</string>
 </resources>

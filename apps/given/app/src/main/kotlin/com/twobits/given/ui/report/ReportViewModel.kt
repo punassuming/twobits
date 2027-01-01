@@ -1,6 +1,8 @@
 package com.twobits.given.ui.report
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twobits.given.data.GivenRepository
@@ -38,6 +40,26 @@ class ReportViewModel
             }
         }
 
+        /** A saved photo decoded down to [longSidePx] on its long side, so a year of photos fits in the PDF. */
+        private fun pagePhoto(
+            path: String,
+            longSidePx: Int,
+        ): Bitmap? {
+            if (!File(path).isFile) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val longSide = maxOf(bounds.outWidth, bounds.outHeight)
+            if (longSide <= 0) return null
+            var sample = 1
+            while (longSide / (sample * 2) >= longSidePx) sample *= 2
+            val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            val scale = longSidePx.toFloat() / maxOf(decoded.width, decoded.height)
+            if (scale >= 1f) return decoded
+            val scaled = Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
+            if (scaled !== decoded) decoded.recycle()
+            return scaled
+        }
+
         /** Writes the report to the app's cache for sharing; [pdf] false writes the CSV. */
         fun export(
             context: Context,
@@ -50,7 +72,7 @@ class ReportViewModel
                     withContext(Dispatchers.IO) {
                         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
                         if (pdf) {
-                            File(dir, "given-${report.year}-donations.pdf").also { f -> f.outputStream().use { writeReportPdf(report, it) } }
+                            File(dir, "given-${report.year}-donations.pdf").also { f -> f.outputStream().use { writeReportPdf(report, it, dropOffs = gifts.dropOffs, photo = ::pagePhoto) } }
                         } else {
                             File(dir, "given-${report.year}-donations.csv").also { it.writeText(reportCsv(gifts.dropOffs)) }
                         }

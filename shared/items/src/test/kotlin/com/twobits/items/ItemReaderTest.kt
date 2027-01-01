@@ -76,4 +76,24 @@ class ItemReaderTest {
         assertEquals("$12.50", Money.format(12.5))
         assertEquals("$12–$18", Money.range(12.0, 18.0))
     }
+
+    @Test
+    fun `items known only by name are valued with no photos and keep their order`() =
+        runTest {
+            var sentImages = -1
+            var sentPrompt = ""
+            val model =
+                TextModel { _, text, images, _ ->
+                    sentImages = images.size
+                    sentPrompt = text
+                    """{"items":[{"name":"Dune","kind":"books","value_low":1,"value_high":3},{"name":"Kind of Blue","kind":"books","value_low":2,"value_high":4}]}"""
+                }
+            val request = ReadRequest(jpegImages = emptyList(), kinds = listOf("books" to "Books and media"), value = ValueBasis.THRIFT)
+            val read = ItemReader(model).readNames(listOf("Kind of Blue", "Dune", "Abbey Road"), request)
+            assertEquals(0, sentImages)
+            assertTrue(sentPrompt.contains("1. Kind of Blue"))
+            assertTrue(sentPrompt.contains("Pick each item's kind from"))
+            assertEquals(listOf("Kind of Blue", "Dune", null), read.map { it?.name })
+            assertEquals(3.0, read[0]?.estimate)
+        }
 }

@@ -1,10 +1,14 @@
 package com.twobits.given.ui.dropoff
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,6 +34,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +61,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.appkit.barcode.BarcodeCamera
+import com.twobits.appkit.chat.ItemChatSession
+import com.twobits.appkit.ui.FileStateSaver
+import com.twobits.appkit.ui.ItemChatDialog
+import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
 import com.twobits.given.domain.countedValue
@@ -64,6 +78,7 @@ import com.twobits.given.ui.common.dayLabel
 import com.twobits.items.DonationCategory
 import com.twobits.items.ItemCondition
 import com.twobits.items.Money
+import com.twobits.items.crop.PhotoStrip
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
@@ -79,16 +94,19 @@ fun DropOffScreen(
     LaunchedEffect(dropOffId) { viewModel.load(dropOffId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     var receiptCamera by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GivenItem?>(null) }
+    var chatting by remember { mutableStateOf<Pair<ItemChatSession, String>?>(null) }
     var pickingDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
     val takePicture =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        rememberTakePicture { saved ->
             val file = cameraFile
             if (saved && file != null) {
-                if (receiptCamera) viewModel.receiptTaken(file) else viewModel.readPhotos(listOf(file))
+                if (receiptCamera) viewModel.receiptTaken(file) else viewModel.addPhoto(file)
             }
         }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) { viewModel.addPickedPhotos(it) }
@@ -175,12 +193,32 @@ fun DropOffScreen(
                                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                                 Text("  Choose")
                             }
-                            TextButton(onClick = viewModel::nextBag) { Text("Next bag") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                if (granted) scanning = true else askCamera.launch(Manifest.permission.CAMERA)
+                            }, enabled = !state.reading) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                                Text("  Scan barcodes")
+                            }
+                            TextButton(onClick = viewModel::nextBag) { Text("Seal bag ${state.bag}") }
+                        }
+                        if (state.photos.isNotEmpty()) {
+                            PhotoStrip(
+                                paths = state.photos.map { it.path },
+                                onCropped = viewModel::replacePhoto,
+                                onRemove = viewModel::removePhoto,
+                                onCropFailed = { Toast.makeText(context, "Couldn't crop that photo. Try again.", Toast.LENGTH_SHORT).show() },
+                            )
+                            Button(onClick = viewModel::readPhotos, enabled = !state.reading, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (state.photos.size == 1) "Read this photo" else "Read ${state.photos.size} photos")
+                            }
                         }
                         if (state.reading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.message?.let { message ->
                             Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Add an AI key") }
+                            if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Set up AI") }
                         }
                     }
                 }
@@ -191,8 +229,21 @@ fun DropOffScreen(
                     Text("About ${Money.format(total)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
             }
-            items(items.sortedWith(compareByDescending<GivenItem> { it.bag }.thenByDescending { it.id }), key = { it.id }) { item ->
-                ItemRow(item, onClick = { editing = item })
+            // Bag by bag, newest first, each with its count and what it counts for.
+            items.groupBy { it.bag }.toSortedMap(compareByDescending { it }).forEach { (bag, inBag) ->
+                item(key = "bag-$bag") {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (bag > 0) "Bag $bag" else "Not in a bag") + " · ${inBag.sumOf { it.quantity }} items",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("About ${Money.format(inBag.sumOf(::countedValue))}", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                items(inBag.sortedByDescending { it.id }, key = { it.id }) { item ->
+                    ItemRow(item, onClick = { editing = item }, onCondition = { viewModel.updateItem(item.copy(condition = it.wireId)) })
+                }
             }
             item { AddByHand(viewModel::addByHand) }
             item {
@@ -212,7 +263,25 @@ fun DropOffScreen(
         }, onDelete = {
             viewModel.deleteItem(item)
             editing = null
-        }, onDismiss = { editing = null })
+        }, onDismiss = { editing = null }, onChat = {
+            editing = null
+            chatting = viewModel.chatFor(item.id) to item.name
+        })
+    }
+    chatting?.let { (session, name) ->
+        val chatState by session.state.collectAsStateWithLifecycle()
+        ItemChatDialog(
+            itemName = name,
+            state = chatState,
+            onSend = session::send,
+            onUndo = session::undo,
+            onClear = session::clear,
+            onOpenSettings = {
+                chatting = null
+                onOpenSettings()
+            },
+            onDismiss = { chatting = null },
+        )
     }
     state.receipt?.let { pending -> ReceiptDialog(pending, onAttach = viewModel::attachReceipt, onDiscard = viewModel::discardReceipt) }
     if (pickingDate && entry != null) {
@@ -235,6 +304,21 @@ fun DropOffScreen(
             },
             dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
         ) { DatePicker(state = picker) }
+    }
+    if (scanning) {
+        ScanDialog(
+            scanned = state.scanned,
+            bag = state.bag,
+            onCode = viewModel::scanned,
+            onAdd = {
+                viewModel.addScanned()
+                scanning = false
+            },
+            onClose = {
+                viewModel.clearScanned()
+                scanning = false
+            },
+        )
     }
     if (confirmDelete) {
         AlertDialog(
@@ -317,7 +401,9 @@ private fun ReceiptRow(
 private fun ItemRow(
     item: GivenItem,
     onClick: () -> Unit,
+    onCondition: (ItemCondition) -> Unit,
 ) {
+    var choosing by remember { mutableStateOf(false) }
     val condition = ItemCondition.fromWireId(item.condition) ?: ItemCondition.GOOD
     val counted = countedValue(item)
     Row(
@@ -336,12 +422,24 @@ private fun ItemRow(
         Column(Modifier.weight(1f)) {
             Text(if (item.quantity > 1) "${item.name} × ${item.quantity}" else item.name, style = MaterialTheme.typography.bodyMedium)
             Text(
-                listOf(condition.label, DonationCategory.fromWireId(item.category).label, if (item.bag > 0) "bag ${item.bag}" else "")
+                listOf(DonationCategory.fromWireId(item.category).label, item.valueBasis)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        Box {
+            // Tap the condition to change it: worn clothing counts as $0, so this is the one most often fixed.
+            TextButton(onClick = { choosing = true }) { Text(condition.label) }
+            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                ItemCondition.entries.forEach { option ->
+                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                        choosing = false
+                        onCondition(option)
+                    })
+                }
+            }
         }
         Text(Money.format(counted), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
     }
@@ -358,3 +456,44 @@ private fun AddByHand(onAdd: (String) -> Unit) {
         }, enabled = name.isNotBlank()) { Text("Add") }
     }
 }
+
+/** Scan book, music and film barcodes one after another, then add what was found to the bag. */
+@Composable
+private fun ScanDialog(
+    scanned: List<ScannedCode>,
+    bag: Int,
+    onCode: (String) -> Unit,
+    onAdd: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val found = scanned.count { it.item != null }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Scan barcodes into bag $bag") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BarcodeCamera(onCode = onCode, onError = { onClose() }, modifier = Modifier.fillMaxWidth().height(220.dp))
+                if (scanned.isEmpty()) Text("Hold up one barcode at a time: books, CDs, DVDs and games.", style = MaterialTheme.typography.bodySmall)
+                scanned.takeLast(SCAN_ROWS).reversed().forEach { code ->
+                    Text(
+                        when {
+                            code.lookingUp -> "Looking up ${code.code}…"
+                            code.item != null ->
+                                code.item.title.ifBlank { code.code } + (
+                                    code.item.by
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { ", $it" } ?: ""
+                                )
+                            else -> "${code.code}: not found; add it by hand or with a photo"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAdd, enabled = found > 0 && scanned.none { it.lookingUp }) { Text(if (found > 0) "Add $found" else "Add") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+private const val SCAN_ROWS = 6

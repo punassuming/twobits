@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -59,9 +60,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.twobits.hoardr.data.HoardItem
+import com.twobits.hoardr.domain.Unsorted
 import com.twobits.hoardr.domain.fields
 import com.twobits.hoardr.domain.groups
 import com.twobits.hoardr.domain.photos
+import com.twobits.hoardr.domain.replacementKey
 import com.twobits.hoardr.domain.totals
 import com.twobits.items.ItemType
 import com.twobits.items.Money
@@ -73,6 +76,8 @@ fun CollectionScreen(
     onSnap: (String?) -> Unit,
     onOpenItem: (Long) -> Unit,
     onOpenTypes: () -> Unit,
+    onOpenBoxes: () -> Unit,
+    onOpenRooms: (String) -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: CollectionViewModel = hiltViewModel(),
 ) {
@@ -95,6 +100,7 @@ fun CollectionScreen(
             TopAppBar(
                 title = { Text("Hoardr") },
                 actions = {
+                    IconButton(onClick = onOpenBoxes) { Icon(Icons.Default.Inventory2, contentDescription = "Boxes") }
                     IconButton(onClick = onOpenTypes) { Icon(Icons.Default.Category, contentDescription = "Item types") }
                     Box {
                         IconButton(onClick = { exportMenu = true }) { Icon(Icons.Default.IosShare, contentDescription = "Export") }
@@ -131,7 +137,16 @@ fun CollectionScreen(
                     FilterChip(selected = state.typeFilter == null, onClick = { viewModel.setFilter(null) }, label = { Text("All ${all.count}") })
                     state.types.forEach { type ->
                         val count = state.all.filter { it.typeId == type.id }.sumOf { it.quantity.coerceAtLeast(1) }
+                        if (type.id == Unsorted.ID && count == 0) return@forEach
                         FilterChip(selected = state.typeFilter == type.id, onClick = { viewModel.setFilter(type.id) }, label = { Text("${type.name} $count") })
+                    }
+                }
+            }
+            // A type with rooms and a replacement cost (furniture) gets its room-by-room view.
+            state.types.firstOrNull { it.id == state.typeFilter && it.replacementKey() != null }?.let { type ->
+                item {
+                    androidx.compose.material3.OutlinedButton(onClick = { onOpenRooms(type.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${type.name} by room, with replacement cost")
                     }
                 }
             }

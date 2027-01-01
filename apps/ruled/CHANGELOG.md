@@ -4,9 +4,35 @@
 
 ### Features
 
+**Course plan from your syllabus** — photograph the schedule:
+* every class gets a dated slot, with its topic, and exams, due dates and readings are listed
+* the photo is taken with your camera app, so Ruled never asks for camera access
+* a recording made on a class day files itself under that lecture
+* check the plan before it's saved, tap a line to fix its date, and add it to any calendar
+* the next exam spaces your flashcard reviews
+
+**Transcribe on this phone** — no key, and the audio never leaves:
+* download a speech model in Settings: Whisper Tiny, Base, Small or Medium, or NVIDIA's Parakeet
+* the same models and method as Scrybe, with voice detection so silence isn't turned into words
+* classes are heard in the phone's language on a multilingual model
+
+**Crop a page** — tap a homework page's photo to crop it, and the page is read again from the new frame
+
+**AI your way** — Pro, your own key, or the phone:
+* Ruled Pro transcribes classes and writes notes within a monthly allowance, with no key to set up
+* or your own key: OpenAI for transcribing, and OpenAI, Anthropic or Google for notes, quizzes and help
+* or the phone: a free model for notes and help, and a speech model for transcribing
+* AI settings pick where each job runs
+
+**Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
+
 ### Improvements
 
+* an interrupted transcription picks up where it stopped: each five-minute piece's text is kept as it finishes
+
 ### Fixes
+
+* moving an exam's date in the course plan also moves when flashcard reviews are spaced to
 
 ## 0.0.1 (2027-01-01)
 

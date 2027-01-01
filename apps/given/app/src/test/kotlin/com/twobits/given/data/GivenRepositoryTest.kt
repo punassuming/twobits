@@ -1,7 +1,11 @@
 package com.twobits.given.data
 
+import com.twobits.appkit.barcode.BarcodeItem
+import com.twobits.given.data.GivenRepository.Companion.categoryOf
+import com.twobits.given.data.GivenRepository.Companion.label
 import com.twobits.given.data.GivenRepository.Companion.parseReceipt
 import com.twobits.given.data.GivenRepository.Companion.toGivenItem
+import com.twobits.items.DonationCategory
 import com.twobits.items.ItemCondition
 import com.twobits.items.ReadItem
 import org.junit.Assert.assertEquals
@@ -32,5 +36,16 @@ class GivenRepositoryTest {
         assertEquals("poor", worn.condition)
         assertEquals("clothing", worn.category)
         assertEquals(0.0, worn.valueEach, 0.0)
+    }
+
+    @Test
+    fun `a scanned barcode gets a spoken name, and books and music sort as media`() {
+        val cd = BarcodeItem(code = "074646935522", title = "Kind of Blue", by = "Miles Davis", format = "CD", source = "MusicBrainz")
+        assertEquals("Kind of Blue, Miles Davis (CD)", cd.label())
+        assertEquals(DonationCategory.BOOKS, categoryOf(cd))
+        assertEquals(DonationCategory.BOOKS, categoryOf(BarcodeItem(code = "9780441172719", title = "Dune", source = "Open Library")))
+        val blender = BarcodeItem(code = "012345678905", title = "Blender", format = "Kitchen appliances", source = "UPCitemdb")
+        assertEquals(DonationCategory.OTHER, categoryOf(blender))
+        assertEquals("Barcode 123", BarcodeItem(code = "123", title = "", source = "UPCitemdb").label())
     }
 }

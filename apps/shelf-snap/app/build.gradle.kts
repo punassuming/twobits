@@ -204,6 +204,7 @@ dependencies {
     implementation("com.twobits.core:web-research")
     implementation("com.twobits.core:pro")
     implementation("com.twobits.core:agent")
+    implementation("com.twobits.core:items")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

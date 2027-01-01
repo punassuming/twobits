@@ -272,6 +272,8 @@ class ItemRepository
                 }
 
                 ExecutionMode.LOCAL -> {
+                    // Deep research stays in the cloud: its evidence runs to tens of thousands of
+                    // tokens, far past what the phone's model takes, so on-device runs the standard path.
                     priceResearchService.researchLocal(
                         item = item,
                         modelFile = requireNotNull(localModelFile()) { "checked above" },
@@ -630,6 +632,9 @@ class ItemRepository
         suspend fun saveReasoningModel(model: ReasoningModel) {
             dataStore.edit { it[KEY_REASONING_MODEL] = model.apiName }
         }
+
+        /** The on-device model for text jobs such as the item chat, or null when none is downloaded. */
+        fun localTextModelFile(): java.io.File? = localModelFile()
 
         /** The user's selected local model file if downloaded, else any other downloaded one. */
         private fun localModelFile() =

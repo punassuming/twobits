@@ -66,6 +66,8 @@ class CloudTextClient(
         apiKey: String,
         model: String,
         request: CloudTextRequest,
+        /** Extra request headers, e.g. the app and operation the TwoBits worker needs for Pro calls. */
+        extraHeaders: Map<String, String> = emptyMap(),
     ): CloudTextResult =
         withContext(Dispatchers.IO) {
             val base = baseUrls.getValue(vendor).trimEnd('/')
@@ -91,7 +93,8 @@ class CloudTextClient(
                             .url("$base/v1beta/openai/chat/completions")
                             .header("Authorization", "Bearer $apiKey")
                             .post(geminiBody(model, request).toRequestBody())
-                }.build()
+                }.apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
+                    .build()
 
             okHttpClient.newCall(http).execute().use { response ->
                 val body = response.body?.string().orEmpty()

@@ -20,7 +20,8 @@ pluginManagement {
 val sherpaBootstrapVersion = "1.13.0"
 val sherpaBootstrapGroup = "com.k2fsa"
 val sherpaBootstrapArtifact = "sherpa-onnx-android"
-val localMavenDir = settingsDir.resolve(".gradle/local-maven")
+// At the repo root, so the shared build (its :speech module) resolves the same AAR.
+val localMavenDir = settingsDir.resolve("../../.gradle/local-maven")
 val sherpaAarDir =
     localMavenDir.resolve(
         "${sherpaBootstrapGroup.replace('.', '/')}/$sherpaBootstrapArtifact/$sherpaBootstrapVersion",
@@ -35,7 +36,11 @@ if (!sherpaAarFile.exists()) {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaBootstrapVersion" +
             "/sherpa-onnx-$sherpaBootstrapVersion.aar"
     java.net.URI(downloadUrl).toURL().openStream().use { input ->
-        sherpaAarFile.outputStream().use { output -> input.copyTo(output) }
+        // Written to a temporary name and renamed once complete, so a cut-off download is never taken
+        // for the library on the next build.
+        val partFile = sherpaAarDir.resolve("$sherpaBootstrapArtifact-$sherpaBootstrapVersion.aar.part")
+        partFile.outputStream().use { output -> input.copyTo(output) }
+        check(partFile.renameTo(sherpaAarFile)) { "Couldn't move the downloaded sherpa-onnx AAR into place" }
     }
     sherpaPomFile.writeText(
         """
@@ -57,7 +62,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = settingsDir.resolve(".gradle/local-maven").toPath().toUri() }
+        maven { url = localMavenDir.toPath().toUri() }
     }
     versionCatalogs {
         create("libs") {
@@ -80,6 +85,7 @@ includeBuild("../../shared") {
         substitute(module("com.twobits.core:debug-log-ui")).using(project(":debug-log-ui"))
         substitute(module("com.twobits.core:pro")).using(project(":pro"))
         substitute(module("com.twobits.core:agent")).using(project(":agent"))
+        substitute(module("com.twobits.core:speech")).using(project(":speech"))
     }
 }
 

@@ -1,5 +1,6 @@
 package com.twobits.hoardr.ui.snap
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
@@ -39,43 +39,46 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import com.twobits.appkit.ui.FileStateSaver
+import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.items.CaptureMode
 import com.twobits.items.Money
+import com.twobits.items.crop.PhotoStrip
 import java.io.File
 
 /** Adds items from photos: one item from several sides, or a shelf of many (canvas "Snap items"). */
 @Composable
 fun SnapScreen(
     typeId: String?,
+    boxId: Long?,
     onDone: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScan: (String) -> Unit,
     viewModel: SnapViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(typeId) { viewModel.start(typeId) }
+    LaunchedEffect(typeId, boxId) { viewModel.start(typeId, boxId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     val takePicture =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        rememberTakePicture { saved ->
             cameraFile?.takeIf { saved }?.let(viewModel::addPhoto)
         }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) { viewModel.addPicked(it) }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Snap items") },
+                title = { Text(if (boxId != null) "Add what's in the box" else "Snap items") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
             )
         },
@@ -120,13 +123,22 @@ fun SnapScreen(
                     if (state.photos.isNotEmpty()) TextButton(onClick = viewModel::clearPhotos) { Text("Clear") }
                 }
             }
+            val scanType = state.types.firstOrNull { it.id == state.typeId }?.takeIf { CaptureMode.BARCODE in it.capture }
+            if (scanType != null) {
+                item {
+                    OutlinedButton(onClick = { onScan(scanType.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Scan barcodes into ${scanType.name}")
+                    }
+                }
+            }
             if (state.photos.isNotEmpty()) {
                 item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.photos.forEach { file ->
-                            AsyncImage(model = file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)))
-                        }
-                    }
+                    PhotoStrip(
+                        paths = state.photos.map { it.path },
+                        onCropped = viewModel::replacePhoto,
+                        onRemove = viewModel::removePhoto,
+                        onCropFailed = { Toast.makeText(context, "Couldn't crop that photo. Try again.", Toast.LENGTH_SHORT).show() },
+                    )
                 }
                 if (state.batch == null) {
                     item {
@@ -140,7 +152,7 @@ fun SnapScreen(
             state.message?.let { message ->
                 item {
                     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Add an AI key") }
+                    if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Set up AI") }
                 }
             }
             state.batch?.let { batch ->
