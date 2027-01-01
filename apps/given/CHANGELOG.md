@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.0.1 (2027-01-01)
+
+### Features
+
 **Given** — a donation tracker with a year-end report for taxes:
 * log each drop-off: the charity, the date and photos of what you gave
 * bag mode reads one item per photo; a shelf or bag photo can hold many
