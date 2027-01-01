@@ -120,29 +120,30 @@ class GivenRepository
         /**
          * Adds items scanned by barcode to the drop-off, sorted and valued at thrift prices by the
          * person's AI from their names. With no AI set up, or if the read fails, they're added with no
-         * value for the person to fill in. Returns whether values were found.
+         * value for the person to fill in. Returns why values couldn't be found, or null when they were.
          */
         suspend fun addScanned(
             dropOffId: Long,
             scanned: List<BarcodeItem>,
             bag: Int,
-        ): Boolean {
-            if (scanned.isEmpty()) return true
+        ): Throwable? {
+            if (scanned.isEmpty()) return null
             val names = scanned.map { it.label() }
-            val read =
+            val attempt =
                 runCatching {
                     reader.readNames(
                         names,
                         ReadRequest(jpegImages = emptyList(), kinds = DonationCategory.entries.map { it.wireId to it.label }, value = ValueBasis.THRIFT),
                     )
-                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            val read = attempt.getOrNull()
             val items =
                 scanned.mapIndexed { i, code ->
                     read?.getOrNull(i)?.toGivenItem(dropOffId, "", bag)?.copy(name = names[i])
                         ?: GivenItem(dropOffId = dropOffId, name = names[i], category = categoryOf(code).wireId, condition = ItemCondition.GOOD.wireId, bag = bag)
                 }
             dao.insertItems(items)
-            return read != null
+            return attempt.exceptionOrNull()
         }
 
         /** Reads the charity's name, the date and what the receipt lists, to check before attaching. */

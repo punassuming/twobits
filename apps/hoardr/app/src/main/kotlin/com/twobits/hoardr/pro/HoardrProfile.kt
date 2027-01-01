@@ -86,7 +86,7 @@ object HoardrPlan {
                         listOf(
                             "Works the moment you install: no accounts or API keys.",
                             "Values come from sold listings the app reads, with the sources shown.",
-                            "Your collection stays on your phone; only photos and questions are sent.",
+                            "Your collection stays on your phone. Only what a job needs is sent to the AI: the photos, or an item's details and the listings being compared.",
                         ),
                     infraNote = "Powered by the TwoBits shared API, with managed OpenAI. Separate from the other TwoBits apps' Pro.",
                     spendCapNote = "Pro has a monthly usage cap. When it's reached, Pro AI pauses until next month; your key or the on-device model still work.",

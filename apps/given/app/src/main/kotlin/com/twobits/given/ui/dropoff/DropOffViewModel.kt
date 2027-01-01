@@ -151,8 +151,12 @@ class DropOffViewModel
             mutableState.update { it.copy(reading = true, scanned = emptyList(), message = null) }
             viewModelScope.launch {
                 try {
-                    val valued = repository.addScanned(id, found, bag)
-                    if (!valued) mutableState.update { it.copy(message = "Added ${found.size} items with no value yet. Set up AI in Settings to value them, or type each value in.", needsKey = true) }
+                    val problem = repository.addScanned(id, found, bag)
+                    if (problem is NoAiSourceException) {
+                        mutableState.update { it.copy(message = "Added ${found.size} items with no value yet. Set up AI to value them, or type each value in.", needsKey = true) }
+                    } else if (problem != null) {
+                        mutableState.update { it.copy(message = "Added ${found.size} items with no value yet, because valuing them failed: ${problem.message ?: problem.javaClass.simpleName}. Type each value in, or try again later.") }
+                    }
                 } finally {
                     mutableState.update { it.copy(reading = false) }
                 }

@@ -52,6 +52,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.items.CaptureMode
 import com.twobits.items.Money
 import java.io.File
@@ -71,7 +72,7 @@ fun SnapScreen(
     val context = LocalContext.current
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val takePicture =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        rememberTakePicture { saved ->
             cameraFile?.takeIf { saved }?.let(viewModel::addPhoto)
         }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) { viewModel.addPicked(it) }

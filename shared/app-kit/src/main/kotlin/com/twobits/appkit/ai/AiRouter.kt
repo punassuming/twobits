@@ -16,12 +16,14 @@ import okhttp3.OkHttpClient
 import java.io.File
 
 /** No source can run a job: no Pro, no key, no downloaded model. */
-class NoAiSourceException(
-    job: AiJob,
-) : IllegalStateException(
+open class NoAiSourceException(
+    message: String,
+) : IllegalStateException(message) {
+    constructor(job: AiJob) : this(
         "To ${job.label.lowercase()}, get Pro, add an AI key, or download an on-device model" +
             (if (job.onDevice) "" else " (this job can't run on the phone)") + ". See AI settings.",
     )
+}
 
 /** What the router can see about the person's AI setup right now. */
 data class AiAvailability(
@@ -52,7 +54,8 @@ class AiRouter(
     private val http: OkHttpClient,
     private val pro: ProGateway,
     private val local: LocalLlmManager,
-    private val hasPro: () -> Boolean,
+    /** Whether Pro is active; refreshed from the store before the first decision after a cold start. */
+    private val hasPro: suspend () -> Boolean,
     private val log: DebugLogStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -80,27 +83,33 @@ class AiRouter(
         maxOutputTokens: Int,
     ): String {
         val job = profile.job(op)
-        val source = resolve(job, jobSettings.current(op), availability())
-        val started = clock()
-        return try {
-            val reply =
-                when (source) {
-                    AiSource.PRO -> pro.complete(op, CloudTextRequest(instructions, text, images, maxOutputTokens)).text
-                    AiSource.ON_DEVICE -> local.generate(instructions, text, images.firstOrNull())
-                    else -> {
-                        val setup = keys.setup.first()
-                        val key = keys.key(setup.vendor) ?: throw NoAiSourceException(job)
-                        cloud.generate(setup.vendor, key, setup.model, CloudTextRequest(instructions, text, images, maxOutputTokens)).text
+        val sources = candidates(job, jobSettings.current(op), availability(), sendsImages = images.isNotEmpty())
+        var failure: Exception? = null
+        for (source in sources) {
+            val started = clock()
+            try {
+                val reply =
+                    when (source) {
+                        AiSource.PRO -> pro.complete(op, CloudTextRequest(instructions, text, images, maxOutputTokens)).text
+                        AiSource.ON_DEVICE -> local.generate(instructions, text, images.firstOrNull())
+                        else -> {
+                            val setup = keys.setup.first()
+                            val key = keys.key(setup.vendor) ?: throw NoAiSourceException(job)
+                            cloud.generate(setup.vendor, key, setup.model, CloudTextRequest(instructions, text, images, maxOutputTokens)).text
+                        }
                     }
-                }
-            record(op, source, started, true, "${images.size} photos, ${text.length} chars", reply.take(SNIPPET))
-            reply
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            record(op, source, started, false, "${images.size} photos, ${text.length} chars", e.message?.take(SNIPPET))
-            throw e
+                record(op, source, started, true, "${images.size} photos, ${text.length} chars", reply.take(SNIPPET))
+                return reply
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Automatic moves on to the next source (Pro's cap reached, a key refused, a network
+                // error); a picked source has no next one, so its error is what the person sees.
+                record(op, source, started, false, "${images.size} photos, ${text.length} chars", e.message?.take(SNIPPET))
+                failure = e
+            }
         }
+        throw failure ?: NoAiSourceException(job)
     }
 
     /** A transcriber for one job: Pro, or the person's OpenAI key. The on-device model can't transcribe. */
@@ -110,28 +119,34 @@ class AiRouter(
             val picked = jobSettings.current(op)
             val available = availability()
             val openAiKey = keys.key(CloudLlmVendor.OPENAI)
-            val source =
-                when {
-                    picked == AiSource.PRO || (picked == AiSource.AUTO && available.hasPro) -> AiSource.PRO
-                    openAiKey != null -> AiSource.OWN_KEY
-                    else -> throw IllegalStateException("To ${job.label.lowercase()}, get Pro or add an OpenAI key in AI settings.")
+            val sources =
+                when (picked) {
+                    AiSource.PRO -> if (available.hasPro) listOf(AiSource.PRO) else throw NoAiSourceException("${job.label} is set to Pro, and Pro isn't active. See AI settings.")
+                    AiSource.OWN_KEY, AiSource.ON_DEVICE ->
+                        if (openAiKey != null) listOf(AiSource.OWN_KEY) else throw NoAiSourceException("To ${job.label.lowercase()}, add an OpenAI key in AI settings.")
+                    AiSource.AUTO -> listOfNotNull(AiSource.PRO.takeIf { available.hasPro }, AiSource.OWN_KEY.takeIf { openAiKey != null })
                 }
-            val started = clock()
-            try {
-                val text =
-                    if (source == AiSource.PRO) {
-                        pro.transcribe(op, audio, prompt)
-                    } else {
-                        OpenAiTranscription.transcribe(http, requireNotNull(openAiKey), audio, prompt)
-                    }
-                record(op, source, started, true, "${audio.length() / 1024} KB audio", text.take(SNIPPET))
-                text
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                record(op, source, started, false, "${audio.length() / 1024} KB audio", e.message?.take(SNIPPET))
-                throw e
+            if (sources.isEmpty()) throw NoAiSourceException("To ${job.label.lowercase()}, get Pro or add an OpenAI key in AI settings.")
+            var failure: Exception? = null
+            for (source in sources) {
+                val started = clock()
+                try {
+                    val text =
+                        if (source == AiSource.PRO) {
+                            pro.transcribe(op, audio, prompt)
+                        } else {
+                            OpenAiTranscription.transcribe(http, requireNotNull(openAiKey), audio, prompt)
+                        }
+                    record(op, source, started, true, "${audio.length() / 1024} KB audio", text.take(SNIPPET))
+                    return@AudioTranscriber text
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    record(op, source, started, false, "${audio.length() / 1024} KB audio", e.message?.take(SNIPPET))
+                    failure = e
+                }
             }
+            throw requireNotNull(failure)
         }
 
     private fun record(
@@ -169,20 +184,33 @@ class AiRouter(
             job: AiJob,
             picked: AiSource,
             available: AiAvailability,
-        ): AiSource {
-            val onDeviceOk = job.onDevice && (if (job.usesImages) available.onDeviceReadsPhotos else available.onDeviceReady)
+            sendsImages: Boolean = job.usesImages,
+        ): AiSource = candidates(job, picked, available, sendsImages).first()
+
+        /**
+         * The sources to try, in order. A picked source is the only one; Automatic lists every
+         * source that can run the job, so a failure (Pro's monthly cap, say) moves on to the next.
+         * Whether photos are sent is decided per call, so a job that sometimes sends none (a read
+         * of scanned names) can still run on a text-only phone model.
+         */
+        fun candidates(
+            job: AiJob,
+            picked: AiSource,
+            available: AiAvailability,
+            sendsImages: Boolean = job.usesImages,
+        ): List<AiSource> {
+            val onDeviceOk = job.onDevice && (if (sendsImages) available.onDeviceReadsPhotos else available.onDeviceReady)
             return when (picked) {
-                AiSource.PRO -> if (available.hasPro) AiSource.PRO else throw IllegalStateException("${job.label} is set to Pro, and Pro isn't active.")
-                AiSource.OWN_KEY -> if (available.hasOwnKey) AiSource.OWN_KEY else throw IllegalStateException("${job.label} is set to your key. Add one in AI settings.")
+                AiSource.PRO -> if (available.hasPro) listOf(AiSource.PRO) else throw NoAiSourceException("${job.label} is set to Pro, and Pro isn't active. See AI settings.")
+                AiSource.OWN_KEY -> if (available.hasOwnKey) listOf(AiSource.OWN_KEY) else throw NoAiSourceException("${job.label} is set to your key. Add one in AI settings.")
                 AiSource.ON_DEVICE ->
-                    if (onDeviceOk) AiSource.ON_DEVICE else throw IllegalStateException("${job.label} is set to on this phone. Download a model that can do it in AI settings.")
+                    if (onDeviceOk) listOf(AiSource.ON_DEVICE) else throw NoAiSourceException("${job.label} is set to on this phone. Download a model that can do it in AI settings.")
                 AiSource.AUTO ->
-                    when {
-                        available.hasPro -> AiSource.PRO
-                        available.hasOwnKey -> AiSource.OWN_KEY
-                        onDeviceOk -> AiSource.ON_DEVICE
-                        else -> throw NoAiSourceException(job)
-                    }
+                    listOfNotNull(
+                        AiSource.PRO.takeIf { available.hasPro },
+                        AiSource.OWN_KEY.takeIf { available.hasOwnKey },
+                        AiSource.ON_DEVICE.takeIf { onDeviceOk },
+                    ).ifEmpty { throw NoAiSourceException(job) }
             }
         }
     }

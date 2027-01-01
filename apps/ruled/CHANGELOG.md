@@ -19,6 +19,8 @@
 
 ### Improvements
 
+* taking a syllabus or page photo asks for the camera first
+
 ### Fixes
 
 ## 0.0.1 (2027-01-01)

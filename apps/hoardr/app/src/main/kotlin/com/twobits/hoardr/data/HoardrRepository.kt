@@ -23,12 +23,8 @@ import com.twobits.items.PhotoFiles
 import com.twobits.items.ReadItem
 import com.twobits.items.ReadRequest
 import com.twobits.items.ValueBasis
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -55,7 +51,6 @@ class HoardrRepository
         private val reader = ItemReader(ai.model(HoardrJobs.ITEM_READ))
         private val agent = TypeAgent(ai.model(HoardrJobs.TYPE_AGENT))
         private val seedLock = Mutex()
-        private val background = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var seeded = false
 
         /** The built-in types go in once, as editable definitions like any other type. */
@@ -228,7 +223,7 @@ class HoardrRepository
                 )
             dao.updateItem(updated)
             updated.value?.let { dao.insertValuePoint(ValuePoint(itemId = id, at = updated.valueCheckedAt, value = it)) }
-            alerts.checkPassed(item, updated)
+            // No alert on a guess: an alert says what listings show, so it waits for sourced values.
             return "No matching listings, so this is an AI estimate from the photos."
         }
 
@@ -289,11 +284,6 @@ class HoardrRepository
             return (packed.filter { matches(it.first, query) } + byContents).distinctBy { it.first.id }
         }
 
-        /** Looks values up for [ids] one after another, away from the screen. */
-        fun lookUpValuesInBackground(ids: List<Long>) {
-            background.launch { ids.take(MAX_BACKGROUND_LOOKUPS).forEach { runCatching { refreshValue(it) } } }
-        }
-
         fun observeValuePoints(itemId: Long): Flow<List<ValuePoint>> = dao.observeValuePoints(itemId)
 
         suspend fun setAlert(
@@ -329,12 +319,14 @@ class HoardrRepository
             dao.updateItem(item.copy(fieldsJson = encodeFields(item.fields() + (key to value))))
         }
 
-        private companion object {
-            const val MAX_VALUE_PHOTOS = 3
-            const val ALERT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000L
-            const val MAX_ALERT_REFRESHES = 3
-            const val MAX_BACKGROUND_LOOKUPS = 40
-            const val BOXES = "boxes"
-            val json = Json { ignoreUnknownKeys = true }
+        companion object {
+            private const val MAX_VALUE_PHOTOS = 3
+            private const val ALERT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000L
+            private const val MAX_ALERT_REFRESHES = 3
+
+            /** The most value lookups one tap starts, so a big scan can't spend the month's allowance at once. */
+            const val MAX_BATCH_LOOKUPS = 10
+            private const val BOXES = "boxes"
+            private val json = Json { ignoreUnknownKeys = true }
         }
     }

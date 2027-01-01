@@ -135,6 +135,22 @@ class LocalLlmManager
         ): String {
             val model = readyModel(needsImages = image != null) ?: throw NoOnDeviceModelException(image != null)
             val file = llmFile(model) ?: throw NoOnDeviceModelException(image != null)
+            // A native crash in LiteRT-LM kills the process before any catch runs, so this start entry
+            // is written first: the next launch sees it unfinished and shows the crash warning.
+            withContext(Dispatchers.IO) {
+                debugLogStore.record(
+                    DebugLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        type = DebugLogEntryType.AI_CALL,
+                        op = "on-device-start",
+                        startMarker = true,
+                        endpoint = "on-device",
+                        model = file.name,
+                        requestSummary = "prompt ${prompt.length} chars" + if (image != null) ", 1 photo" else "",
+                        success = true,
+                    ),
+                )
+            }
             return withContext(Dispatchers.Default) {
                 LiteRtLmEngine
                     .acquire(

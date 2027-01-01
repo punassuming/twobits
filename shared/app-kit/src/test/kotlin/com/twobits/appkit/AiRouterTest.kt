@@ -31,7 +31,17 @@ class AiRouterTest {
     @Test
     fun `a picked source is used as picked, or fails saying why`() {
         assertEquals(AiSource.OWN_KEY, AiRouter.resolve(draft, AiSource.OWN_KEY, none.copy(hasPro = true, hasOwnKey = true)))
-        val error = assertThrows(IllegalStateException::class.java) { AiRouter.resolve(draft, AiSource.PRO, none.copy(hasOwnKey = true)) }
-        assertEquals("Draft item types is set to Pro, and Pro isn't active.", error.message)
+        val error = assertThrows(NoAiSourceException::class.java) { AiRouter.resolve(draft, AiSource.PRO, none.copy(hasOwnKey = true)) }
+        assertEquals("Draft item types is set to Pro, and Pro isn't active. See AI settings.", error.message)
+    }
+
+    @Test
+    fun `automatic lists every source that can run, so a failure moves on to the next`() {
+        val all = AiAvailability(hasPro = true, hasOwnKey = true, onDeviceReady = true, onDeviceReadsPhotos = false)
+        assertEquals(listOf(AiSource.PRO, AiSource.OWN_KEY, AiSource.ON_DEVICE), AiRouter.candidates(draft, AiSource.AUTO, all))
+        // Sending photos rules out a text-only phone model; the same job with no photos can use it.
+        assertEquals(listOf(AiSource.PRO, AiSource.OWN_KEY), AiRouter.candidates(read, AiSource.AUTO, all))
+        assertEquals(listOf(AiSource.ON_DEVICE), AiRouter.candidates(read, AiSource.AUTO, none.copy(onDeviceReady = true), sendsImages = false))
+        assertEquals(listOf(AiSource.OWN_KEY), AiRouter.candidates(draft, AiSource.OWN_KEY, all))
     }
 }

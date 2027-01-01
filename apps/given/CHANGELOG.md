@@ -17,6 +17,8 @@
 
 ### Improvements
 
+* if scanned items can't be valued, Given says why, and taking a photo asks for the camera first
+
 ### Fixes
 
 ## 0.0.1 (2027-01-01)

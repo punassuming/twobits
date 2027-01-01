@@ -70,6 +70,10 @@ data class ScanState(
     val rows: List<ScanRow> = emptyList(),
     val added: Int? = null,
     val error: String? = null,
+    /** Items just added whose values haven't been looked up; the person chooses to spend lookups on them. */
+    val unvalued: List<Long> = emptyList(),
+    /** Lookups done and to do while values are being looked up. */
+    val valuing: Pair<Int, Int>? = null,
 ) {
     val ready: List<ScanRow> get() = rows.filter { it.found != null }
 }
@@ -108,8 +112,27 @@ class ScanViewModel
                 val type = state.value.type ?: return@launch
                 val found = state.value.ready.mapNotNull { it.found }
                 val ids = repository.addScanned(type, found)
-                repository.lookUpValuesInBackground(ids)
-                state.update { it.copy(rows = it.rows.filter { row -> row.found == null }, added = ids.size) }
+                state.update { it.copy(rows = it.rows.filter { row -> row.found == null }, added = ids.size, unvalued = it.unvalued + ids) }
+            }
+
+        /**
+         * Looks up values for the items just added, a batch at a time, while this screen is open.
+         * Each lookup is one of the month's Pro lookups (or a call on the person's key), so it only
+         * runs when they ask, and stops if they leave.
+         */
+        fun lookUpValues() =
+            viewModelScope.launch {
+                val batch = state.value.unvalued.take(HoardrRepository.MAX_BATCH_LOOKUPS)
+                if (batch.isEmpty()) return@launch
+                state.update { it.copy(valuing = 0 to batch.size) }
+                try {
+                    batch.forEachIndexed { i, id ->
+                        runCatching { repository.refreshValue(id) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                        state.update { s -> s.copy(valuing = (i + 1) to batch.size, unvalued = s.unvalued - id) }
+                    }
+                } finally {
+                    state.update { it.copy(valuing = null) }
+                }
             }
 
         fun cameraError(message: String) = state.update { it.copy(error = message) }
@@ -159,7 +182,14 @@ fun ScanScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                state.added?.let { Text("Added $it. Their values are being looked up.", color = MaterialTheme.colorScheme.primary) }
+                state.added?.let { Text("Added $it.", color = MaterialTheme.colorScheme.primary) }
+                val valuing = state.valuing
+                if (valuing != null) {
+                    Text("Looking up values: ${valuing.first} of ${valuing.second}. Stay on this screen to finish.", style = MaterialTheme.typography.bodySmall)
+                } else if (state.unvalued.isNotEmpty()) {
+                    val next = minOf(state.unvalued.size, HoardrRepository.MAX_BATCH_LOOKUPS)
+                    TextButton(onClick = viewModel::lookUpValues) { Text("Look up values for $next (uses $next lookups)") }
+                }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

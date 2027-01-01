@@ -94,7 +94,7 @@ object RuledPlan {
                         listOf(
                             "Works the moment you install: no accounts or API keys.",
                             "A fraction of what homework-help apps charge.",
-                            "Recordings and notes stay on your phone; only audio pieces and questions are sent.",
+                            "Recordings and notes stay on your phone. Only what a job needs is sent to the AI: audio pieces, a transcript, a photo or your question.",
                         ),
                     infraNote = "Powered by the TwoBits shared API, with managed OpenAI. Separate from the other TwoBits apps' Pro.",
                     spendCapNote = "Pro has a monthly usage cap. When it's reached, Pro AI pauses until next month; your key or the on-device model still work.",

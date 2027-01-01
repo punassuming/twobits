@@ -62,6 +62,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.twobits.appkit.barcode.BarcodeCamera
+import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
 import com.twobits.given.domain.countedValue
@@ -92,7 +93,7 @@ fun DropOffScreen(
     var scanning by remember { mutableStateOf(false) }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
     val takePicture =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        rememberTakePicture { saved ->
             val file = cameraFile
             if (saved && file != null) {
                 if (receiptCamera) viewModel.receiptTaken(file) else viewModel.readPhotos(listOf(file))

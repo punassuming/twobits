@@ -13,8 +13,15 @@ data class SharedPhotos(
     val title: String,
 )
 
-/** The images in a share (one or many), or null when the intent isn't a share of images. */
-fun sharedPhotosOf(intent: Intent?): SharedPhotos? {
+/**
+ * The images in a share (one or many), or null when the intent isn't a share of images. [ownPackage]
+ * is Shelf Snap's package: an address served by Shelf Snap itself is refused, because another app
+ * could point it at Shelf Snap's own private files (its database, say) to have them copied out.
+ */
+fun sharedPhotosOf(
+    intent: Intent?,
+    ownPackage: String,
+): SharedPhotos? {
     if (intent == null || intent.type?.startsWith("image/") != true) return null
     val uris =
         when (intent.action) {
@@ -23,7 +30,7 @@ fun sharedPhotosOf(intent: Intent?): SharedPhotos? {
             else -> return null
         }
     // Only content the sender grants; a file:// address could point into Shelf Snap's own files.
-    val allowed = uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }.take(MAX_SHARED_PHOTOS)
+    val allowed = uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwn(it, ownPackage) }.take(MAX_SHARED_PHOTOS)
     if (allowed.isEmpty()) return null
     val title =
         (intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TEXT))
@@ -34,6 +41,15 @@ fun sharedPhotosOf(intent: Intent?): SharedPhotos? {
             .trim()
             .take(MAX_TITLE)
     return SharedPhotos(allowed, title)
+}
+
+internal fun isOwn(
+    uri: Uri,
+    ownPackage: String,
+): Boolean {
+    val authority = uri.authority?.lowercase().orEmpty()
+    val own = ownPackage.lowercase()
+    return authority == own || authority.startsWith("$own.") || authority.split(';').any { it == own || it.startsWith("$own.") }
 }
 
 /** Copies shared photos into Shelf Snap's own pictures folder, skipping any that can't be read or are too big. */

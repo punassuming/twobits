@@ -75,6 +75,7 @@ object AppKitModule {
         pro: ProGateway,
         local: LocalLlmManager,
         billingManager: BillingManager,
+        subscriptions: SubscriptionRepository,
         log: DebugLogStore,
     ): AiRouter =
         AiRouter(
@@ -85,7 +86,11 @@ object AppKitModule {
             http = client,
             pro = pro,
             local = local,
-            hasPro = { billingManager.subscriptionTier.value == SubscriptionTier.Pro },
+            hasPro = {
+                // A cold-started Pro user reads as Free until the store answers once.
+                subscriptions.ensureFresh()
+                billingManager.subscriptionTier.value == SubscriptionTier.Pro
+            },
             log = log,
         )
 }

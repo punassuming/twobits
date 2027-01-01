@@ -231,9 +231,12 @@ fun BoxesScreen(
             onDismissRequest = { scanning = false },
             title = { Text("Scan a box label") },
             text = {
+                var handled by remember { mutableStateOf(false) }
                 BarcodeCamera(
                     onCode = { code ->
-                        if (boxNumberFrom(code) != null) {
+                        // Frames keep arriving until the dialog closes: open the box once.
+                        if (!handled && boxNumberFrom(code) != null) {
+                            handled = true
                             scanning = false
                             viewModel.scanned(code, onOpenBox)
                         }

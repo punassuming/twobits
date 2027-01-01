@@ -76,7 +76,7 @@ object GivenPlan {
                         listOf(
                             "Works the moment you install: no accounts or API keys.",
                             "Values use thrift-store prices, the ones IRS Publication 561 points to.",
-                            "Your gifts stay on your phone; only photos are sent to be read.",
+                            "Your gifts stay on your phone. Only the photos, receipts and scanned item names being read are sent to the AI.",
                         ),
                     infraNote = "Powered by the TwoBits shared API, with managed OpenAI. Separate from the other TwoBits apps' Pro.",
                     spendCapNote = "Pro has a monthly usage cap. When it's reached, Pro AI pauses until next month; your key or the on-device model still work.",

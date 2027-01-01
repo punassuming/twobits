@@ -13,11 +13,11 @@
 * the app's browser reads sold and for-sale listings on eBay and Mercari
 * the AI only picks which listings are the same item; the value is worked out from their prices
 * each value shows its range, its listings, and how it changed since the first check
-* alert me when a value passes an amount, checked about weekly while the app is open; tap the alert to open the item
+* alert me when a listing-based value passes an amount, checked about weekly while the app is open; tap the alert to open the item
 
 **Barcode scanning** — hold up case after case:
 * music, books and other barcodes looked up in MusicBrainz, Open Library and UPCitemdb
-* items you already have are flagged as a second copy; values are looked up after you add them
+* items you already have are flagged as a second copy; after adding, you choose whether to look up their values, ten at a time
 
 **Moving boxes** — know what's in every box:
 * number each box and say which room it goes to; print labels with a barcode as a PDF
