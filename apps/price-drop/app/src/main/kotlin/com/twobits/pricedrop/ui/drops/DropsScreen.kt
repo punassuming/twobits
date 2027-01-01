@@ -165,11 +165,12 @@ private fun DropCard(
             "big_drop" -> "Big drop"
             "historical_low" -> "Historical low"
             "back_in_stock" -> "Back in stock"
+            "used_deal" -> "Used deal"
             else -> "Price drop"
         }
     val icon =
         when (drop.type) {
-            "below_target", "back_in_stock" -> Icons.Filled.CheckCircle
+            "below_target", "back_in_stock", "used_deal" -> Icons.Filled.CheckCircle
             "coupon" -> Icons.Filled.LocalOffer
             "historical_low" -> Icons.Filled.History
             else -> Icons.Filled.TrendingDown

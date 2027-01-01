@@ -46,4 +46,10 @@ data class WatchedProduct(
     @ColumnInfo(defaultValue = "''") val pinnedStore: String = "",
     /** Other model numbers the user marked as this same product, comma-separated (e.g. a retailer SKU). */
     @ColumnInfo(defaultValue = "''") val equivalentPartNumbers: String = "",
+    /** "Tell me about used deals": used prices at or under [usedTargetPrice] send an alert (Dec 30 decision). */
+    @ColumnInfo(defaultValue = "0") val usedAlerts: Boolean = false,
+    /** The used price to be told about; 0 until you set one. */
+    @ColumnInfo(defaultValue = "0") val usedTargetPrice: Double = 0.0,
+    /** When a used search last ran for this item's alert, so the checks run it at most daily. */
+    @ColumnInfo(defaultValue = "0") val usedCheckedAt: Long = 0L,
 )

@@ -43,7 +43,7 @@ object AppModule {
         Room
             .databaseBuilder(ctx, PriceDropDatabase::class.java, "pricedrop.db")
             .apply { if (BuildConfig.DEBUG) enableMultiInstanceInvalidation() }
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -152,6 +152,11 @@ object AppModule {
         object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop8To9(db)
         }
+
+    private val MIGRATION_9_10 =
+        object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) = migratePriceDrop9To10(db)
+        }
 }
 
 /**
@@ -191,4 +196,11 @@ internal fun migratePriceDrop8To9(db: SupportSQLiteDatabase) {
     db.execSQL("ALTER TABLE offers ADD COLUMN seen INTEGER NOT NULL DEFAULT 1")
     db.execSQL("UPDATE offers SET state = 'pinned' WHERE source = 'page'")
     db.execSQL("UPDATE offers SET state = 'found' WHERE source = 'research'")
+}
+
+/** Version 10: each item can ask to be told about used deals, with its own used target price (Dec 30 plan). */
+internal fun migratePriceDrop9To10(db: SupportSQLiteDatabase) {
+    db.execSQL("ALTER TABLE watched_products ADD COLUMN usedAlerts INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("ALTER TABLE watched_products ADD COLUMN usedTargetPrice REAL NOT NULL DEFAULT 0")
+    db.execSQL("ALTER TABLE watched_products ADD COLUMN usedCheckedAt INTEGER NOT NULL DEFAULT 0")
 }

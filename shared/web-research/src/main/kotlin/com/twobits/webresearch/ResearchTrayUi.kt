@@ -71,7 +71,7 @@ data class ResearchTrayText(
 )
 
 /** How a page counts in the tray's groups (Rich, Dec 31: pending pages fold into what was found). */
-enum class ResearchTabGroup { PENDING, FOUND, NOT_THIS, UNREAD }
+enum class ResearchTabGroup { PENDING, FOUND, SECOND_HAND, NOT_THIS, UNREAD }
 
 fun researchTabGroup(state: ResearchTabState): ResearchTabGroup =
     when (state) {
@@ -80,6 +80,15 @@ fun researchTabGroup(state: ResearchTabState): ResearchTabGroup =
         ResearchTabState.SET_ASIDE -> ResearchTabGroup.NOT_THIS
         ResearchTabState.NO_PRICE, ResearchTabState.NEEDS_YOU, ResearchTabState.GONE -> ResearchTabGroup.UNREAD
     }
+
+/**
+ * The tray group for [tab]: a find that's used, refurbished or open box goes in its own group, so
+ * new and used prices are never mixed (Dec 30 plan: used prices in their own group).
+ */
+fun researchTabGroup(tab: ResearchTab): ResearchTabGroup {
+    val group = researchTabGroup(tab.state)
+    return if (group == ResearchTabGroup.FOUND && isSecondHand(tab.condition)) ResearchTabGroup.SECOND_HAND else group
+}
 
 /** Pages still being read are listed one by one; past this many the rest is a count. */
 private const val MAX_PENDING_ROWS = 4
@@ -104,10 +113,10 @@ fun ResearchTraySection(
     label: @Composable (ResearchTab) -> String = { researchTabLabel(it) },
 ) {
     if (tabs.isEmpty()) return
-    val byGroup = tabs.groupBy { researchTabGroup(it.state) }
+    val byGroup = tabs.groupBy { researchTabGroup(it) }
     val pending = byGroup[ResearchTabGroup.PENDING].orEmpty()
     val done = tabs.size - pending.size
-    val groups = listOf(ResearchTabGroup.FOUND, ResearchTabGroup.NOT_THIS, ResearchTabGroup.UNREAD).filter { !byGroup[it].isNullOrEmpty() }
+    val groups = listOf(ResearchTabGroup.FOUND, ResearchTabGroup.SECOND_HAND, ResearchTabGroup.NOT_THIS, ResearchTabGroup.UNREAD).filter { !byGroup[it].isNullOrEmpty() }
     var expanded by remember { mutableStateOf(true) }
     // While a run reads, its finds stay folded under their counts until you open a group.
     var picked by remember(live) { mutableStateOf(if (live) null else groups.firstOrNull()) }
@@ -158,7 +167,7 @@ fun ResearchTraySection(
                         FilterChip(
                             selected = picked == group,
                             onClick = { picked = if (picked == group) null else group },
-                            label = { Text(groupLabel(group, byGroup[group].orEmpty().size)) },
+                            label = { Text(groupLabel(group, byGroup[group].orEmpty().size, splitByCondition = ResearchTabGroup.SECOND_HAND in byGroup)) },
                         )
                     }
                 }
@@ -176,9 +185,12 @@ fun ResearchTraySection(
 private fun groupLabel(
     group: ResearchTabGroup,
     count: Int,
+    splitByCondition: Boolean,
 ): String =
     when (group) {
-        ResearchTabGroup.FOUND -> stringResource(R.string.web_research_group_found, count)
+        ResearchTabGroup.FOUND ->
+            stringResource(if (splitByCondition) R.string.web_research_group_new else R.string.web_research_group_found, count)
+        ResearchTabGroup.SECOND_HAND -> stringResource(R.string.web_research_group_used, count)
         ResearchTabGroup.NOT_THIS -> stringResource(R.string.web_research_group_not_this, count)
         ResearchTabGroup.UNREAD -> stringResource(R.string.web_research_group_unread, count)
         ResearchTabGroup.PENDING -> ""
@@ -188,11 +200,15 @@ private fun groupLabel(
 @Composable
 private fun TrayCounts(byGroup: Map<ResearchTabGroup, List<ResearchTab>>) {
     val found = byGroup[ResearchTabGroup.FOUND].orEmpty().size
+    val secondHand = byGroup[ResearchTabGroup.SECOND_HAND].orEmpty().size
     val notThis = byGroup[ResearchTabGroup.NOT_THIS].orEmpty().size
     val unread = byGroup[ResearchTabGroup.UNREAD].orEmpty().size
     val parts =
         listOfNotNull(
-            found.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_found, it) },
+            found.takeIf { it > 0 }?.let {
+                stringResource(if (secondHand > 0) R.string.web_research_count_new else R.string.web_research_count_found, it)
+            },
+            secondHand.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_used, it) },
             notThis.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_not_this, it) },
             unread.takeIf { it > 0 }?.let { stringResource(R.string.web_research_count_unread, it) },
         )
@@ -222,7 +238,7 @@ private fun ResearchTabRow(
     ) {
         when (researchTabGroup(tab.state)) {
             ResearchTabGroup.PENDING -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            ResearchTabGroup.FOUND -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            ResearchTabGroup.FOUND, ResearchTabGroup.SECOND_HAND -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             else -> Icon(Icons.Default.RemoveCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
         Column(Modifier.weight(1f)) {

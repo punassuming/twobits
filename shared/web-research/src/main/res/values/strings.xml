@@ -17,6 +17,10 @@
     <string name="web_research_group_not_this">Not this item · %1$d</string>
     <string name="web_research_group_unread">Couldn\'t read · %1$d</string>
     <string name="web_research_count_found">%1$d found</string>
+    <string name="web_research_group_new">New · %1$d</string>
+    <string name="web_research_group_used">Used · %1$d</string>
+    <string name="web_research_count_new">%1$d new</string>
+    <string name="web_research_count_used">%1$d used</string>
     <string name="web_research_count_not_this">%1$d not this item</string>
     <string name="web_research_count_unread">%1$d couldn\'t read</string>
     <string name="web_research_browser_close">Close</string>

@@ -11,6 +11,7 @@ import com.twobits.pricedrop.data.local.PriceEventDao
 import com.twobits.pricedrop.data.local.WatchedProductDao
 import com.twobits.pricedrop.data.model.Activity
 import com.twobits.pricedrop.data.model.ActivityType
+import com.twobits.pricedrop.data.model.CONDITION_NEW
 import com.twobits.pricedrop.data.model.Coupon
 import com.twobits.pricedrop.data.model.CouponState
 import com.twobits.pricedrop.data.model.Offer
@@ -34,11 +35,16 @@ import com.twobits.pricedrop.data.research.STORE_SITES
 import com.twobits.pricedrop.data.research.StoreBrowserSearch
 import com.twobits.pricedrop.data.research.StoreQueryNote
 import com.twobits.pricedrop.data.research.StoreWebSearch
+import com.twobits.pricedrop.data.research.USED_LINE_MERCHANT
+import com.twobits.pricedrop.data.research.USED_SITES
 import com.twobits.pricedrop.data.research.cheapestPage
 import com.twobits.pricedrop.data.research.codesOnPage
+import com.twobits.pricedrop.data.research.conditionOf
 import com.twobits.pricedrop.data.research.couponSitePages
 import com.twobits.pricedrop.data.research.interleave
 import com.twobits.pricedrop.data.research.isSearchEnginePage
+import com.twobits.pricedrop.data.research.normalCondition
+import com.twobits.pricedrop.data.research.pageVerdict
 import com.twobits.pricedrop.data.research.storeKey
 import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.titleIsAboutProduct
@@ -52,6 +58,8 @@ import com.twobits.pricedrop.domain.product.ProviderStatus
 import com.twobits.pricedrop.domain.product.ResolvedProduct
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.webresearch.ResearchTab
+import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.isSecondHand
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -153,6 +161,7 @@ internal fun StoreQueryNote.toSearchNote(by: String = "web"): ResearchSearchNote
 data class PickedSource(
     val url: String,
     val price: Double,
+    val condition: String = CONDITION_NEW,
 )
 
 /**
@@ -598,7 +607,11 @@ class WatchlistRepository
                 val page = pageReader.read(old.url)
                 val price = page?.usdPrice()
                 val now = System.currentTimeMillis()
-                if (price == null) {
+                if (price == null && isSecondHand(old.condition) && page != null) {
+                    // A used listing sells within days: once its page shows no price, it drops off (Dec 30 plan).
+                    offerDao.deletePage(product.id, PAGE_SOURCE, old.url)
+                    activityDao.insert(Activity(productId = product.id, type = ActivityType.CHECKED.value, detail = "Stopped checking the used listing at ${old.retailer}: it no longer shows a price"))
+                } else if (price == null) {
                     missed += "${old.retailer}: ${page?.trayState?.second ?: "the page didn't open"}"
                     offerDao.markPageMissed(product.id, PAGE_SOURCE, old.url, PAGE_MISSED, now)
                 } else {
@@ -662,6 +675,9 @@ class WatchlistRepository
                 val productId = product.id
                 val tally = ServiceTally()
                 val shopping = async { shoppingCandidates(product, log, tally) }
+                // Used listings of the same item, in their own group (Dec 30 plan, section 4).
+                val usedSearch =
+                    async { runCatching { storeWebSearch?.search(product, maxPages = MAX_USED_PAGES, sites = USED_SITES, general = false) }.getOrNull() }
                 val browser = storeBrowserSearch?.let { runCatching { it.search(product) }.getOrNull() }
                 browser?.notes?.forEach { note ->
                     log?.search(note.toSearchNote(by = "store search page"))
@@ -678,11 +694,25 @@ class WatchlistRepository
                     interleave(listOf(browser?.pages.orEmpty(), web?.pages.orEmpty()))
                         .distinctBy { it.url }
                         .map { ResearchCandidate(it.url, it.title, null) }
+                val used = usedSearch.await()
+                used?.notes?.forEach { note ->
+                    log?.search(note.toSearchNote(by = "used search"))
+                    tallyWebNote(note, tally)
+                }
                 val (found, shoppingAnswered) = shopping.await()
-                val answered = shoppingAnswered || (browser?.pagesOpened ?: 0) > 0 || web?.notes.orEmpty().any { it.service != null }
+                val answered =
+                    shoppingAnswered || (browser?.pagesOpened ?: 0) > 0 || (web?.notes.orEmpty() + used?.notes.orEmpty()).any { it.service != null }
                 val dismissed = dismissedUrls(productId)
                 val candidates = orderCandidates(productId, product, webPages, found, log).filterNot { it.url.trim() in dismissed }
-                ResearchSeed(candidates, answered, tally.list())
+                val known = candidates.map { it.url.trim() }.toSet()
+                val usedPages =
+                    used
+                        ?.pages
+                        .orEmpty()
+                        .filter { it.url.trim() !in known && it.url.trim() !in dismissed }
+                        .map { ResearchCandidate(it.url, it.title, null) }
+                usedPages.forEach { log?.candidate(it.url, "used search", it.title, null) }
+                ResearchSeed(candidates + usedPages, answered, tally.list())
             }
 
         /** What the shopping search found for [product], one candidate per store offer. */
@@ -825,14 +855,87 @@ class WatchlistRepository
                         source = RESEARCH_SOURCE,
                         lastCheckedAt = now,
                         state = SourceState.FOUND,
+                        condition = normalCondition(tab.condition),
                         seen = tab.url.trim() in seenBefore,
                     )
                 },
             )
-            kept.forEach { log?.saved(it.url.trim(), it.price ?: 0.0, "Found sources") }
+            kept.forEach { log?.saved(it.url.trim(), it.price ?: 0.0, if (isSecondHand(it.condition)) "Found sources, used" else "Found sources") }
+            recordUsedLow(productId, kept, now)
             val detail = kept.sortedBy { it.price }.joinToString("; ") { "${formatUsd(it.price ?: 0.0)} at ${retailerOf(it.url)}" }
             activityDao.insert(Activity(productId = productId, type = ActivityType.RESEARCHED.value, detail = detail))
             return kept.size
+        }
+
+        /**
+         * Records the lowest used asking price among [finds] as a point on the item's chart, under
+         * [USED_LINE_MERCHANT]: used listings sell within days, so a range per run tells more than
+         * any one listing (Dec 30 plan, section 4).
+         */
+        private suspend fun recordUsedLow(
+            productId: Long,
+            finds: List<ResearchTab>,
+            now: Long,
+        ) {
+            val low =
+                finds
+                    .filter { isSecondHand(it.condition) }
+                    .mapNotNull { it.price }
+                    .filter { it > 0.0 }
+                    .minOrNull() ?: return
+            val product = watchedProductDao.getById(productId) ?: return
+            runCatching { observationRepository.recordPagePrice(product, USED_LINE_URL, USED_LINE_MERCHANT, low, now) }
+        }
+
+        /**
+         * The daily used search behind "Tell me about used deals" (Dec 30 decision: used prices get
+         * their own alerts, only when switched on). Searches the used marketplaces, reads each
+         * listing in the app's browser, saves the ones for this item as found used sources and
+         * returns the cheapest, or null when none showed a price. Nothing runs when the alert is off,
+         * has no target, or ran in the last [USED_CHECK_EVERY_MS].
+         */
+        suspend fun checkUsedPrices(
+            productId: Long,
+            now: Long = System.currentTimeMillis(),
+        ): ResearchTab? {
+            val product = watchedProductDao.getById(productId) ?: return null
+            if (!product.usedAlerts || product.usedTargetPrice <= 0.0 || now - product.usedCheckedAt < USED_CHECK_EVERY_MS) return null
+            watchedProductDao.update(product.copy(usedCheckedAt = now))
+            val search = storeWebSearch ?: return null
+            val pages = runCatching { search.search(product, maxPages = MAX_USED_PAGES, sites = USED_SITES, general = false) }.getOrNull()?.pages.orEmpty()
+            val dismissed = dismissedUrls(productId)
+            val finds =
+                pages
+                    .filter { it.url.trim() !in dismissed }
+                    .mapNotNull { hit ->
+                        val page = runCatching { pageReader.read(hit.url) }.getOrNull() ?: return@mapNotNull null
+                        val price = page.usdPrice() ?: return@mapNotNull null
+                        val title =
+                            page.data
+                                ?.title
+                                ?.substringBefore(" | ")
+                                ?.trim()
+                                .orEmpty()
+                                .ifBlank { hit.title }
+                        if (!pageVerdict(title, page.data, product).isProduct) return@mapNotNull null
+                        val condition = conditionOf(hit.url, page.data, title)
+                        if (!isSecondHand(condition)) return@mapNotNull null
+                        ResearchTab(hit.url, hit.store, title = title, state = ResearchTabState.PRICED, price = price, condition = condition)
+                    }
+            if (finds.isEmpty()) return null
+            recordResearchPrices(productId, finds)
+            return finds.minByOrNull { it.price ?: Double.MAX_VALUE }
+        }
+
+        /** Turns "Tell me about used deals" on or off for an item, with the used price to be told about. */
+        suspend fun setUsedAlerts(
+            productId: Long,
+            on: Boolean,
+            target: Double,
+        ) {
+            val product = watchedProductDao.getById(productId) ?: return
+            // A new setting checks again at the next check, not a day later.
+            watchedProductDao.update(product.copy(usedAlerts = on, usedTargetPrice = target.coerceAtLeast(0.0), usedCheckedAt = 0L))
         }
 
         /** A store search's offers, leaving out pages you dismissed for this product. */
@@ -893,7 +996,9 @@ class WatchlistRepository
             found: List<PickedSource> = emptyList(),
         ): AddResult {
             val pages = pinned.distinctBy { it.url.trim() }
-            val cheapest = pages.filter { it.price > 0.0 }.minByOrNull { it.price }
+            // Used pages set the price only when nothing new is tracked (Dec 30 decision).
+            val pricePool = pages.filter { !isSecondHand(it.condition) }.ifEmpty { pages }
+            val cheapest = pricePool.filter { it.price > 0.0 }.minByOrNull { it.price }
             val first = cheapest ?: pages.firstOrNull()
             val product =
                 item.copy(
@@ -908,7 +1013,7 @@ class WatchlistRepository
             if (added !is AddResult.Added) return added
             val now = System.currentTimeMillis()
             val pinnedUrls = pages.map { it.url.trim() }.toSet()
-            offerDao.insertAll(pages.map { pageOffer(added.id, it.url.trim(), it.price, now) })
+            offerDao.insertAll(pages.map { pageOffer(added.id, it.url.trim(), it.price, now, it.condition) })
             offerDao.insertAll(
                 found
                     .filter { it.price > 0.0 && it.url.trim() !in pinnedUrls }
@@ -923,6 +1028,7 @@ class WatchlistRepository
                             source = RESEARCH_SOURCE,
                             lastCheckedAt = now,
                             state = SourceState.FOUND,
+                            condition = normalCondition(it.condition),
                         )
                     },
             )
@@ -945,13 +1051,14 @@ class WatchlistRepository
             productId: Long,
             url: String,
             price: Double,
+            condition: String = CONDITION_NEW,
         ) {
             val product = watchedProductDao.getById(productId) ?: return
             adoptLegacyPage(product)
             offerDao.deletePage(productId, PAGE_SOURCE, url)
             // The checks read a watched page from now on, so research's price for it goes (Codex on #269).
             offerDao.deletePage(productId, RESEARCH_SOURCE, url.trim())
-            offerDao.insertAll(listOf(pageOffer(productId, url, price)))
+            offerDao.insertAll(listOf(pageOffer(productId, url, price, condition = condition)))
             if (product.source != PAGE_SOURCE) {
                 // Store-search offers don't describe the pages you chose, so they go.
                 offerDao.deleteSearchOffers(productId, PAGE_SOURCE)
@@ -1021,6 +1128,7 @@ class WatchlistRepository
             url: String,
             price: Double,
             checkedAt: Long = System.currentTimeMillis(),
+            condition: String = CONDITION_NEW,
         ) = Offer(
             productId = productId,
             retailer = retailerOf(url),
@@ -1032,6 +1140,7 @@ class WatchlistRepository
             source = PAGE_SOURCE,
             lastCheckedAt = checkedAt,
             state = SourceState.PINNED,
+            condition = normalCondition(condition),
         )
 
         /**
@@ -1222,6 +1331,15 @@ class WatchlistRepository
         companion object {
             /** At most this many pages a research run opens. */
             const val MAX_RESEARCH_PAGES = 20
+
+            /** Used listings a run reads, on top of [MAX_RESEARCH_PAGES] store pages. */
+            const val MAX_USED_PAGES = 6
+
+            /** The used-deal search runs at most this often per item: used listings come and go daily. */
+            const val USED_CHECK_EVERY_MS = 20 * 60 * 60 * 1000L
+
+            /** The listing id the chart's used line is recorded under. */
+            const val USED_LINE_URL = "pricedrop:used-lowest"
 
             /** Maximum simultaneously-tracked products on the free plan. Pro is unlimited. */
             const val FREE_ACTIVE_LIMIT = 3

@@ -52,4 +52,12 @@ data class ResearchTab(
     val otherModel: Boolean = false,
     /** What kind of product the page says it is, from its listing data or breadcrumbs. */
     val category: String? = null,
+    /**
+     * What the page sells: "new", "used", "refurbished" or "open box". Null when the app doesn't
+     * sort by condition; the tray then shows one Found group.
+     */
+    val condition: String? = null,
 )
+
+/** True when [condition] is anything but new: used, refurbished or open box. */
+fun isSecondHand(condition: String?): Boolean = condition != null && condition.isNotBlank() && !condition.equals("new", ignoreCase = true)

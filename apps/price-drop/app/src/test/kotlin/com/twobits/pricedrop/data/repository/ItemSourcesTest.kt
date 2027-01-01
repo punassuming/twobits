@@ -13,11 +13,13 @@ import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
 import com.twobits.pricedrop.di.migratePriceDrop8To9
+import com.twobits.pricedrop.di.migratePriceDrop9To10
 import com.twobits.pricedrop.domain.aggregation.ProductDiscoveryCoordinator
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -191,6 +193,65 @@ class ItemSourcesTest {
                 ),
                 rows,
             )
+        }
+        helper.close()
+    }
+
+    @Test
+    fun `research saves used finds as used sources and records the lowest used price as its own chart line`() =
+        runTest {
+            val id = db.watchedProductDao().insert(WatchedProduct(title = "AirPods Pro 3"))
+            repo.recordResearchPrices(
+                id,
+                listOf(
+                    priced("https://www.bestbuy.com/site/1", 199.99),
+                    priced("https://www.ebay.com/itm/2", 149.0).copy(condition = "used"),
+                    priced("https://swappa.com/listing/view/3", 139.0).copy(condition = "used"),
+                ),
+            )
+            val offers = db.offerDao().getForProduct(id)
+            assertEquals("new", offers.single { it.url.contains("bestbuy") }.condition)
+            assertEquals(setOf("used"), offers.filter { !it.url.contains("bestbuy") }.map { it.condition }.toSet())
+            val usedLine =
+                db
+                    .priceObservationDao()
+                    .observeForProduct(id)
+                    .first()
+                    .filter { it.merchantId == "Used, lowest" }
+            assertEquals(listOf(13900L), usedLine.map { it.totalPriceMinor })
+            // Research never moves the item's own price.
+            assertEquals(0.0, db.watchedProductDao().getById(id)!!.currentPrice, 0.0)
+        }
+
+    @Test
+    fun `migration to version 10 adds the used deal settings, off`() {
+        val helper =
+            FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration
+                    .builder(ApplicationProvider.getApplicationContext())
+                    .name(null)
+                    .callback(
+                        object : SupportSQLiteOpenHelper.Callback(9) {
+                            override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                                db.execSQL("CREATE TABLE watched_products (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+                            }
+
+                            override fun onUpgrade(
+                                db: androidx.sqlite.db.SupportSQLiteDatabase,
+                                oldVersion: Int,
+                                newVersion: Int,
+                            ) = Unit
+                        },
+                    ).build(),
+            )
+        val sql = helper.writableDatabase
+        sql.execSQL("INSERT INTO watched_products (title) VALUES ('AirPods Pro 3')")
+
+        migratePriceDrop9To10(sql)
+
+        sql.query("SELECT usedAlerts, usedTargetPrice, usedCheckedAt FROM watched_products").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(listOf(0, 0.0, 0L), listOf(c.getInt(0), c.getDouble(1), c.getLong(2)))
         }
         helper.close()
     }

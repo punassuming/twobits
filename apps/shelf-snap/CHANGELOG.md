@@ -25,6 +25,8 @@
 
 ### Improvements
 
+* the shared research list can show used finds in a group of their own, for PriceDrop; Shelf Snap's list is unchanged
+
 ### Fixes
 
 * a listing found by two searches counts once more often: more tracking tags come off its link

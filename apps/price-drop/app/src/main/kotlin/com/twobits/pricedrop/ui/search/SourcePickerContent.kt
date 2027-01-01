@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.twobits.pricedrop.data.research.conditionLabel
 import com.twobits.webresearch.ResearchTabState
 
 /**
@@ -77,11 +78,28 @@ internal fun SourcePickerContent(
         val found = pick.sellers.filter { it.tab.price != null }
         val reading = pick.sellers.filter { it.tab.state == ResearchTabState.READING }
         val unpriced = pick.sellers.filter { it.tab.price == null && it.tab.state != ResearchTabState.READING }
+        val used = pick.usedSellers.filter { it.tab.price != null }
         if (found.isNotEmpty()) {
             item(key = "found-head") {
-                Text("Found · ${found.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                Text(if (used.isEmpty()) "Found · ${found.size}" else "New · ${found.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             }
             items(found, key = { "row-${it.url}" }) { row ->
+                PickRowItem(row = row, enabled = pick.canTick(row), onToggle = { onToggle(row.url) })
+            }
+        }
+        // Used prices in their own group, unticked, and never the item's price (Dec 30 plan, section 2).
+        if (used.isNotEmpty()) {
+            item(key = "used-head") {
+                Column(Modifier.padding(top = 8.dp)) {
+                    Text("Used and refurbished · ${used.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Shown to compare. They don't set the item's price or its alerts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(used, key = { "row-${it.url}" }) { row ->
                 PickRowItem(row = row, enabled = pick.canTick(row), onToggle = { onToggle(row.url) })
             }
         }
@@ -190,6 +208,6 @@ private const val MAX_READING_ROWS = 4
 internal fun pickRowDetail(row: PickRow): String? =
     when (row.tab.state) {
         ResearchTabState.READING -> row.leadPrice?.let { "Search showed $%.2f, reading the page".format(it) }
-        ResearchTabState.PRICED -> row.tab.title.ifBlank { null }
+        ResearchTabState.PRICED -> listOf(conditionLabel(row.tab.condition), row.tab.title).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null }
         else -> row.tab.note ?: row.tab.title.ifBlank { null }
     }

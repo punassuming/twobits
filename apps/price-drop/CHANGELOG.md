@@ -18,6 +18,12 @@
 * read pages move into Found, Not this item and Couldn't read
 * one group shows at a time
 
+**Used prices** — used, refurbished and open box listings for the same item:
+* research also searches eBay, Mercari, Swappa, Back Market, OfferUp and Facebook Marketplace
+* research results, the pick screen and Sources show New and Used apart
+* used prices never set the item's price; the chart gets a line for the lowest used price
+* optional "Tell me about used deals" alert with its own target, checked about once a day
+
 **Search** — results grouped by the site that sells them:
 * tick each listing you want to track
 * the cheapest three sites start ticked

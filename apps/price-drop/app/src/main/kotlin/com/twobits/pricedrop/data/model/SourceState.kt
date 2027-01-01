@@ -15,5 +15,14 @@ object SourceState {
     const val DISMISSED = "dismissed"
 }
 
-/** What an offer sells: new for now; used listings come with the used-prices phase. */
+/** What an offer sells. Only new offers set the item's price and its alerts (Dec 30 decision). */
 const val CONDITION_NEW = "new"
+
+/** A used listing, from a marketplace or a store's pre-owned page. */
+const val CONDITION_USED = "used"
+
+/** Refurbished or renewed. */
+const val CONDITION_REFURBISHED = "refurbished"
+
+/** Open box: returned or display stock sold as such. */
+const val CONDITION_OPEN_BOX = "open box"

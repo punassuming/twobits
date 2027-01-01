@@ -85,6 +85,10 @@ internal data class StoreSite(
     val searchUrl: String = "",
     /** When set, a product page's path must also match it: Best Buy's categories share `/site/`. */
     val productPattern: Regex? = null,
+    /** What a Google `site:` search is scoped to, when narrower than [domain]: eBay's listings only. */
+    val siteScope: String = domain,
+    /** A marketplace of used listings rather than a store selling new (Dec 30 plan, section 4). */
+    val used: Boolean = false,
 ) {
     /** The store's search page for [words], or null when the store has none. */
     fun searchPageFor(words: String): String? {
@@ -126,6 +130,21 @@ internal val STORE_SITES =
     )
 
 /**
+ * Marketplaces for used, refurbished and open box listings of the same item, searched with a Google
+ * `site:` query on their listing pages, as Shelf Snap finds them (Dec 30 plan, section 4). Their
+ * prices go in their own Used group and never set the item's price.
+ */
+internal val USED_SITES =
+    listOf(
+        StoreSite("eBay", "ebay.com", listOf("/itm/"), siteScope = "ebay.com/itm", used = true),
+        StoreSite("Mercari", "mercari.com", listOf("/us/item/"), siteScope = "mercari.com/us/item", used = true),
+        StoreSite("Swappa", "swappa.com", listOf("/listing/view/"), siteScope = "swappa.com/listing/view", used = true),
+        StoreSite("Back Market", "backmarket.com", listOf("/p/"), pathContains = true, siteScope = "backmarket.com", used = true),
+        StoreSite("OfferUp", "offerup.com", listOf("/item/detail/"), siteScope = "offerup.com/item/detail", used = true),
+        StoreSite("Facebook Marketplace", "facebook.com", listOf("/marketplace/item/"), siteScope = "facebook.com/marketplace/item", used = true),
+    )
+
+/**
  * Stores that turn the app's browser away most often, so they always get a Google search too,
  * whatever their own search page gives (Rich, Dec 30: decision 5 of the plan doc).
  */
@@ -146,14 +165,19 @@ internal fun storeSearchWords(product: WatchedProduct): String {
     return listOfNotNull(brand, title, model).joinToString(" ")
 }
 
-/** The queries a run sends: one per store in [sites], `site:` its domain, then one general query. */
+/**
+ * The queries a run sends: one per store in [sites], `site:` its domain or listing path, then one
+ * general query when [general].
+ */
 internal fun storeQueries(
     product: WatchedProduct,
     sites: List<StoreSite> = STORE_SITES,
+    general: Boolean = true,
 ): List<Pair<StoreSite?, String>> {
     val words = storeSearchWords(product)
     if (words.isBlank()) return emptyList()
-    return sites.map { it to "$words site:${it.domain}" } + (null to "$words price")
+    val perSite = sites.map { it to "$words site:${it.siteScope}" }
+    return if (general) perSite + (null to "$words price") else perSite
 }
 
 /** The store [url] is a product page of, or null when it's another kind of page or another site. */
@@ -162,7 +186,7 @@ internal fun storeProductPage(url: String): StoreSite? {
     if (uri.scheme != "https" && uri.scheme != "http") return null
     val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
     val path = uri.path.orEmpty().lowercase()
-    return STORE_SITES.firstOrNull { site ->
+    return (STORE_SITES + USED_SITES).firstOrNull { site ->
         (host == site.domain || host.endsWith(".${site.domain}")) &&
             path != site.searchPath &&
             site.productPaths.any { if (site.pathContains) it in path else path.startsWith(it) } &&
@@ -222,9 +246,10 @@ class StoreWebSearch
             product: WatchedProduct,
             maxPages: Int = MAX_PAGES,
             sites: List<StoreSite> = STORE_SITES,
+            general: Boolean = true,
         ): StoreWebSearchResult {
             val services = services()
-            val queries = storeQueries(product, sites)
+            val queries = storeQueries(product, sites, general)
             if (services.isEmpty() || queries.isEmpty()) return StoreWebSearchResult(emptyList(), emptyList())
             // A service that failed is left out for the rest of the run, so a used-up quota costs one
             // query, not eleven.

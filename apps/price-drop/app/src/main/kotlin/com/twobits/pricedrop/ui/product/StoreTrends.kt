@@ -1,6 +1,7 @@
 package com.twobits.pricedrop.ui.product
 
 import com.twobits.pricedrop.data.model.PriceObservationEntity
+import com.twobits.pricedrop.data.research.USED_LINE_MERCHANT
 
 /** One store's prices over time, for a line of its own on the price chart (Rich, Dec 31). */
 data class StoreTrend(
@@ -38,6 +39,9 @@ private fun storeLabel(merchants: List<String>): String {
     val raw = (named ?: merchants.last()).trim().removePrefix("www.")
     return raw.replaceFirstChar { it.uppercase() }
 }
+
+/** [USED_LINE_MERCHANT] as a store key. */
+internal val USED_LINE_KEY: String = storeKey(USED_LINE_MERCHANT)
 
 /** Two readings of one store this close together are one check. */
 private const val SAME_CHECK_MS = 2 * 60 * 1000L

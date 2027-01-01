@@ -22,6 +22,7 @@ import com.twobits.pricedrop.data.research.PagePriceReader
 import com.twobits.pricedrop.data.research.PriceResearchAgent
 import com.twobits.pricedrop.data.research.ResearchRunLog
 import com.twobits.pricedrop.data.research.ResearchRunStore
+import com.twobits.pricedrop.data.research.conditionOf
 import com.twobits.pricedrop.data.research.pageVerdict
 import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.usdPrice
@@ -31,6 +32,7 @@ import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.isSecondHand
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,14 +118,26 @@ internal fun researchTabFor(
     // A priced page that isn't this item is set aside, not offered or counted, judged by the page's
     // own codes first, then its title (Rich, Dec 31). It can still be added with +.
     val verdict = if (price != null && !watched && product != null) pageVerdict(title, page.data, product) else null
+    val condition = conditionOf(url, page.data, title)
     if (verdict != null && !verdict.isProduct) {
-        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = verdict.reason, canAdd = true, category = page.data?.category)
+        return ResearchTab(
+            url,
+            siteName(url),
+            title = title,
+            state = ResearchTabState.SET_ASIDE,
+            price = price,
+            note = verdict.reason,
+            canAdd = true,
+            category = page.data?.category,
+            condition = condition,
+        )
     }
     return ResearchTab(
         url = url,
         marketplace = siteName(url),
         title = title,
         category = page.data?.category,
+        condition = condition,
         state =
             if (watched) {
                 ResearchTabState.ADDED
@@ -150,12 +164,19 @@ private const val MIN_PRICES_FOR_OUTLIERS = 3
  * They stay under Found, marked, and + still adds one.
  */
 internal fun flagPriceOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
-    val prices = tabs.filter { it.state == ResearchTabState.PRICED }.mapNotNull { it.price }.sorted()
-    if (prices.size < MIN_PRICES_FOR_OUTLIERS) return tabs
-    val middle = prices[prices.size / 2]
+    // New and used prices are compared within their own group: a used price is lower by nature.
+    val middles =
+        tabs
+            .filter { it.state == ResearchTabState.PRICED && it.price != null }
+            .groupBy { isSecondHand(it.condition) }
+            .mapValues { (_, group) -> group.mapNotNull { it.price }.sorted() }
+            .filterValues { it.size >= MIN_PRICES_FOR_OUTLIERS }
+            .mapValues { (_, prices) -> prices[prices.size / 2] }
+    if (middles.isEmpty()) return tabs
     return tabs.map { tab ->
         val price = tab.price
-        if (tab.state == ResearchTabState.PRICED && price != null && price < middle * OUTLIER_SHARE) {
+        val middle = middles[isSecondHand(tab.condition)]
+        if (tab.state == ResearchTabState.PRICED && price != null && middle != null && price < middle * OUTLIER_SHARE) {
             tab.copy(state = ResearchTabState.NOT_USED, note = "far below the other stores: check it's this item", canAdd = true)
         } else {
             tab
@@ -209,8 +230,10 @@ internal fun researchSummary(
     saved: Int = 0,
 ): String {
     val priced = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE }
+    val used = tabs.count { it.price != null && it.state != ResearchTabState.SET_ASIDE && isSecondHand(it.condition) }
     val other = tabs.count { it.state == ResearchTabState.SET_ASIDE }
-    val head = "$priced of ${tabs.size} pages showed this product's price."
+    val usedPart = if (used == 0) "" else ", $used of them used or refurbished"
+    val head = "$priced of ${tabs.size} pages showed this product's price$usedPart."
     val withOther = if (other == 0) head else "$head ${if (other == 1) "1 page was" else "$other pages were"} another product."
     return withOther + savedLine(saved)
 }
@@ -490,7 +513,7 @@ class ProductDetailViewModel
             tab: ResearchTab,
         ) {
             val price = tab.price?.takeIf { tab.canAdd } ?: return
-            watch(productId, tab.url, price)
+            watch(productId, tab.url, price, tab.condition ?: CONDITION_NEW)
         }
 
         /** Stops reading one watched page; with none left, checks search the stores again. */
@@ -530,16 +553,17 @@ class ProductDetailViewModel
                 _uiState.update { it.copy(researchMessage = "This page shows no price in US dollars to watch.") }
                 return
             }
-            watch(productId, url, price)
+            watch(productId, url, price, conditionOf(url, data))
         }
 
         private fun watch(
             productId: Long,
             url: String,
             price: Double,
+            condition: String = CONDITION_NEW,
         ) {
             viewModelScope.launch {
-                watchlistRepo.watchPage(productId, url, price)
+                watchlistRepo.watchPage(productId, url, price, condition)
                 val updated = watchlistRepo.getById(productId)
                 val watched = watchlistRepo.watchedPages(productId)
                 _product.value = updated
@@ -574,7 +598,7 @@ class ProductDetailViewModel
             offer: Offer,
         ) {
             val url = storePageUrl(offer.url)
-            watch(productId, url, offer.effectivePrice)
+            watch(productId, url, offer.effectivePrice, offer.condition)
         }
 
         /** Hides a source and never offers it again for this product. */
@@ -608,6 +632,24 @@ class ProductDetailViewModel
             description: String,
         ) {
             viewModelScope.launch { watchlistRepo.addManualCoupon(productId, code, description) }
+        }
+
+        /**
+         * "Tell me about used deals" for this item, with the used price to be told about (Dec 30
+         * decision: used prices alert only when you switch this on). The checks then search the used
+         * marketplaces about once a day.
+         */
+        fun setUsedAlerts(
+            productId: Long,
+            on: Boolean,
+            target: Double,
+        ) {
+            viewModelScope.launch {
+                watchlistRepo.setUsedAlerts(productId, on, target)
+                val updated = watchlistRepo.getById(productId)
+                _product.value = updated
+                _uiState.update { it.copy(product = updated) }
+            }
         }
 
         fun updateTargetPrice(

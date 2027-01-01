@@ -16,4 +16,16 @@ class ResearchTabGroupTest {
         assertEquals(ResearchTabGroup.UNREAD, researchTabGroup(ResearchTabState.NEEDS_YOU))
         assertEquals(ResearchTabGroup.UNREAD, researchTabGroup(ResearchTabState.GONE))
     }
+
+    @Test
+    fun `a used, refurbished or open box find gets its own group, and new or unknown stays in Found`() {
+        fun found(condition: String?) = ResearchTab("https://x.test/1", "X", state = ResearchTabState.PRICED, price = 10.0, condition = condition)
+        assertEquals(ResearchTabGroup.FOUND, researchTabGroup(found(null)))
+        assertEquals(ResearchTabGroup.FOUND, researchTabGroup(found("new")))
+        assertEquals(ResearchTabGroup.SECOND_HAND, researchTabGroup(found("used")))
+        assertEquals(ResearchTabGroup.SECOND_HAND, researchTabGroup(found("refurbished")))
+        assertEquals(ResearchTabGroup.SECOND_HAND, researchTabGroup(found("open box")))
+        // A used page that isn't this item is still set aside, not offered as used.
+        assertEquals(ResearchTabGroup.NOT_THIS, researchTabGroup(found("used").copy(state = ResearchTabState.SET_ASIDE)))
+    }
 }

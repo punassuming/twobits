@@ -99,6 +99,7 @@ import com.twobits.pricedrop.data.model.WatchedProduct
 import com.twobits.pricedrop.data.research.PAGE_MISSED
 import com.twobits.pricedrop.data.research.PAGE_SOURCE
 import com.twobits.pricedrop.data.research.RESEARCH_SOURCE
+import com.twobits.pricedrop.data.research.conditionLabel
 import com.twobits.pricedrop.domain.EffectivePrice
 import com.twobits.pricedrop.domain.tracking.TrackedOffer
 import com.twobits.pricedrop.ui.watch.ProductThumb
@@ -107,6 +108,7 @@ import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
 import com.twobits.webresearch.ResearchTraySection
 import com.twobits.webresearch.ResearchTrayText
+import com.twobits.webresearch.isSecondHand
 import com.twobits.webresearch.researchTabLabel
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -137,6 +139,7 @@ fun ProductDetailScreen(
 
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     var showTargetEditor by remember { mutableStateOf(false) }
+    var showUsedTargetEditor by remember { mutableStateOf(false) }
     var showModelNumberEditor by remember { mutableStateOf(false) }
     var showCouponEditor by remember { mutableStateOf(false) }
     var openResearchTab by remember { mutableStateOf<ResearchTab?>(null) }
@@ -227,7 +230,7 @@ fun ProductDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    items(found, key = { "offer-${it.id}" }) { offer ->
+                    items(found.filter { !isSecondHand(it.condition) }, key = { "offer-${it.id}" }) { offer ->
                         FoundSourceRow(
                             offer = offer,
                             fmt = fmt,
@@ -236,6 +239,21 @@ fun ProductDetailScreen(
                             onPin = { viewModel.pinSource(productId, offer) },
                             onDismiss = { viewModel.dismissSource(productId, offer.url) },
                         )
+                    }
+                    // Used prices in their own group, never the item's price (Dec 30 plan, section 4).
+                    val used = found.filter { isSecondHand(it.condition) }.sortedBy { it.effectivePrice }
+                    if (used.isNotEmpty()) {
+                        item { SectionHeader("Used and refurbished") }
+                        items(used, key = { "offer-${it.id}" }) { offer ->
+                            FoundSourceRow(
+                                offer = offer,
+                                fmt = fmt,
+                                isNew = offer.url in uiState.newSources,
+                                canPin = offer.url.isNotBlank() && !uiState.isResearching,
+                                onPin = { viewModel.pinSource(productId, offer) },
+                                onDismiss = { viewModel.dismissSource(productId, offer.url) },
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(80.dp)) }
@@ -262,7 +280,9 @@ fun ProductDetailScreen(
                     .filter { it.source == PAGE_SOURCE && it.state != SourceState.DISMISSED }
                     .map { storeKey(it.retailer) }
                     .toSet()
-            val storeLineCount = storeTrends(uiState.storeHistory, preferredStores = trackedStores).size
+            // Research's lowest used price gets a line of its own next to the stores (Dec 30 plan).
+            val chartStores = if (trackedStores.isEmpty()) trackedStores else trackedStores + USED_LINE_KEY
+            val storeLineCount = storeTrends(uiState.storeHistory, preferredStores = chartStores).size
             val showHistory = uiState.priceHistory.size >= 2 || storeLineCount >= 2
             if (!showHistory && product.asin.isBlank()) {
                 item {
@@ -278,7 +298,7 @@ fun ProductDetailScreen(
                     PriceHistoryCard(
                         history = uiState.priceHistory,
                         storeHistory = uiState.storeHistory,
-                        trackedStores = trackedStores,
+                        trackedStores = chartStores,
                         addedAt = product.addedAt,
                         hasOutsideHistorySource = product.asin.isNotBlank(),
                         targetPrice = product.targetPrice,
@@ -337,6 +357,15 @@ fun ProductDetailScreen(
                             .distinct(),
                 )
             }
+            item {
+                UsedDealsCard(
+                    product = product,
+                    fmt = fmt,
+                    onTurnOn = { showUsedTargetEditor = true },
+                    onTurnOff = { viewModel.setUsedAlerts(productId, false, product.usedTargetPrice) },
+                    onEditTarget = { showUsedTargetEditor = true },
+                )
+            }
             if (uiState.activity.isNotEmpty()) {
                 item { SectionHeader("Activity") }
                 items(uiState.activity, key = { "activity-${it.id}" }) { entry ->
@@ -360,6 +389,18 @@ fun ProductDetailScreen(
         )
     }
 
+    if (showUsedTargetEditor) {
+        uiState.product?.let { item ->
+            UsedTargetDialog(
+                start = suggestedUsedTarget(item, uiState.offers),
+                onSave = { target ->
+                    viewModel.setUsedAlerts(productId, true, target)
+                    showUsedTargetEditor = false
+                },
+                onDismiss = { showUsedTargetEditor = false },
+            )
+        }
+    }
     if (showTargetEditor) {
         var input by remember { mutableStateOf(uiState.product?.targetPrice?.toString() ?: "") }
         androidx.compose.material3.AlertDialog(
@@ -779,6 +820,9 @@ private fun FoundSourceRow(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         OfferRow(offer = offer, fmt = fmt)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            conditionLabel(offer.condition).takeIf { it.isNotBlank() }?.let { label ->
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            }
             if (isNew) {
                 Text(
                     "New",

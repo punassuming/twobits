@@ -36,6 +36,7 @@ import com.twobits.pricedrop.data.repository.WatchlistRepository
 import com.twobits.webresearch.LoadedPage
 import com.twobits.webresearch.ResearchTab
 import com.twobits.webresearch.ResearchTabState
+import com.twobits.webresearch.isSecondHand
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -379,10 +380,13 @@ internal fun outcomeOf(
                     price = price,
                     note = if (state == ResearchTabState.SET_ASIDE) verdict?.note else read?.note,
                     canAdd = price != null && !watched,
+                    category = read?.category,
+                    condition = read?.condition ?: conditionOf(record.url, null, record.title),
                 ) to match
             }.sortedWith(compareBy({ !it.second }, { it.first.price ?: Double.MAX_VALUE }))
     val matches = tabs.filter { (tab, match) -> match && tab.price != null && tab.state == ResearchTabState.PRICED }.map { it.first }
-    val best = tabs.firstOrNull { (tab, match) -> match && tab.price != null }?.first
+    // The answer is the cheapest new match; used matches are saved in their own group (Dec 30 plan).
+    val best = tabs.firstOrNull { (tab, match) -> match && tab.price != null && !isSecondHand(tab.condition) }?.first
     val summary =
         run.finish
             ?.get("summary")
@@ -395,7 +399,7 @@ internal fun outcomeOf(
     val estimate =
         tabs
             .map { it.first }
-            .filter { it.state == ResearchTabState.PRICED && it.price != null && titleIsAboutProduct(it.title, product) }
+            .filter { it.state == ResearchTabState.PRICED && it.price != null && !isSecondHand(it.condition) && titleIsAboutProduct(it.title, product) }
             .minByOrNull { it.price ?: Double.MAX_VALUE }
     val message =
         when {
@@ -415,7 +419,7 @@ internal fun searchDownOutcome(
 ): PriceResearchOutcome {
     val estimate =
         reads
-            .filter { it.state == ResearchTabState.PRICED && it.price != null && titleIsAboutProduct(it.title, product) }
+            .filter { it.state == ResearchTabState.PRICED && it.price != null && !isSecondHand(it.condition) && titleIsAboutProduct(it.title, product) }
             .minByOrNull { it.price ?: Double.MAX_VALUE }
     val message =
         estimate?.let { "No search answered. The cheapest page read for this product: $%.2f at %s.".format(it.price, it.marketplace) }
@@ -551,6 +555,8 @@ internal class ReadStorePageTool(
                 state = if (price == null && state == ResearchTabState.PRICED) ResearchTabState.NO_PRICE else state,
                 price = price,
                 note = note,
+                category = page.data?.category,
+                condition = conditionOf(record.url, page.data, title),
             )
         onRead(tab)
         onPageRead(PageRead(record.url, started, System.currentTimeMillis(), page, tab))
@@ -560,6 +566,7 @@ internal class ReadStorePageTool(
                 addProperty("title", title)
                 price?.let { addProperty("price", it) } ?: addProperty("price", "none on the page")
                 note?.let { addProperty("note", it) }
+                tab.condition?.let { addProperty("condition", it) }
                 addProperty(
                     "text",
                     page.data
@@ -608,7 +615,7 @@ private val FINISH_SPEC =
         parameters =
             Schema.obj(
                 mapOf(
-                    "matches" to Schema.array(Schema.string("A result id"), "Ids of pages selling this same product, new"),
+                    "matches" to Schema.array(Schema.string("A result id"), "Ids of pages selling this same product, in any condition"),
                     "summary" to Schema.string("One plain sentence on what you found"),
                 ),
                 listOf("matches", "summary"),
@@ -621,9 +628,10 @@ internal val PRICE_RESEARCH_PROMPT =
     store results already found, each with an id (e1, e2…).
 
     How to work:
-    - A "match" is the same product: same brand, model and variant (size, color, capacity), sold new
-      as a single unit. A close variant is a "near_match"; accessories, bundles, used or refurbished
-      units and other products are "reject". Judge results with record_evidence and a short reason.
+    - A "match" is the same product: same brand, model and variant (size, color, capacity), sold as
+      a single unit, new, used, refurbished or open box (the app keeps used prices apart). A close
+      variant is a "near_match"; accessories, bundles, parts-only listings and other products are
+      "reject". Judge results with record_evidence and a short reason.
     - Open the pages that could be matches with read_page: its price comes from the page itself,
       and only a price read from the page counts.
     - When there are fewer than 4 matches, search again with search_stores (the model number alone,

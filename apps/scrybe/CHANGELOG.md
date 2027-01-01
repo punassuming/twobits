@@ -15,6 +15,7 @@
 * falls back to splitting by position without word times
 
 * the shared research list, page reader and link cleaning used by PriceDrop and Shelf Snap changed; Scrybe is unchanged
+* the shared research list can show used finds in a group of their own, for PriceDrop; Scrybe is unchanged
 
 ### Fixes
 
