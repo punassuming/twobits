@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.1.0 (2027-01-01)
+
+### Features
+
 **Course plan from your syllabus** — photograph the schedule:
 * every class gets a dated slot, with its topic, and exams, due dates and readings are listed
 * the photo is taken with your camera app, so Ruled never asks for camera access
@@ -33,6 +41,7 @@
 ### Fixes
 
 * moving an exam's date in the course plan also moves when flashcard reviews are spaced to
+
 
 ## 0.0.1 (2027-01-01)
 
