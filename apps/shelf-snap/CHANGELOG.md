@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 1.37.0 (2027-01-01)
+
+### Features
+
 **Share photos to Shelf Snap** — from Hoardr or any app:
 * share one or more photos to Shelf Snap and they open as a new draft item
 * Hoardr's Sell with Shelf Snap hands over the item's photos and name this way
@@ -20,6 +28,7 @@
 * Under the hood: photo cropping moved to a shared module that Hoardr, Given and Ruled also use; nothing changes here
 
 ### Fixes
+
 
 ## 1.36.0 (2027-01-01)
 
@@ -56,6 +65,7 @@
 * the shared page reader also reads a page's product category and codes; Shelf Snap doesn't use them yet
 
 
+
 ## 1.35.5 (2026-12-30)
 
 ### Features
@@ -65,6 +75,7 @@
 * the in-app browser also notes each page's links, for PriceDrop's store search; Shelf Snap's research is unchanged
 
 ### Fixes
+
 
 
 
@@ -81,6 +92,7 @@
 
 
 
+
 ## 1.35.3 (2026-12-30)
 
 ### Features
@@ -92,6 +104,7 @@
 **Duplicate listings** — the same listing no longer counts twice in market research:
 * Tracking tags are dropped from search result links
 * Priced pages from the first pass aren't opened again by Deep research
+
 
 
 
@@ -115,6 +128,7 @@
 
 
 
+
 ## 1.35.1 (2026-12-30)
 
 ### Features
@@ -124,6 +138,7 @@
 * builds and releases fetch libraries from Google's mirror of Maven Central first, so its download limits stop failing them
 
 ### Fixes
+
 
 
 
@@ -158,6 +173,7 @@
 * Results that name nothing of the item aren't opened
 * More matches without a price get their page opened, from any search service
 * A line counts listings found, checked, priced and set aside, by reason; a listing that set the price counts as checked
+
 
 
 
@@ -212,6 +228,7 @@
 
 
 
+
 ## 1.34.14 (2026-12-26)
 
 ### Features
@@ -221,6 +238,7 @@
 **Research browser** — the browser that reads listing pages now lives in code PriceDrop shares, with no change to how it works here: it still reads in a browser profile of its own
 
 ### Fixes
+
 
 
 
@@ -264,6 +282,7 @@
 
 
 
+
 ## 1.34.12 (2026-12-26)
 
 ### Features
@@ -285,6 +304,7 @@
 * eBay listings are read by the in-app browser like other marketplaces, and their prices count; Use this page takes them too
 * a page that shows a bot check (eBay's "Pardon Our Interruption") waits for you as a bot check, not as a sign-in
 * Poshmark, Etsy and Swappa listings are opened by the in-app browser too, not just priced from search results
+
 
 
 
@@ -343,6 +363,7 @@
 
 
 
+
 ## 1.34.10 (2026-12-25)
 
 ### Features
@@ -356,6 +377,7 @@
 * the model-number search runs on all marketplaces at once, not one by one
 * Craigslist's Google links get a long enough wait to resolve
 * Debug info shows what the page reader saw on each page; it also reads a listing's own microdata price when its offers agree
+
 
 
 
@@ -389,6 +411,7 @@
 * a found model number is searched on every marketplace in one step
 * a match whose text shows one clear price is priced
 * Debug info counts priced matches and matches without a price
+
 
 
 
@@ -444,6 +467,7 @@
 
 
 
+
 ## 1.34.7 (2026-12-22)
 
 ### Features
@@ -477,6 +501,7 @@
 
 
 
+
 ## 1.34.6 (2026-12-21)
 
 ### Features
@@ -486,6 +511,7 @@
 ### Fixes
 
 **Market tab** — a price based on sales only says how fresh it is when the sales have dates
+
 
 
 
@@ -540,6 +566,7 @@
 
 
 
+
 ## 1.34.4 (2026-12-20)
 
 ### Features
@@ -552,6 +579,7 @@
 * eBay's sold search now returns active listings, so they count as asking prices
 * the headline says "asking price" when no sale was found
 * the AI can't call a listing sold unless its source says so
+
 
 
 
@@ -610,6 +638,7 @@
 
 
 
+
 ## 1.34.2 (2026-12-19)
 
 ### Features
@@ -643,6 +672,7 @@
 
 
 
+
 ## 1.34.1 (2026-12-19)
 
 ### Features
@@ -654,6 +684,7 @@
 **Deep research** — keeps listings it used to drop:
 * checks sent together with the answer now count
 * prices further down an opened listing can be confirmed
+
 
 
 
@@ -714,6 +745,7 @@
 
 
 
+
 ## 1.33.4 (2026-12-18)
 
 ### Features
@@ -727,6 +759,7 @@
 * AI settings > Models shows where each downloaded on-device model runs (GPU or CPU), why it fell back to the CPU, and how long the last load took; **Check** loads the model and times a short reply, **Try GPU again** clears a remembered GPU failure, and the Debug Log's engine-loaded entries now name the backend and load time
 
 ### Fixes
+
 
 
 
@@ -797,6 +830,7 @@
 
 
 
+
 ## 1.33.2 (2026-12-18)
 
 ### Features
@@ -806,6 +840,7 @@
 * Shared: a common client for cloud embeddings from OpenAI and Google Gemini (used by Scrybe only), and CI now runs the shared network and on-device AI library tests
 
 ### Fixes
+
 
 
 
@@ -849,6 +884,7 @@
 ### Fixes
 
 * Photo analysis and price research work again: OpenAI shut down gpt-5-mini on 11 Dec, so they now use GPT-6.1 Terra and GPT-6 Luna
+
 
 
 
@@ -924,6 +960,7 @@
 
 
 
+
 ## 1.32.17 (2026-12-14)
 
 ### Features
@@ -933,6 +970,7 @@
 * Screen tests that open each main screen on a computer (no phone or emulator) and save a screenshot of it
 
 ### Fixes
+
 
 
 
@@ -1023,6 +1061,7 @@
 
 
 
+
 ## 1.32.15 (2026-11-02)
 
 ### Features
@@ -1054,6 +1093,7 @@
 **Pro screen** — removed a placeholder renewal date:
 * No longer shows "renews Jul 15, 2026"
 * Points you to Google Play to manage billing and renewal
+
 
 
 
@@ -1154,6 +1194,7 @@
 
 
 
+
 ## 1.32.13 (2026-10-10)
 
 ### Features
@@ -1167,6 +1208,7 @@
 * The shared on-device model list now has a way to mark a model as import-only (no download URL) — currently unused by any shipping model, but needed before a future model that only supports manual import can be added safely.
 * Fixed the shared on-device model list's Retry button for a failed import-only model, which called the (nonexistent) download path instead of re-opening the file picker — not yet reachable since no shipping model is import-only.
 * Bumped the Gradle wrapper from 9.7.1 to 9.8.0 (Dependabot).
+
 
 
 
@@ -1244,6 +1286,7 @@
 
 
 
+
 ## 1.32.11 (2026-09-27)
 
 ### Features
@@ -1258,6 +1301,7 @@
 * Re-enabled a Gradle source-set option Android Gradle Plugin 9 tightened by default, needed for the in-app changelog asset to keep generating correctly.
 * Reformatted Kotlin source across the app for new default style rules that shipped with the ktlint bump; no behavior changes.
 * Raised the CI build's Metaspace limit, which Android Gradle Plugin 9's newer code-shrinking tool needed more of than the old cap allowed.
+
 
 
 
@@ -1351,6 +1395,7 @@
 
 
 
+
 ## 1.32.9 (2026-09-26)
 
 ### Features
@@ -1363,6 +1408,7 @@
 
 * Authorization headers are redacted from debug HTTP logs instead of appearing in plaintext.
 * Removed an unused, unencrypted API-key storage class in `shared/api-keys` that had no live callers in any app.
+
 
 
 
@@ -1457,6 +1503,7 @@
 
 
 
+
 ## 1.32.7 (2026-09-21)
 
 ### Features
@@ -1470,6 +1517,7 @@
 **On-device AI** — fixed a crash that hit every local model on first use:
 * app-store builds stripped code the on-device engine needed to start
 * debug builds never showed this, only what you actually installed
+
 
 
 
@@ -1623,6 +1671,7 @@
 
 
 
+
 ## 1.32.5 (2026-09-16)
 
 ### Features
@@ -1637,6 +1686,7 @@
 
 **Debug Log** — a search provider timing out now reads as a plain timeout, not a cryptic crash-looking stack trace:
 * affects the "web-search" entries recorded during market research
+
 
 
 
@@ -1744,6 +1794,7 @@
 
 
 
+
 ## 1.32.3 (2026-09-04)
 
 ### Features
@@ -1764,6 +1815,7 @@
 * no user-visible change: fixed two bugs in this PR's own new local-ai streaming/cancellation code (shared by all three apps) — multi-chunk responses were truncated to their last streamed fragment, and cancelling generation mid-flight left native generation running — caught by review before merge, so neither ever shipped
 
 * no user-visible change: fixed the new Import button crowding the model details column on narrow phones in the shared Local Models panel — caught by review before merge, so this never shipped
+
 
 
 
@@ -1868,6 +1920,7 @@
 
 
 
+
 ## 1.32.1 (2026-08-27)
 
 ### Features
@@ -1927,6 +1980,7 @@
 
 
 
+
 ## 1.32.0 (2026-08-25)
 
 ### Features
@@ -1940,6 +1994,7 @@
 **Models tab** — Import button temporarily removed while it's redesigned:
 * download remains the way to install a model in-app for now
 * per-model Import returns as one top-level action, matching Scrybe
+
 
 
 
@@ -2049,6 +2104,7 @@
 
 
 
+
 ## 1.30.0 (2026-08-16)
 
 ### Features
@@ -2062,6 +2118,7 @@
 ### Fixes
 
 * fixed a crash on local photo analysis when a non-vision-capable model (Gemma 3 1B/270M, Qwen 3) was selected for Listing generation or Market research while Vision was also set to Local — the two features shared one "selected local model" preference, so picking a text-only model for one silently pointed Vision's native `generateWithImage()` call at a model it can't use, aborting the app with no catchable error. Vision now resolves its own model independently and only ever picks a vision-capable one (Gemma 4 E2B/E4B), showing a clear in-app error instead of crashing if none is downloaded.
+
 
 
 
@@ -2185,6 +2242,7 @@
 
 
 
+
 ## 1.28.1 (2026-08-10)
 
 ### Features
@@ -2198,6 +2256,7 @@
 ### Fixes
 
 * fixed the Gemma 3n on-device model download added in 1.28.0 — it pointed at the wrong file name and always failed instead of installing
+
 
 
 
@@ -2268,6 +2327,7 @@
 * bumped the on-device LLM runtime (litertlm-android) to 0.15.0 — its changelog includes a fix for re-entrancy issues on concurrent engine initializations, relevant since some local-AI paths construct more than one engine at once
 
 ### Fixes
+
 
 
 
@@ -2392,6 +2452,7 @@
 
 
 
+
 ## 1.26.0 (2026-08-06)
 
 ### Features
@@ -2417,6 +2478,7 @@
 **Market research** — local preflight now checks for a saved key, not just a toggle:
 * the enabled toggle alone could pass with no key ever saved
 * previously fell back to a silent model-only estimate instead of erroring
+
 
 
 
@@ -2550,6 +2612,7 @@
 
 
 
+
 ## 1.25.4 (2026-08-04)
 
 ### Features
@@ -2565,6 +2628,7 @@
 **On-device models** — starting a Gemma download no longer crashes the app:
 * a required manifest declaration for the download's background service was missing
 * affected every attempt, from the very first tap
+
 
 
 
@@ -2696,6 +2760,7 @@
 
 
 
+
 ## 1.25.2 (2026-08-01)
 
 ### Features
@@ -2767,6 +2832,7 @@
 
 
 
+
 ## 1.25.1 (2026-07-30)
 
 ### Features
@@ -2781,6 +2847,7 @@
 ### Fixes
 
 * Mercari matches were silently including listings from Mercari's Japanese site (jp.mercari.com / mercari.jp) — URL-to-platform matching now requires the actual mercari.com domain
+
 
 
 
@@ -2943,6 +3010,7 @@
 
 
 
+
 ## 1.24.2 (2026-07-28)
 
 ### Features
@@ -2956,6 +3024,7 @@
 * SearchAPI and/or Serper now search every marketplace directly
 * Jina now verifies listings independently of its own search toggle
 * Brave only searches as a fallback, skipping dead or blocked reads
+
 
 
 
@@ -3107,6 +3176,7 @@
 
 
 
+
 ## 1.24.0 (2026-07-23)
 
 ### Features
@@ -3117,6 +3187,7 @@
 * the outer margin tightened from 16dp to 12dp across every screen for more usable width
 
 ### Fixes
+
 
 
 
@@ -3256,6 +3327,7 @@
 
 
 
+
 ## 1.23.2 (2026-07-22)
 
 ### Features
@@ -3266,6 +3338,7 @@
 
 **Inventory list** — items now show again below the filter chips:
 * the chip row was expanding to fill the screen and pushing the list off-screen
+
 
 
 
@@ -3344,6 +3417,7 @@
 
 **Inventory filters** — selecting a filter with no matches no longer hides everything:
 * filter chips and search stay visible; a "Show all items" action appears instead
+
 
 
 
@@ -3525,6 +3599,7 @@
 
 
 
+
 ## 1.22.1 (2026-07-15)
 
 ### Features
@@ -3538,6 +3613,7 @@
 * provider failures appear beside the exact query that failed
 * unverified AI listings no longer appear as comparable evidence
 * empty evidence no longer displays a misleading zero-price card
+
 
 
 
@@ -3684,6 +3760,7 @@
 
 
 
+
 ## 1.21.4 (2026-07-13)
 
 ### Features
@@ -3695,6 +3772,7 @@
 **Screen transitions** — fixed a white flash on the edges during navigation:
 * backgrounds now stay themed throughout the slide animation
 * most noticeable previously in dark mode
+
 
 
 
@@ -3849,6 +3927,7 @@
 
 
 
+
 ## 1.21.2 (2026-07-12)
 
 ### Features
@@ -3862,6 +3941,7 @@
 * credential rows show a compact colored dot instead of a text tag
 * full descriptions, setup steps, and signup links moved to an info sheet (tap ⓘ)
 * a search provider toggled on with no saved key now shows an inline warning
+
 
 
 
@@ -4032,6 +4112,7 @@
 
 
 
+
 ## 1.21.0 (2026-07-03)
 
 ### Features
@@ -4052,6 +4133,7 @@
 **API keys** — (OpenAI, Jina, Brave, SearchAPI.io) now correctly show as "Connected" immediately after a cold app restart — the "Connected" badge was tied to this session's live validation result, which always starts unset, instead of to whether a key is actually saved; a re-test can still reset the validation feedback, but the saved key now always shows as configured
 **Internal: Market Research preflight** — now refreshes the subscription status before rejecting a request — otherwise a cold-started Pro user could hit the "needs an active Pro subscription" error until they'd separately opened Settings once
 **Internal: item title field** — editing an item's category, brand, or any other field no longer silently writes the title-field's fallback text (brand+model or category) into the persisted title — the fallback stays a display-only fallback until the title field is actually edited
+
 
 
 
@@ -4215,6 +4297,7 @@
 
 
 
+
 ## 1.19.0 (2026-06-28)
 
 ### Features
@@ -4237,6 +4320,7 @@
 ### Fixes
 
 * List tab: a sold listing can now be marked unsold (reverted to active) — previously a listing marked sold had no way to undo it
+
 
 
 
@@ -4416,6 +4500,7 @@
 
 
 
+
 ## 1.17.0 (2026-06-25)
 
 ### Features
@@ -4438,6 +4523,7 @@
 * Search queries for items without a brand or model are now shorter and more targeted, producing real sold-listing results from eBay and Mercari instead of generic article pages
 
 ### Fixes
+
 
 
 
@@ -4632,6 +4718,7 @@
 
 
 
+
 ## 1.15.0 (2026-06-23)
 
 ### Features
@@ -4737,6 +4824,7 @@
 
 
 
+
 ## 1.14.0 (2026-06-22)
 
 ### Features
@@ -4753,6 +4841,7 @@
 ### Fixes
 
 * Item Detail: "GPT-4o analysis" label now shows the actual model name used (tracked in UI state)
+
 
 
 
@@ -4932,6 +5021,7 @@
 
 
 
+
 ## 1.12.0 (2026-06-21)
 
 ### Features
@@ -5023,6 +5113,7 @@
 
 
 
+
 ## 1.11.0 (2026-06-19)
 
 ### Features
@@ -5032,6 +5123,7 @@
 * migrated to shared `gradle/libs.versions.toml` version catalog across all three apps; upgraded Compose BOM to 2024.12.01, coreKtx to 1.15.0, lifecycleRuntimeKtx to 2.8.7, and navigationCompose to 2.8.5
 
 ### Fixes
+
 
 
 
@@ -5224,6 +5316,7 @@
 
 
 
+
 ## 1.9.0 (2026-06-17)
 
 ### Features
@@ -5243,6 +5336,7 @@
 
 * model serialization survives R8 minification — added keep rules for app and shared data models to prevent field stripping required by Gson
 * `ProScreen` top bar extracted into private composable — satisfies ktlint function-body-expression rules without changing visible behaviour
+
 
 
 
@@ -5441,6 +5535,7 @@
 
 
 
+
 ## 1.7.0 (2026-06-11)
 
 ### Features
@@ -5454,6 +5549,7 @@
 * LLM synthesis prompt now instructs the model to prefer snippets with a price and "sold", and to lower confidence to ≤ 40 when no actual marketplace listings are present in the evidence
 
 ### Fixes
+
 
 
 
@@ -5627,6 +5723,7 @@
 
 
 
+
 ## 1.5.0 (2026-06-11)
 
 ### Features
@@ -5659,6 +5756,7 @@
 * changelog parser unit tests cover markdown backtick and bold-marker stripping
 
 * missing FilterChip import in MarketTab restored after wildcard-import replacement
+
 
 
 
@@ -5852,6 +5950,7 @@
 
 
 
+
 ## 1.3.1 (2026-06-06)
 
 ### Improvements
@@ -5937,11 +6036,13 @@
 
 
 
+
 ## 1.3.0 (2026-06-06)
 
 ### Improvements
 
 * CI no longer fires duplicate runs — `push` trigger now restricted to `main` only; feature branches trigger CI exclusively via the `pull_request` event
+
 
 
 
@@ -6130,6 +6231,7 @@
 
 
 
+
 ## 1.1.3 (2026-06-05)
 
 ### Improvements
@@ -6215,11 +6317,13 @@
 
 
 
+
 ## 1.1.2 (2026-06-04)
 
 ### Improvements
 
 * add duplicate release prevention — both release workflows now use `has-new-unreleased-since-tag` to skip when all `## Unreleased` bullets are already present at the last tag
+
 
 
 
@@ -6386,12 +6490,14 @@
 
 
 
+
 ## 1.1.0 (2026-06-04)
 
 ### Improvements
 
 * align settings page visual style — wrap each settings section in a card with icon + title header, matching the Scrybe settings design pattern; spacing standardised to 14dp between sections
 * consolidate CI/CD — `shelf-snap-build.yml` renamed to `shelf-snap-ci.yml`; `shelf-snap-release.yml` and `shelf-snap-tag-release.yml` merged into single `shelf-snap-release.yml` with `workflow_run` trigger; version computation upgraded to `mathieudutour/github-tag-action` matching Scrybe; signing secrets standardised to `SIGNING_*` convention
+
 
 
 
@@ -6557,6 +6663,7 @@
 
 
 
+
 ## 1.0.1 (2026-06-03)
 
 ### Features
@@ -6642,9 +6749,11 @@
 
 
 
+
 ## 1.0.0 (2026-06-02)
 
 _Maintenance release._
+
 
 
 
