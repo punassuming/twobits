@@ -4,6 +4,10 @@
 
 ### Features
 
+**Share photos to Shelf Snap** — from Hoardr or any app:
+* share one or more photos to Shelf Snap and they open as a new draft item
+* Hoardr's Sell with Shelf Snap hands over the item's photos and name this way
+
 ### Improvements
 
 * Under the hood: the AI, Pro and on-device model code is now shared with Hoardr, Given and Ruled; nothing changes here

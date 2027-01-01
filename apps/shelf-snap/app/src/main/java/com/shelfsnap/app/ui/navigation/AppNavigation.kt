@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -50,6 +51,8 @@ import com.twobits.design.components.TwoBitsBottomBarWithFooter
 fun AppNavigation(
     uiTestStartDestination: String? = null,
     suppressWhatsNew: Boolean = false,
+    openItemId: Long? = null,
+    onItemOpened: () -> Unit = {},
     onboardingViewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val onboardingComplete by onboardingViewModel.completed.collectAsState()
@@ -71,6 +74,13 @@ fun AppNavigation(
     val marketResearchProgressState by marketResearchProgressViewModel.uiState.collectAsState()
     val crashWarningViewModel: CrashWarningViewModel = hiltViewModel()
     val staleStartWarning by crashWarningViewModel.staleStartWarning.collectAsState()
+    // Photos shared from another app open as a new draft, once onboarding is done.
+    LaunchedEffect(openItemId, onboardingComplete) {
+        if (openItemId != null && (onboardingComplete == true || uiTestStartDestination != null)) {
+            navController.navigate(Screen.ItemDetail.createRoute(openItemId))
+            onItemOpened()
+        }
+    }
     DisposableEffect(navController) {
         val listener =
             NavController.OnDestinationChangedListener { _, destination, _ ->
