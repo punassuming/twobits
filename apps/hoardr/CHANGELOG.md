@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.0.1 (2027-01-01)
+
+### Features
+
 **Hoardr** — everything you own, organized:
 * snap one item from several sides, or a shelf of many by their spines
 * each item gets a type, its fields, a condition and a value estimate
