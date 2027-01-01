@@ -38,6 +38,7 @@
 * a page filed under a wholly different kind of product than the other stores is set aside
 * the tracking rules card lists the stores an item tracks by its pages, instead of "Picked on the next check"
 * the pick screen shows progress while it searches, with no empty New header
+* after a run with AI review, PriceDrop says what it cost, and the switch shows your last run's cost
 
 ## 0.26.6 (2026-12-31)
 

@@ -1,6 +1,7 @@
 package com.twobits.pricedrop.data.research
 
 import com.twobits.pricedrop.data.model.WatchedProduct
+import com.twobits.pricedrop.ui.product.costLabel
 import com.twobits.pricedrop.ui.product.flagCategoryOutliers
 import com.twobits.pricedrop.ui.product.flagPriceOutliers
 import com.twobits.webresearch.ListingPageData
@@ -90,5 +91,12 @@ class PageVerdictTest {
 
         assertEquals(ResearchTabState.SET_ASIDE, flagged.single { it.marketplace == "ebay.com" }.state)
         assertEquals(3, flagged.count { it.state == ResearchTabState.PRICED })
+    }
+
+    @Test
+    fun `a run's cost reads in cents`() {
+        assertEquals("0.8¢", costLabel(0.0083))
+        assertEquals("2¢", costLabel(0.02))
+        assertEquals("12¢", costLabel(0.125))
     }
 }

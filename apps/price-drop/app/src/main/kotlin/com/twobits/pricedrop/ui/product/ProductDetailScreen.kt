@@ -1280,7 +1280,8 @@ private fun ResearchPricesSection(
                 Column(Modifier.weight(1f)) {
                     Text("AI review", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "The AI searches the stores and checks each page is this item. About 1¢ of OpenAI credit a run, 6¢ at most, plus any searches it runs.",
+                        "The AI searches the stores and checks each page is this item. About 1¢ of OpenAI credit a run, 6¢ at most, plus any searches it runs." +
+                            uiState.lastAiCostUsd?.let { " Your last run cost ${costLabel(it)}." }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

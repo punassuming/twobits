@@ -257,7 +257,8 @@ class PriceResearchAgent
             ): PriceResearchOutcome {
                 run?.let { log?.agent(it, model) }
                 log?.services(tally.list())
-                return answer
+                // The run's real cost, so the AI review switch can show it (Rich, Dec 31: compare the cost).
+                return answer.copy(costUsd = run?.costUsd)
             }
 
             private suspend fun readAll(
@@ -317,6 +318,8 @@ data class PriceResearchOutcome(
     val best: ResearchTab?,
     /** Every page the run judged the same product with a price read from the page, cheapest first. */
     val matches: List<ResearchTab> = listOfNotNull(best),
+    /** What the run spent on the AI and searches, by the app's own prices; null when no AI ran. */
+    val costUsd: Double? = null,
 )
 
 /** One page the hidden browser read during a run, with when it started and ended. */

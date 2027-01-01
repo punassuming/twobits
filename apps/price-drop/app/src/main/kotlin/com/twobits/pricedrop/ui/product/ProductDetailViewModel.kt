@@ -62,6 +62,8 @@ data class ProductDetailUiState(
     val canDeepResearch: Boolean = false,
     /** Research has the AI check each page, when it can (Rich, Dec 31: one button, on by default). */
     val aiReview: Boolean = true,
+    /** What the last research with AI review cost, by the app's own prices; null before one ran. */
+    val lastAiCostUsd: Double? = null,
     /** True when a research run is saved for this product, so its details can be shared. */
     val hasResearchRun: Boolean = false,
     /** Found sources you hadn't seen when they arrived on this screen: marked New until you leave. */
@@ -188,6 +190,12 @@ internal fun flagCategoryOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
 
 /** It takes this many priced pages in one category to say what kind of product the item is. */
 private const val MIN_SAME_CATEGORY = 2
+
+/** A run's cost in cents, to a tenth of a cent below 10¢: "0.8¢", "2¢". */
+internal fun costLabel(usd: Double): String {
+    val cents = usd * 100
+    return if (cents < 10) "%.1f¢".format(java.util.Locale.US, cents).replace(".0¢", "¢") else "${cents.toInt()}¢"
+}
 
 /** What the tray says while the app's browser reads pages it doesn't show. */
 internal fun readingMessage(pages: Int): String = "Reading ${if (pages == 1) "1 page" else "$pages pages"} in the app's browser, out of sight. Tap a page to see it."
@@ -440,8 +448,9 @@ class ProductDetailViewModel
                             onPageRead = { read -> researchRuns.pageRead(log, read.url, read.startMs, read.endMs, read.page, read.tab) },
                         )
                     val saved = runCatching { watchlistRepo.recordResearchPrices(productId, outcome.matches, log) }.getOrDefault(0)
-                    val message = outcome.message + savedLine(saved)
-                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = message) }
+                    val cost = outcome.costUsd?.let { " AI review cost about ${costLabel(it)}." }.orEmpty()
+                    val message = outcome.message + savedLine(saved) + cost
+                    _uiState.update { it.copy(researchTabs = outcome.tabs, researchMessage = message, lastAiCostUsd = outcome.costUsd ?: it.lastAiCostUsd) }
                     saveRun(productId, log, message, outcome.tabs)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
