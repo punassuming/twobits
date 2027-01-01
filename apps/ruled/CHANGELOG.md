@@ -4,10 +4,20 @@
 
 ### Features
 
-### Improvements
+**Course plan from your syllabus** — photograph the schedule:
+* every class gets a dated slot, with its topic, and exams, due dates and readings are listed
+* a recording made on a class day files itself under that lecture
+* check the plan before it's saved, tap a line to fix its date, and add it to any calendar
+* the next exam spaces your flashcard reviews
 
-* Under the hood: the AI, Pro and on-device model code is now shared with Hoardr, Given and Ruled; nothing changes here
-* Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
+**AI your way** — Pro, your own key, or the phone:
+* Ruled Pro transcribes classes and writes notes within a monthly allowance, with no key to set up
+* or your own OpenAI key for transcribing, and OpenAI, Anthropic, Google or a free on-phone model for notes, quizzes and help
+* AI settings pick where each job runs
+
+**Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
+
+### Improvements
 
 ### Fixes
 

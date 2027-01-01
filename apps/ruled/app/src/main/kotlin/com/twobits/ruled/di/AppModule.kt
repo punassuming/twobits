@@ -5,20 +5,21 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import com.twobits.appkit.AppProfile
+import com.twobits.appkit.ai.AiRouter
 import com.twobits.items.AiSettingsStore
-import com.twobits.items.CloudTextModel
 import com.twobits.items.KeyCodec
 import com.twobits.items.PhotoFiles
 import com.twobits.items.SiblingKeys
-import com.twobits.items.TextModel
 import com.twobits.network.llm.CloudLlmVendor
-import com.twobits.network.llm.CloudTextClient
 import com.twobits.ruled.data.LectureStorage
-import com.twobits.ruled.data.OpenAiTranscriber
+import com.twobits.ruled.data.MIGRATION_1_2
 import com.twobits.ruled.data.RuledDao
 import com.twobits.ruled.data.RuledDatabase
 import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.data.Transcriber
+import com.twobits.ruled.pro.RuledJobs
+import com.twobits.ruled.pro.RuledPlan
 import com.twobits.securestore.CredentialBridge
 import com.twobits.securestore.CredentialCrypto
 import com.twobits.securestore.SharedCredentialId
@@ -28,7 +29,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Singleton
 
@@ -49,7 +49,7 @@ object AppModule {
     @Singleton
     fun database(
         @ApplicationContext context: Context,
-    ): RuledDatabase = Room.databaseBuilder(context, RuledDatabase::class.java, "ruled.db").build()
+    ): RuledDatabase = Room.databaseBuilder(context, RuledDatabase::class.java, "ruled.db").addMigrations(MIGRATION_1_2).build()
 
     @Provides
     fun dao(db: RuledDatabase): RuledDao = db.dao()
@@ -79,10 +79,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun textModel(
-        client: CloudTextClient,
-        settings: AiSettingsStore,
-    ): TextModel = CloudTextModel(client, settings)
+    fun profile(): AppProfile = RuledPlan.profile
 
     @Provides
     @Singleton
@@ -92,20 +89,17 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun transcriber(
-        client: OkHttpClient,
-        settings: AiSettingsStore,
-    ): Transcriber = OpenAiTranscriber(client, settings)
+    fun transcriber(ai: AiRouter): Transcriber = Transcriber { audio, hint -> ai.transcriber(RuledJobs.TRANSCRIBE).transcribe(audio, hint?.takeIf { it.isNotBlank() }?.let { "A class lecture: $it." }) }
 
     @Provides
     @Singleton
     fun repository(
         dao: RuledDao,
-        model: TextModel,
+        ai: AiRouter,
         transcriber: Transcriber,
         photos: PhotoFiles,
         @ApplicationContext context: Context,
-    ): RuledRepository = RuledRepository(dao, model, transcriber, photos, LectureStorage(File(context.filesDir, "lectures")))
+    ): RuledRepository = RuledRepository(dao, { op -> ai.model(op) }, transcriber, photos, LectureStorage(File(context.filesDir, "lectures")))
 
     @Provides
     @Singleton

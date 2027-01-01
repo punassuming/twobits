@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A course: its name and, when known, the exam that card reviews are spaced to finish before. */
@@ -97,8 +99,52 @@ data class PagePhoto(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+/** One dated line of a course plan: a class slot, an exam, a due date or a reading. */
+@Entity(
+    tableName = "plan_entries",
+    foreignKeys = [ForeignKey(entity = Course::class, parentColumns = ["id"], childColumns = ["courseId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("courseId")],
+)
+data class PlanEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val courseId: Long,
+    val epochDay: Long,
+    val kind: String,
+    val title: String,
+    /** A class slot's lecture number; a recording made that day files under it. */
+    val lecture: Int? = null,
+)
+
+/** Version 2 adds course plans read from a syllabus. */
+val MIGRATION_1_2 =
+    object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `plan_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `courseId` INTEGER NOT NULL, " +
+                    "`epochDay` INTEGER NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `lecture` INTEGER, " +
+                    "FOREIGN KEY(`courseId`) REFERENCES `courses`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_plan_entries_courseId` ON `plan_entries` (`courseId`)")
+        }
+    }
+
 @Dao
 interface RuledDao {
+    @Query("SELECT * FROM plan_entries WHERE courseId = :courseId ORDER BY epochDay, id")
+    fun observePlan(courseId: Long): Flow<List<PlanEntry>>
+
+    @Query("SELECT * FROM plan_entries WHERE courseId = :courseId ORDER BY epochDay, id")
+    suspend fun plan(courseId: Long): List<PlanEntry>
+
+    @Query("DELETE FROM plan_entries WHERE courseId = :courseId")
+    suspend fun clearPlan(courseId: Long)
+
+    @Insert
+    suspend fun insertPlan(entries: List<PlanEntry>)
+
+    @Update
+    suspend fun updatePlanEntry(entry: PlanEntry)
+
     @Query("SELECT * FROM courses ORDER BY createdAt DESC")
     fun observeCourses(): Flow<List<Course>>
 
@@ -188,7 +234,7 @@ interface RuledDao {
     suspend fun updatePage(page: PagePhoto)
 }
 
-@Database(entities = [Course::class, Lecture::class, Card::class, PagePhoto::class], version = 1, exportSchema = false)
+@Database(entities = [Course::class, Lecture::class, Card::class, PagePhoto::class, PlanEntry::class], version = 2, exportSchema = false)
 abstract class RuledDatabase : RoomDatabase() {
     abstract fun dao(): RuledDao
 }

@@ -1,6 +1,7 @@
 package com.twobits.ruled.ui.course
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +46,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,13 +66,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.twobits.items.NoAiKeyException
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.items.PhotoFiles
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.Lecture
 import com.twobits.ruled.data.LectureStatus
 import com.twobits.ruled.data.PagePhoto
+import com.twobits.ruled.data.PlanEntry
 import com.twobits.ruled.data.RuledRepository
+import com.twobits.ruled.domain.CoursePlan
+import com.twobits.ruled.domain.PlanKind
+import com.twobits.ruled.domain.PlanLine
+import com.twobits.ruled.domain.SyllabusPlan
 import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.ExamDateDialog
 import com.twobits.ruled.ui.common.Notice
@@ -81,7 +91,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import javax.inject.Inject
 import com.twobits.ruled.data.Card as StudyCard
 
@@ -143,7 +155,7 @@ class CourseViewModel
             error.value = null
             runCatching { repository.addPage(courseId, file) }
                 .onSuccess(onDone)
-                .onFailure { error.value = if (it is NoAiKeyException) "Add an AI key in Settings to get help with a page." else it.message }
+                .onFailure { error.value = if (it is NoAiSourceException) "Set up AI in Settings to get help with a page." else it.message }
             readingPage.value = false
         }
 
@@ -157,12 +169,71 @@ class CourseViewModel
                 onDone()
             }
 
+        val plan: StateFlow<List<PlanEntry>> = repository.observePlan(courseId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+        /** A syllabus read and waiting for the student to check it. */
+        val pendingPlan = MutableStateFlow<SyllabusPlan?>(null)
+        val readingSyllabus = MutableStateFlow(false)
+
+        fun syllabusPicked(uri: android.net.Uri) =
+            viewModelScope.launch {
+                val file = photos.import(uri)
+                if (file == null) error.value = "That photo couldn't be read." else readSyllabus(file)
+            }
+
+        fun syllabusTaken(file: File) = viewModelScope.launch { readSyllabus(file) }
+
+        private suspend fun readSyllabus(file: File) {
+            readingSyllabus.value = true
+            error.value = null
+            runCatching { repository.readSyllabus(file) }
+                .onSuccess { pendingPlan.value = it }
+                .onFailure { error.value = if (it is NoAiSourceException) "Set up AI in Settings to read a syllabus." else it.message }
+            photos.delete(file.path)
+            readingSyllabus.value = false
+        }
+
+        fun savePlan() =
+            viewModelScope.launch {
+                pendingPlan.value?.let { repository.savePlan(courseId, it) }
+                pendingPlan.value = null
+            }
+
+        fun discardPlan() {
+            pendingPlan.value = null
+        }
+
+        fun moveEntry(
+            entry: PlanEntry,
+            day: LocalDate,
+        ) = viewModelScope.launch { repository.moveEntry(entry, day) }
+
+        /** The plan as a calendar file in the cache, to share with a calendar app. */
+        fun calendarFile(context: android.content.Context): File {
+            val lines = plan.value.map { PlanLine(LocalDate.ofEpochDay(it.epochDay), it.kind, it.title, it.lecture) }
+            val stamp =
+                java.time.format.DateTimeFormatter
+                    .ofPattern("yyyyMMdd'T'HHmmss'Z'")
+                    .format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))
+            return File(context.cacheDir, "ruled-course-plan.ics").apply {
+                writeText(
+                    CoursePlan.ics(
+                        state.value.course
+                            ?.name
+                            .orEmpty(),
+                        lines,
+                        stamp,
+                    ),
+                )
+            }
+        }
+
         fun saveCard(card: StudyCard) = viewModelScope.launch { repository.saveCard(card) }
 
         fun deleteCard(card: StudyCard) = viewModelScope.launch { repository.deleteCard(card) }
     }
 
-private val TABS = listOf("Lectures", "Cards", "Pages")
+private val TABS = listOf("Lectures", "Cards", "Pages", "Plan")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,6 +248,11 @@ fun CourseScreen(
     viewModel: CourseViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val plan by viewModel.plan.collectAsStateWithLifecycle()
+    val pendingPlan by viewModel.pendingPlan.collectAsStateWithLifecycle()
+    val readingSyllabus by viewModel.readingSyllabus.collectAsStateWithLifecycle()
+    var syllabusCamera by remember { mutableStateOf(false) }
+    var fixing by remember { mutableStateOf<PlanEntry?>(null) }
     val readingPage by viewModel.readingPage.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -189,8 +265,10 @@ fun CourseScreen(
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val takePicture =
         rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-            cameraFile?.takeIf { saved }?.let { viewModel.pageTaken(it, onOpenPage) }
+            cameraFile?.takeIf { saved }?.let { if (syllabusCamera) viewModel.syllabusTaken(it) else viewModel.pageTaken(it, onOpenPage) }
+            syllabusCamera = false
         }
+    val pickSyllabus = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { viewModel.syllabusPicked(it) } }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { viewModel.pagePicked(it, onOpenPage) } }
     val askMic =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -276,7 +354,8 @@ fun CourseScreen(
                         when (index) {
                             0 -> state.lectures.size
                             1 -> state.cards.size
-                            else -> state.pages.size
+                            2 -> state.pages.size
+                            else -> plan.count { it.kind == PlanKind.CLASS }
                         }
                     Tab(selected = tab == index, onClick = { tab = index }, text = { Text(if (count > 0) "$label · $count" else label) })
                 }
@@ -284,12 +363,55 @@ fun CourseScreen(
             when (tab) {
                 0 -> LectureList(state.lectures, onOpenLecture)
                 1 -> CardList(state.cards, state.dueCount, onReview = { onReview(viewModel.courseId) }, onEdit = { editing = it })
-                else ->
+                2 ->
                     PageList(state.pages, onOpenPage) {
                         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
+                else ->
+                    PlanList(
+                        plan = plan,
+                        lectures = state.lectures,
+                        reading = readingSyllabus,
+                        onShoot = {
+                            val file = viewModel.newCameraFile()
+                            cameraFile = file
+                            syllabusCamera = true
+                            takePicture.launch(FileProvider.getUriForFile(context, viewModel.fileAuthority, file))
+                        },
+                        onPick = { pickSyllabus.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onFix = { fixing = it },
+                        onCalendar = {
+                            val uri = FileProvider.getUriForFile(context, viewModel.fileAuthority, viewModel.calendarFile(context))
+                            val send = Intent(Intent.ACTION_SEND).setType("text/calendar").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            context.startActivity(Intent.createChooser(send, "Add to calendar"))
+                        },
+                    )
             }
         }
+    }
+    pendingPlan?.let { checked ->
+        PlanCheckDialog(checked, onSave = viewModel::savePlan, onDiscard = viewModel::discardPlan, replacing = plan.isNotEmpty())
+    }
+    fixing?.let { entry ->
+        val pickerState =
+            rememberDatePickerState(
+                initialSelectedDateMillis =
+                    LocalDate
+                        .ofEpochDay(entry.epochDay)
+                        .atStartOfDay(ZoneOffset.UTC)
+                        .toInstant()
+                        .toEpochMilli(),
+            )
+        DatePickerDialog(
+            onDismissRequest = { fixing = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis -> viewModel.moveEntry(entry, Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    fixing = null
+                }) { Text("Move") }
+            },
+            dismissButton = { TextButton(onClick = { fixing = null }) { Text("Cancel") } },
+        ) { DatePicker(state = pickerState, title = { Text("Fix the date of ${entry.title}", Modifier.padding(16.dp)) }) }
     }
     if (renaming) {
         var name by remember { mutableStateOf(state.course?.name.orEmpty()) }
@@ -461,3 +583,106 @@ fun CardEditor(
         },
     )
 }
+
+/** The course plan: every class slot, exam and due date, with what's this week marked (canvas "Course plan"). */
+@Composable
+private fun PlanList(
+    plan: List<PlanEntry>,
+    lectures: List<Lecture>,
+    reading: Boolean,
+    onShoot: () -> Unit,
+    onPick: () -> Unit,
+    onFix: (PlanEntry) -> Unit,
+    onCalendar: () -> Unit,
+) {
+    val today = LocalDate.now()
+    val weekStart =
+        today.with(
+            java.time.temporal.TemporalAdjusters
+                .previousOrSame(java.time.DayOfWeek.MONDAY),
+        )
+    val recorded = lectures.associateBy { it.number }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onShoot, enabled = !reading) { Text(if (plan.isEmpty()) "Photograph the syllabus" else "New syllabus photo") }
+                OutlinedButton(onClick = onPick, enabled = !reading) { Text("Choose") }
+            }
+        }
+        if (reading) item { Text("Reading the syllabus…") }
+        if (plan.isEmpty() && !reading) {
+            item {
+                EmptyText(
+                    "Photograph the schedule in your syllabus. Ruled lays out every class, exam and due date, and a recording made on a class day files itself under that lecture.",
+                )
+            }
+        } else if (plan.isNotEmpty()) {
+            item { OutlinedButton(onClick = onCalendar, modifier = Modifier.fillMaxWidth()) { Text("Add to calendar") } }
+            items(plan, key = { it.id }) { entry ->
+                val day = LocalDate.ofEpochDay(entry.epochDay)
+                val thisWeek = !day.isBefore(weekStart) && day.isBefore(weekStart.plusWeeks(1))
+                val lecture = entry.lecture?.let { recorded[it] }
+                Row(Modifier.fillMaxWidth().clickable { onFix(entry) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.width(PLAN_DATE_WIDTH)) {
+                        Text(dayLabel(entry.epochDay), style = MaterialTheme.typography.labelLarge, fontWeight = if (thisWeek) FontWeight.Bold else FontWeight.Normal)
+                        if (thisWeek) Text("this week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, fontWeight = if (entry.kind == PlanKind.EXAM) FontWeight.SemiBold else FontWeight.Normal)
+                        val detail =
+                            when {
+                                lecture != null -> "Recorded"
+                                entry.kind == PlanKind.EXAM -> "Exam"
+                                entry.kind == PlanKind.DUE -> "Due"
+                                entry.kind == PlanKind.READING -> "Reading"
+                                else -> null
+                            }
+                        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+            item { EmptyText("Tap a line to fix its date.") }
+        }
+    }
+}
+
+/** The plan read off the syllabus, shown before anything is saved. */
+@Composable
+private fun PlanCheckDialog(
+    plan: SyllabusPlan,
+    replacing: Boolean,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val days = plan.meets.joinToString(" and ") { it.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) }
+    AlertDialog(
+        onDismissRequest = onDiscard,
+        title = { Text(plan.course.ifBlank { "Course plan" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    listOfNotNull(
+                        days.takeIf { it.isNotBlank() },
+                        plan.weeks.takeIf { it > 0 }?.let { "$it weeks" },
+                        "${plan.classes} classes",
+                        plan.exams.takeIf { it > 0 }?.let { "$it exams" },
+                    ).joinToString(" · "),
+                    fontWeight = FontWeight.SemiBold,
+                )
+                plan.lines.filter { it.kind != PlanKind.CLASS }.take(PLAN_PREVIEW).forEach { line ->
+                    Text("${dayLabel(line.day.toEpochDay())}: ${line.title}", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "Check the dates against the syllabus. You can fix any of them after saving." + if (replacing) " This replaces the plan you have." else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onSave) { Text("Save plan") } },
+        dismissButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
+    )
+}
+
+private val PLAN_DATE_WIDTH = 84.dp
+private const val PLAN_PREVIEW = 8

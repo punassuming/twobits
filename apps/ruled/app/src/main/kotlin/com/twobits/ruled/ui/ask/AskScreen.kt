@@ -41,7 +41,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.twobits.items.NoAiKeyException
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.ui.common.BackButton
@@ -85,7 +85,7 @@ class AskViewModel
                     .onSuccess { answer -> replaceLast { it.copy(answer = answer.answer, sources = answer.sources) } }
                     .onFailure {
                         exchanges.value = exchanges.value.dropLast(1)
-                        error.value = if (it is NoAiKeyException) "Add an AI key in Settings to ask about your course." else it.message
+                        error.value = if (it is NoAiSourceException) "Set up AI in Settings to ask about your course." else it.message
                     }
                 busy.value = false
             }

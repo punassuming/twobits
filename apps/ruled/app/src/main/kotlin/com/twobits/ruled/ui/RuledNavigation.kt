@@ -1,11 +1,21 @@
 package com.twobits.ruled.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.twobits.appkit.ui.AiSettingsScreen
+import com.twobits.appkit.ui.AppKitOverlays
+import com.twobits.appkit.ui.AppShellViewModel
+import com.twobits.appkit.ui.OnboardingScreen
+import com.twobits.appkit.ui.ProScreen
+import com.twobits.appkit.ui.WhatsNewScreen
+import com.twobits.debuglogui.DebugLogScreen
 import com.twobits.ruled.ui.ask.AskScreen
 import com.twobits.ruled.ui.course.CourseScreen
 import com.twobits.ruled.ui.home.HomeScreen
@@ -24,6 +34,11 @@ object Routes {
     const val PAGE = "page/{pageId}"
     const val ASK = "ask/{courseId}"
     const val SETTINGS = "settings"
+    const val ONBOARDING = "onboarding"
+    const val AI_SETTINGS = "ai_settings"
+    const val PRO = "pro"
+    const val WHATS_NEW = "whats_new"
+    const val DEBUG_LOG = "debug_log"
 
     fun course(id: Long) = "course/$id"
 
@@ -39,17 +54,26 @@ object Routes {
 }
 
 @Composable
-fun RuledNavigation() {
+fun RuledNavigation(shell: AppShellViewModel = hiltViewModel()) {
     val nav = rememberNavController()
     val back: () -> Unit = { nav.popBackStack() }
-    val toSettings: () -> Unit = { nav.navigate(Routes.SETTINGS) }
+    // A missing-AI message goes straight to the AI choices.
+    val toSettings: () -> Unit = { nav.navigate(Routes.AI_SETTINGS) }
     val courseArg = listOf(navArgument("courseId") { type = NavType.LongType })
-    NavHost(navController = nav, startDestination = Routes.HOME) {
+    val onboarded by shell.onboarded.collectAsStateWithLifecycle()
+    // Wait for the saved answer, so the courses don't flash before the first-run tour.
+    val start = onboarded ?: return
+    NavHost(navController = nav, startDestination = if (start) Routes.HOME else Routes.ONBOARDING) {
+        composable(Routes.ONBOARDING) {
+            OnboardingScreen(onDone = {
+                nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+            })
+        }
         composable(Routes.HOME) {
             HomeScreen(
                 onOpenCourse = { nav.navigate(Routes.course(it)) },
                 onReview = { nav.navigate(Routes.review(null)) },
-                onOpenSettings = toSettings,
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
         composable(Routes.COURSE, arguments = courseArg) {
@@ -89,6 +113,19 @@ fun RuledNavigation() {
             PageScreen(onBack = back, onOpenLecture = { nav.navigate(Routes.lecture(it)) })
         }
         composable(Routes.ASK, arguments = courseArg) { AskScreen(onBack = back, onOpenSettings = toSettings) }
-        composable(Routes.SETTINGS) { SettingsScreen(onBack = back) }
+        composable(Routes.SETTINGS) {
+            SettingsScreen(
+                onBack = back,
+                onOpenPro = { nav.navigate(Routes.PRO) },
+                onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) },
+                onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) },
+                onOpenDebugLog = { nav.navigate(Routes.DEBUG_LOG) },
+            )
+        }
+        composable(Routes.AI_SETTINGS) { AiSettingsScreen(onBack = back, onOpenPro = { nav.navigate(Routes.PRO) }) }
+        composable(Routes.PRO) { ProScreen(onBack = back, onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) }) }
+        composable(Routes.WHATS_NEW) { WhatsNewScreen(onBack = back) }
+        composable(Routes.DEBUG_LOG) { DebugLogScreen(onBack = back) }
     }
+    AppKitOverlays(onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) }, onOpenDebugLog = { nav.navigate(Routes.DEBUG_LOG) })
 }

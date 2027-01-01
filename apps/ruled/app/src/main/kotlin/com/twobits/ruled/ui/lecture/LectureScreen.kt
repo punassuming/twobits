@@ -49,7 +49,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.twobits.items.NoAiKeyException
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.Lecture
 import com.twobits.ruled.data.LectureStatus
@@ -114,7 +114,7 @@ class LectureViewModel
                 quiz.value = QuizState(loading = true)
                 quiz.value =
                     runCatching { QuizState(questions = repository.quiz(current)) }
-                        .getOrElse { QuizState(error = if (it is NoAiKeyException) "Add an AI key in Settings to make a quiz." else it.message) }
+                        .getOrElse { QuizState(error = if (it is NoAiSourceException) "Set up AI in Settings to make a quiz." else it.message) }
             }
 
         fun saveCard(card: StudyCard) = viewModelScope.launch { repository.saveCard(card) }
