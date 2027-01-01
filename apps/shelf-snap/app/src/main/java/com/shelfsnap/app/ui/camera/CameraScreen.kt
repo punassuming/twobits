@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -59,6 +60,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.shelfsnap.app.R
+import com.shelfsnap.app.ui.crop.PhotoCropDialog
 import com.shelfsnap.app.util.ImageUtils
 import kotlinx.coroutines.launch
 import java.io.File
@@ -154,6 +156,7 @@ fun CameraScreen(
                 onAnalyseAndSave = viewModel::onAnalyseClicked,
                 onCommitAppend = viewModel::commitAppend,
                 onCaptureError = viewModel::showError,
+                onPhotoCropped = viewModel::replacePhoto,
                 context = context,
             )
         }
@@ -195,6 +198,7 @@ private fun CameraContent(
     onAnalyseAndSave: () -> Unit,
     onCommitAppend: () -> Unit,
     onCaptureError: (String) -> Unit,
+    onPhotoCropped: (old: String, new: String) -> Unit,
     context: Context,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -205,6 +209,24 @@ private fun CameraContent(
     val scope = rememberCoroutineScope()
     val flashAlpha = remember { Animatable(0f) }
     var previewPath by remember { mutableStateOf<String?>(null) }
+    var cropPath by remember { mutableStateOf<String?>(null) }
+    val cropFailedMessage = stringResource(R.string.crop_failed)
+
+    cropPath?.let { path ->
+        PhotoCropDialog(
+            path = path,
+            photoNumber = capturedPaths.indexOf(path) + 1,
+            onCropped = { newPath ->
+                cropPath = null
+                onPhotoCropped(path, newPath)
+            },
+            onFailed = {
+                cropPath = null
+                onCaptureError(cropFailedMessage)
+            },
+            onDismiss = { cropPath = null },
+        )
+    }
 
     previewPath?.let { path ->
         Dialog(onDismissRequest = { previewPath = null }) {
@@ -225,6 +247,27 @@ private fun CameraContent(
                             .heightIn(max = 480.dp),
                     contentScale = ContentScale.Fit,
                 )
+                Surface(
+                    onClick = {
+                        cropPath = path
+                        previewPath = null
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.Black.copy(alpha = 0.6f),
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Crop, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.crop), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
                 IconButton(
                     onClick = { previewPath = null },
                     modifier =
@@ -333,7 +376,7 @@ private fun CameraContent(
                     if (capturedPaths.isEmpty()) {
                         stringResource(R.string.hint_center_item)
                     } else {
-                        stringResource(R.string.hint_photos_captured, capturedPaths.size)
+                        stringResource(R.string.hint_photos_captured, capturedPaths.size) + " · " + stringResource(R.string.crop_tap_hint)
                     }
                 Row(
                     modifier =

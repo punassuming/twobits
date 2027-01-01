@@ -62,7 +62,7 @@ class ItemRepository
         private val crypto: CredentialCrypto,
     ) {
         companion object {
-            private const val WORKER_BASE = "https://api.twobits.app"
+            const val WORKER_BASE = "https://api.twobits.app"
             private val KEY_API_KEY = stringPreferencesKey("openai_api_key")
             private val KEY_SEARCH_PROVIDER = stringPreferencesKey("search_provider")
             private val KEY_SEARCH_API_KEY = stringPreferencesKey("search_api_key") // legacy — migration fallback for Jina

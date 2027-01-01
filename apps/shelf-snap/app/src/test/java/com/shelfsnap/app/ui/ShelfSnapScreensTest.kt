@@ -162,6 +162,18 @@ class ShelfSnapScreensTest {
     }
 
     @Test
+    fun itemDetailOpensTheItemChat() {
+        seedItem()
+        launch(route = "item_detail/$ITEM_ID")
+        waitForText("Tell me more about this item")
+        composeRule.onNodeWithText("Tell me more about this item").performScrollTo().performClick()
+        waitForText("Say what you know")
+        // No OpenAI key and no Pro in a test install, so the chat says how to turn it on.
+        waitForText("Add an OpenAI key")
+        screenshot("shelfsnap-item-chat")
+    }
+
+    @Test
     fun listingSummaryRenders() {
         seedItem()
         renders("listing_summary/$ITEM_ID", "No listings yet", "shelfsnap-listing-summary")
