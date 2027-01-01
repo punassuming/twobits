@@ -15,6 +15,7 @@ apps/
   scrybe/          — Scrybe Android app (voice recording + Whisper transcription)
   shelf-snap/      — Shelf Snap Android app (camera inventory + price research)
   price-drop/      — PriceDrop Android app (price tracking + deal alerts)
+  given/           — Given Android app (donation tracker + year-end report for taxes)
 shared/            — Gradle composite build: shared library modules (billing, common, api-keys, network, design)
 ```
 

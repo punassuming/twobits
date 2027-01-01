@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; Scrybe is otherwise unchanged
+
 **Speakers** — told apart by voice for every recording:
 * the voice step runs on the phone, whatever does the transcript
 * before, it ran only with AI set to Local

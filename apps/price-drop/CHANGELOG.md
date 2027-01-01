@@ -31,6 +31,8 @@
 
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; PriceDrop is otherwise unchanged
+
 ### Fixes
 
 **Research** — tells the item from an accessory by what each page is:

@@ -25,6 +25,8 @@
 
 ### Improvements
 
+* saved AI keys are now shared with the new TwoBits apps Given, Hoardr and Ruled too, and the shared code gains an item module for them; Shelf Snap is otherwise unchanged
+
 * the shared research list can show used finds in a group of their own, for PriceDrop; Shelf Snap's list is unchanged
 
 ### Fixes

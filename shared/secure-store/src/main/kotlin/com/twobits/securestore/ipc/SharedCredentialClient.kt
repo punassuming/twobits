@@ -20,6 +20,9 @@ private val SIBLING_APP_IDS =
         "dev.scrybe.android",
         "com.shelfsnap.app",
         "com.twobits.pricedrop",
+        "com.twobits.given",
+        "com.twobits.hoardr",
+        "com.twobits.ruled",
     )
 
 /**
