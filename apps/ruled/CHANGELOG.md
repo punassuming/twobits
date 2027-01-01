@@ -4,6 +4,14 @@
 
 ### Features
 
+### Improvements
+
+### Fixes
+
+## 0.0.1 (2027-01-01)
+
+### Features
+
 **Ruled** — record a class, get notes that explain the homework:
 * record a whole lecture with the screen off, in short pieces that are transcribed with your own OpenAI key
 * notes are written with time marks, plus flashcards and a quiz, using the AI you pick in Settings
