@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** An item type as stored: its definition as JSON, so a type is data the person can edit. */
@@ -44,7 +46,37 @@ data class HoardItem(
     val valueBasis: String = "",
     val valueCheckedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
+    /** The listings the value came from, as JSON (see com.twobits.appkit.value.MarketListing). */
+    val valueSourcesJson: String = "[]",
+    /** Tell me when the value passes this, in dollars; null for no alert. */
+    val alertAbove: Double? = null,
+    /** The box this item is packed in (an item of the Boxes type), or null. */
+    val boxId: Long? = null,
 )
+
+/** One value an item had, for its value history (design: "up $35 since June"). */
+@Entity(tableName = "value_points", indices = [Index("itemId")])
+data class ValuePoint(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val itemId: Long,
+    val at: Long,
+    val value: Double,
+)
+
+/** Database version 1 to 2: value sources, value alerts, boxes, and value history. */
+val MIGRATION_1_2 =
+    object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE items ADD COLUMN valueSourcesJson TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE items ADD COLUMN alertAbove REAL")
+            db.execSQL("ALTER TABLE items ADD COLUMN boxId INTEGER")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS value_points (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "itemId INTEGER NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_value_points_itemId ON value_points (itemId)")
+        }
+    }
 
 @Dao
 interface HoardrDao {
@@ -83,9 +115,27 @@ interface HoardrDao {
 
     @Delete
     suspend fun deleteItem(item: HoardItem)
+
+    @Query("SELECT * FROM items WHERE boxId = :boxId ORDER BY name")
+    fun observeInBox(boxId: Long): Flow<List<HoardItem>>
+
+    @Query("UPDATE items SET boxId = NULL WHERE boxId = :boxId")
+    suspend fun emptyBox(boxId: Long)
+
+    @Query("SELECT * FROM items WHERE alertAbove IS NOT NULL")
+    suspend fun itemsWithAlerts(): List<HoardItem>
+
+    @Insert
+    suspend fun insertValuePoint(point: ValuePoint)
+
+    @Query("SELECT * FROM value_points WHERE itemId = :itemId ORDER BY at")
+    fun observeValuePoints(itemId: Long): Flow<List<ValuePoint>>
+
+    @Query("DELETE FROM value_points WHERE itemId = :itemId")
+    suspend fun deleteValuePoints(itemId: Long)
 }
 
-@Database(entities = [ItemTypeRow::class, HoardItem::class], version = 1, exportSchema = false)
+@Database(entities = [ItemTypeRow::class, HoardItem::class, ValuePoint::class], version = 2, exportSchema = false)
 abstract class HoardrDatabase : RoomDatabase() {
     abstract fun dao(): HoardrDao
 }

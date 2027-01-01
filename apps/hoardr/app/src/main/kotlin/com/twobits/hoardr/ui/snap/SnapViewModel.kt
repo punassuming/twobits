@@ -3,10 +3,10 @@ package com.twobits.hoardr.ui.snap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.data.ReadBatch
 import com.twobits.items.ItemType
-import com.twobits.items.NoAiKeyException
 import com.twobits.items.ReadItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -83,7 +83,7 @@ class SnapViewModel
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: NoAiKeyException) {
+                } catch (e: NoAiSourceException) {
                     mutable.update { it.copy(message = e.message, needsKey = true) }
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,

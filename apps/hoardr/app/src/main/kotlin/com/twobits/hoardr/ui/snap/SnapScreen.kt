@@ -52,6 +52,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.items.CaptureMode
 import com.twobits.items.Money
 import java.io.File
 
@@ -61,6 +62,7 @@ fun SnapScreen(
     typeId: String?,
     onDone: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScan: (String) -> Unit,
     viewModel: SnapViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(typeId) { viewModel.start(typeId) }
@@ -120,6 +122,14 @@ fun SnapScreen(
                     if (state.photos.isNotEmpty()) TextButton(onClick = viewModel::clearPhotos) { Text("Clear") }
                 }
             }
+            val scanType = state.types.firstOrNull { it.id == state.typeId }?.takeIf { CaptureMode.BARCODE in it.capture }
+            if (scanType != null) {
+                item {
+                    OutlinedButton(onClick = { onScan(scanType.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Scan barcodes into ${scanType.name}")
+                    }
+                }
+            }
             if (state.photos.isNotEmpty()) {
                 item {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,7 +150,7 @@ fun SnapScreen(
             state.message?.let { message ->
                 item {
                     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Add an AI key") }
+                    if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Set up AI") }
                 }
             }
             state.batch?.let { batch ->

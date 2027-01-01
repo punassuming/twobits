@@ -2,11 +2,11 @@ package com.twobits.hoardr.ui.types
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.domain.TypeProposal
 import com.twobits.items.FieldDef
 import com.twobits.items.ItemType
-import com.twobits.items.NoAiKeyException
 import com.twobits.items.ViewSpec
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -63,7 +63,7 @@ class TypesViewModel
                     proposal.value = repository.proposeType(text)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: NoAiKeyException) {
+                } catch (e: NoAiSourceException) {
                     message.value = e.message
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,

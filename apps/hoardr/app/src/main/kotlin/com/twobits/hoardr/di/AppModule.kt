@@ -5,25 +5,33 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import com.twobits.appkit.AppProfile
+import com.twobits.appkit.ai.AiRouter
+import com.twobits.appkit.barcode.BarcodeLookup
+import com.twobits.appkit.value.MarketListings
+import com.twobits.appkit.value.ValueLookup
+import com.twobits.hoardr.BuildConfig
 import com.twobits.hoardr.data.HoardrDao
 import com.twobits.hoardr.data.HoardrDatabase
+import com.twobits.hoardr.data.MIGRATION_1_2
+import com.twobits.hoardr.pro.HoardrJobs
+import com.twobits.hoardr.pro.HoardrPlan
 import com.twobits.items.AiSettingsStore
-import com.twobits.items.CloudTextModel
 import com.twobits.items.KeyCodec
 import com.twobits.items.PhotoFiles
 import com.twobits.items.SiblingKeys
-import com.twobits.items.TextModel
 import com.twobits.network.llm.CloudLlmVendor
-import com.twobits.network.llm.CloudTextClient
 import com.twobits.securestore.CredentialBridge
 import com.twobits.securestore.CredentialCrypto
 import com.twobits.securestore.SharedCredentialId
 import com.twobits.securestore.ipc.SharedCredentialClient
+import com.twobits.webresearch.HiddenPageLoader
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "hoardr_settings")
@@ -43,7 +51,7 @@ object AppModule {
     @Singleton
     fun database(
         @ApplicationContext context: Context,
-    ): HoardrDatabase = Room.databaseBuilder(context, HoardrDatabase::class.java, "hoardr.db").build()
+    ): HoardrDatabase = Room.databaseBuilder(context, HoardrDatabase::class.java, "hoardr.db").addMigrations(MIGRATION_1_2).build()
 
     @Provides
     fun dao(db: HoardrDatabase): HoardrDao = db.dao()
@@ -73,10 +81,20 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun textModel(
-        client: CloudTextClient,
-        settings: AiSettingsStore,
-    ): TextModel = CloudTextModel(client, settings)
+    fun profile(): AppProfile = HoardrPlan.profile
+
+    @Provides
+    @Singleton
+    fun valueLookup(
+        @ApplicationContext context: Context,
+        ai: AiRouter,
+    ): ValueLookup =
+        // Its own browser profile, so a sign-in in a visible browser never carries over to these reads.
+        ValueLookup(MarketListings(HiddenPageLoader(context, profileName = "hoardr-research")), ai.model(HoardrJobs.VALUE))
+
+    @Provides
+    @Singleton
+    fun barcodeLookup(client: OkHttpClient): BarcodeLookup = BarcodeLookup(client, "Hoardr/${BuildConfig.VERSION_NAME} ( https://punassuming.github.io/twobits )")
 
     @Provides
     @Singleton

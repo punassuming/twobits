@@ -1,0 +1,98 @@
+package com.twobits.appkit.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import com.twobits.appkit.AppKitSettings
+import com.twobits.appkit.AppProfile
+import com.twobits.appkit.ai.AiJobSettings
+import com.twobits.appkit.ai.AiRouter
+import com.twobits.appkit.ai.LocalLlmManager
+import com.twobits.appkit.ai.ProGateway
+import com.twobits.billing.BillingConfig
+import com.twobits.billing.BillingManager
+import com.twobits.billing.SubscriptionRepository
+import com.twobits.billing.SubscriptionTier
+import com.twobits.debuglog.DebugLogStore
+import com.twobits.items.AiSettingsStore
+import com.twobits.localai.LlmDownloadSource
+import com.twobits.network.llm.CloudTextClient
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import okhttp3.OkHttpClient
+import javax.inject.Singleton
+
+/**
+ * The kit's singletons. The app provides [AppProfile], DataStore<Preferences> and
+ * [AiSettingsStore]; OkHttpClient and CloudTextClient come from the shared network module.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AppKitModule {
+    @Provides
+    @Singleton
+    fun jobSettings(dataStore: DataStore<Preferences>): AiJobSettings = AiJobSettings(dataStore)
+
+    @Provides
+    @Singleton
+    fun kitSettings(dataStore: DataStore<Preferences>): AppKitSettings = AppKitSettings(dataStore)
+
+    @Provides
+    @Singleton
+    fun billingConfig(profile: AppProfile): BillingConfig = BillingConfig(profile.revenueCatPublicKey, profile.plan.proEntitlementId)
+
+    @Provides
+    @Singleton
+    fun billingManager(
+        @ApplicationContext context: Context,
+        config: BillingConfig,
+    ): BillingManager = BillingManager(context, config)
+
+    @Provides
+    @Singleton
+    fun subscriptions(billingManager: BillingManager): SubscriptionRepository = SubscriptionRepository(billingManager)
+
+    @Provides
+    @Singleton
+    fun proGateway(
+        client: OkHttpClient,
+        profile: AppProfile,
+        billingManager: BillingManager,
+    ): ProGateway = ProGateway(client, profile.appId, { billingManager.getAppUserId() })
+
+    @Provides
+    @Singleton
+    fun router(
+        profile: AppProfile,
+        jobSettings: AiJobSettings,
+        keys: AiSettingsStore,
+        cloud: CloudTextClient,
+        client: OkHttpClient,
+        pro: ProGateway,
+        local: LocalLlmManager,
+        billingManager: BillingManager,
+        log: DebugLogStore,
+    ): AiRouter =
+        AiRouter(
+            profile = profile,
+            jobSettings = jobSettings,
+            keys = keys,
+            cloud = cloud,
+            http = client,
+            pro = pro,
+            local = local,
+            hasPro = { billingManager.subscriptionTier.value == SubscriptionTier.Pro },
+            log = log,
+        )
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class AppKitBindings {
+    @Binds
+    abstract fun downloadSource(impl: LocalLlmManager): LlmDownloadSource
+}

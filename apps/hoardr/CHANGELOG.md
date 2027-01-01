@@ -4,6 +4,25 @@
 
 ### Features
 
+**AI your way** — Pro, your own key, or the phone:
+* Hoardr Pro runs the AI for you within a monthly allowance, with no key to set up
+* or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
+* AI settings pick where each job runs: reading photos, looking up values, drafting types
+
+**Values from listings** — with the listings shown:
+* the app's browser reads sold and for-sale listings on eBay and Mercari
+* the AI only picks which listings are the same item; the value is worked out from their prices
+* each value shows its range, its listings, and how it changed since the first check
+* alert me when a value passes an amount, checked about weekly while the app is open
+
+**Barcode scanning** — hold up case after case:
+* music, books and other barcodes looked up in MusicBrainz, Open Library and UPCitemdb
+* items you already have are flagged as a second copy; values are looked up after you add them
+
+**Sell with Shelf Snap** — hand an item's photos and name to Shelf Snap to list it
+
+**Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
+
 ### Improvements
 
 ### Fixes

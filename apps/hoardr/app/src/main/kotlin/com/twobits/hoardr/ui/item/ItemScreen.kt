@@ -1,5 +1,7 @@
 package com.twobits.hoardr.ui.item
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -47,14 +52,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.data.HoardrRepository
+import com.twobits.hoardr.data.ValuePoint
 import com.twobits.hoardr.domain.fields
 import com.twobits.hoardr.domain.photos
+import com.twobits.hoardr.domain.valueSources
 import com.twobits.items.ItemCondition
 import com.twobits.items.ItemType
 import com.twobits.items.Money
-import com.twobits.items.NoAiKeyException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -73,6 +80,7 @@ import javax.inject.Inject
 data class ItemState(
     val item: HoardItem? = null,
     val type: ItemType? = null,
+    val history: List<ValuePoint> = emptyList(),
 )
 
 @HiltViewModel
@@ -89,7 +97,9 @@ class ItemViewModel
         val state: StateFlow<ItemState> =
             id
                 .flatMapLatest { itemId ->
-                    combine(repository.observeItem(itemId), repository.observeTypes()) { item, types -> ItemState(item, types.firstOrNull { it.id == item?.typeId }) }
+                    combine(repository.observeItem(itemId), repository.observeTypes(), repository.observeValuePoints(itemId)) { item, types, points ->
+                        ItemState(item, types.firstOrNull { it.id == item?.typeId }, points)
+                    }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), ItemState())
 
         fun load(itemId: Long) {
@@ -115,10 +125,10 @@ class ItemViewModel
             message.value = null
             viewModelScope.launch {
                 try {
-                    repository.refreshValue(itemId)
+                    message.value = repository.refreshValue(itemId)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: NoAiKeyException) {
+                } catch (e: NoAiSourceException) {
                     message.value = e.message
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
@@ -129,6 +139,23 @@ class ItemViewModel
                 }
             }
         }
+
+        fun setAlert(above: Double?) {
+            val item = state.value.item ?: return
+            viewModelScope.launch { repository.setAlert(item, above) }
+        }
+
+        /** The item's photos as content links Shelf Snap can open. */
+        fun photoUris(context: android.content.Context): List<android.net.Uri> =
+            state.value.item
+                ?.photos()
+                .orEmpty()
+                .mapNotNull { path ->
+                    runCatching {
+                        androidx.core.content.FileProvider
+                            .getUriForFile(context, repository.fileAuthority, File(path))
+                    }.getOrNull()
+                }
 
         fun delete(onDone: () -> Unit) {
             val item = state.value.item ?: return onDone()
@@ -156,6 +183,10 @@ fun ItemScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var settingAlert by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val item = state.item
     Scaffold(
         topBar = {
@@ -205,7 +236,24 @@ fun ItemScreen(
                     }
                 }
             }
-            if (state.type?.value != null) item { ValueCard(item, refreshing, message, viewModel::refreshValue) }
+            if (state.type?.value != null) {
+                item {
+                    ValueCard(
+                        item = item,
+                        history = state.history,
+                        refreshing = refreshing,
+                        message = message,
+                        onRefresh = viewModel::refreshValue,
+                        onAlert = { settingAlert = true },
+                        onSell = { sellWithShelfSnap(context, item, viewModel.photoUris(context)) },
+                    )
+                }
+                val sources = item.valueSources()
+                if (sources.isNotEmpty()) {
+                    item { Text("Listings the value came from", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+                    items(sources, key = { it.url }) { source -> SourceRow(source) { uriHandler.openUri(source.url) } }
+                }
+            }
         }
     }
     editing?.let { (key, value) ->
@@ -227,6 +275,19 @@ fun ItemScreen(
                 editing = null
             },
             onDismiss = { editing = null },
+        )
+    }
+    if (settingAlert && item != null) {
+        AlertAmountDialog(
+            start = item.alertAbove,
+            onSave = { amount ->
+                viewModel.setAlert(amount)
+                if (amount != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                settingAlert = false
+            },
+            onDismiss = { settingAlert = false },
         )
     }
     if (confirmDelete) {
@@ -258,25 +319,120 @@ private fun FieldRow(
 @Composable
 private fun ValueCard(
     item: HoardItem,
+    history: List<ValuePoint>,
     refreshing: Boolean,
     message: String?,
     onRefresh: () -> Unit,
+    onAlert: () -> Unit,
+    onSell: () -> Unit,
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Estimated value", style = MaterialTheme.typography.labelLarge)
             Text(item.value?.let(Money::format) ?: "Not looked up", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            valueChange(history)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) }
             if (item.valueLow != null && item.valueHigh != null) Text("range ${Money.range(item.valueLow, item.valueHigh)}", style = MaterialTheme.typography.bodyMedium)
             if (item.valueBasis.isNotBlank()) Text(item.valueBasis, style = MaterialTheme.typography.bodySmall)
             if (item.valueCheckedAt > 0L) {
-                Text("Checked ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(item.valueCheckedAt))} with your own key", style = MaterialTheme.typography.bodySmall)
+                Text("Checked ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(item.valueCheckedAt))}", style = MaterialTheme.typography.bodySmall)
             }
-            if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
-            message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onRefresh, enabled = !refreshing && item.photos().isNotEmpty()) { Text("Refresh value") }
+            item.alertAbove?.let { Text("Alert when it passes ${Money.format(it)}", style = MaterialTheme.typography.bodySmall) }
+            if (refreshing) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Reading listings in the app's browser…", style = MaterialTheme.typography.bodySmall)
+            }
+            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onRefresh, enabled = !refreshing) { Text("Refresh value") }
+                TextButton(onClick = onAlert) { Text(if (item.alertAbove == null) "Alert me" else "Change alert") }
+                TextButton(onClick = onSell) { Text("Sell with Shelf Snap") }
+            }
         }
     }
 }
+
+/** "up $35 since Jun 2026", from the first value in the item's history to its latest. */
+internal fun valueChange(history: List<ValuePoint>): String? {
+    if (history.size < 2) return null
+    val first = history.first()
+    val diff = history.last().value - first.value
+    if (kotlin.math.abs(diff) < 0.5) return null
+    val since = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(Date(first.at))
+    return "${if (diff > 0) "up" else "down"} ${Money.format(kotlin.math.abs(diff))} since $since"
+}
+
+@Composable
+private fun SourceRow(
+    source: com.twobits.appkit.value.MarketListing,
+    onOpen: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 4.dp)) {
+        Text(source.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+        Text(
+            "${Money.format(source.price)} · ${source.market} · ${if (source.sold) "sold" else "for sale"}" + (source.condition?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun AlertAmountDialog(
+    start: Double?,
+    onSave: (Double?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(start?.let { "%.0f".format(it) }.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Alert me when the value passes") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = text, onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' } }, prefix = { Text("$") }, singleLine = true)
+                Text("Hoardr looks the value up again about once a week while the app is open.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text.toDoubleOrNull()) }, enabled = text.toDoubleOrNull() != null) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (start != null) TextButton(onClick = { onSave(null) }) { Text("Turn off") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+/** Hands the item to Shelf Snap to list it for sale, or opens Shelf Snap's store page when it isn't installed. */
+internal fun sellWithShelfSnap(
+    context: android.content.Context,
+    item: HoardItem,
+    photos: List<android.net.Uri>,
+) {
+    val intent =
+        android.content
+            .Intent(if (photos.size > 1) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND)
+            .setPackage(SHELF_SNAP_PACKAGE)
+            .setType("image/jpeg")
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, item.name)
+            .putExtra(android.content.Intent.EXTRA_TEXT, item.name)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (photos.size > 1) {
+        intent.putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(photos))
+    } else {
+        photos.firstOrNull()?.let { intent.putExtra(android.content.Intent.EXTRA_STREAM, it) }
+    }
+    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    if (!opened) {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$SHELF_SNAP_PACKAGE")),
+            )
+        }
+    }
+}
+
+private const val SHELF_SNAP_PACKAGE = "com.shelfsnap.app"
 
 @Composable
 private fun EditDialog(

@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Under the hood: the AI, Pro and on-device model code is now shared with Hoardr, Given and Ruled; nothing changes here
+
 ### Fixes
 
 ## 0.27.0 (2027-01-01)
