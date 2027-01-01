@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

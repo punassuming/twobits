@@ -13,6 +13,12 @@ private val photosSerializer = ListSerializer(String.serializer())
 
 fun HoardItem.fields(): Map<String, String> = runCatching { json.decodeFromString(fieldsSerializer, fieldsJson) }.getOrDefault(emptyMap())
 
+/** The item with photo [index] swapped for [path], e.g. after a crop. */
+fun HoardItem.withPhotoAt(
+    index: Int,
+    path: String,
+): HoardItem = copy(photosJson = json.encodeToString(photosSerializer, photos().mapIndexed { i, p -> if (i == index) path else p }))
+
 fun HoardItem.photos(): List<String> = runCatching { json.decodeFromString(photosSerializer, photosJson) }.getOrDefault(emptyList())
 
 fun encodeFields(fields: Map<String, String>): String = json.encodeToString(fieldsSerializer, fields.filterValues { it.isNotBlank() })

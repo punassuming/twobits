@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import kotlin.math.roundToInt
 
@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
  * decide how much of each stretch is transcribed now and how much is carried into the next one,
  * so a cut between stretches never falls in the middle of someone's sentence.
  */
-internal object SegmentCuts {
+object SegmentCuts {
     /** Speech that reaches this close to the end of a stretch counts as still going on. */
     const val EDGE_SECONDS = 0.5f
 
@@ -79,7 +79,7 @@ internal object SegmentCuts {
  * and keeps whatever the last cut carried at its start. Its size stays near one stretch plus a
  * carry, however long the recording is.
  */
-internal class SampleBuffer(
+class SampleBuffer(
     initialCapacity: Int,
 ) {
     var samples = FloatArray(initialCapacity.coerceAtLeast(1))
@@ -117,7 +117,7 @@ internal class SampleBuffer(
  * [transcribeWindows] gets the held samples, the windows to transcribe in them, and how many
  * samples of the recording came before the first of them.
  */
-internal class StretchRunner(
+class StretchRunner(
     private val sampleRate: Int,
     stretchSeconds: Int,
     private val detectSpeech: ((samples: FloatArray, length: Int) -> List<SampleSpan>)?,

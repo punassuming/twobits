@@ -97,6 +97,8 @@ data class DeclutterItem(
     /** Its thrift-store price, the gift value for taxes. */
     val giftValue: Double = 0.0,
     val valueBasis: String = "",
+    /** Where [sellsFor] came from once checked against sold listings: "6 sold listings on eBay, middle $24". */
+    val sellsBasis: String = "",
     val photo: String = "",
     val decision: String = Decision.NONE,
     /** Set once a kept or sold thing has been handed to Hoardr or Shelf Snap, or a given one added to a drop-off. */
@@ -182,7 +184,14 @@ interface GivenDao {
     suspend fun deleteCashGift(gift: CashGift)
 }
 
-@Database(entities = [DropOff::class, GivenItem::class, CashGift::class, DeclutterItem::class], version = 2, exportSchema = false)
+val MIGRATION_2_3 =
+    object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `declutter_items` ADD COLUMN `sellsBasis` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+@Database(entities = [DropOff::class, GivenItem::class, CashGift::class, DeclutterItem::class], version = 3, exportSchema = false)
 abstract class GivenDatabase : RoomDatabase() {
     abstract fun dao(): GivenDao
 }

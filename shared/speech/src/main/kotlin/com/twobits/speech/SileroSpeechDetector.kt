@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
@@ -11,7 +11,7 @@ import java.io.File
  * sherpa-onnx. Runs at 16 kHz, so other rates are resampled for detection only and the spans
  * are mapped back onto the original samples.
  */
-internal class SileroSpeechDetector(
+class SileroSpeechDetector(
     modelFile: File,
 ) : Closeable {
     private val vad =

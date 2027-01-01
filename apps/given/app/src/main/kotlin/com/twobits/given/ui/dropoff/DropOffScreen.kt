@@ -2,6 +2,7 @@ package com.twobits.given.ui.dropoff
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,7 +67,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.twobits.appkit.barcode.BarcodeCamera
+import com.twobits.appkit.chat.ItemChatSession
 import com.twobits.appkit.ui.FileStateSaver
+import com.twobits.appkit.ui.ItemChatDialog
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
@@ -75,6 +78,7 @@ import com.twobits.given.ui.common.dayLabel
 import com.twobits.items.DonationCategory
 import com.twobits.items.ItemCondition
 import com.twobits.items.Money
+import com.twobits.items.crop.PhotoStrip
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
@@ -93,6 +97,7 @@ fun DropOffScreen(
     var cameraFile by rememberSaveable(stateSaver = FileStateSaver) { mutableStateOf<File?>(null) }
     var receiptCamera by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GivenItem?>(null) }
+    var chatting by remember { mutableStateOf<Pair<ItemChatSession, String>?>(null) }
     var pickingDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
@@ -101,7 +106,7 @@ fun DropOffScreen(
         rememberTakePicture { saved ->
             val file = cameraFile
             if (saved && file != null) {
-                if (receiptCamera) viewModel.receiptTaken(file) else viewModel.readPhotos(listOf(file))
+                if (receiptCamera) viewModel.receiptTaken(file) else viewModel.addPhoto(file)
             }
         }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) { viewModel.addPickedPhotos(it) }
@@ -199,6 +204,17 @@ fun DropOffScreen(
                             }
                             TextButton(onClick = viewModel::nextBag) { Text("Seal bag ${state.bag}") }
                         }
+                        if (state.photos.isNotEmpty()) {
+                            PhotoStrip(
+                                paths = state.photos.map { it.path },
+                                onCropped = viewModel::replacePhoto,
+                                onRemove = viewModel::removePhoto,
+                                onCropFailed = { Toast.makeText(context, "Couldn't crop that photo. Try again.", Toast.LENGTH_SHORT).show() },
+                            )
+                            Button(onClick = viewModel::readPhotos, enabled = !state.reading, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (state.photos.size == 1) "Read this photo" else "Read ${state.photos.size} photos")
+                            }
+                        }
                         if (state.reading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.message?.let { message ->
                             Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -247,7 +263,25 @@ fun DropOffScreen(
         }, onDelete = {
             viewModel.deleteItem(item)
             editing = null
-        }, onDismiss = { editing = null })
+        }, onDismiss = { editing = null }, onChat = {
+            editing = null
+            chatting = viewModel.chatFor(item.id) to item.name
+        })
+    }
+    chatting?.let { (session, name) ->
+        val chatState by session.state.collectAsStateWithLifecycle()
+        ItemChatDialog(
+            itemName = name,
+            state = chatState,
+            onSend = session::send,
+            onUndo = session::undo,
+            onClear = session::clear,
+            onOpenSettings = {
+                chatting = null
+                onOpenSettings()
+            },
+            onDismiss = { chatting = null },
+        )
     }
     state.receipt?.let { pending -> ReceiptDialog(pending, onAttach = viewModel::attachReceipt, onDiscard = viewModel::discardReceipt) }
     if (pickingDate && entry != null) {

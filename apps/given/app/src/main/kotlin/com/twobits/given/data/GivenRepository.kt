@@ -3,11 +3,14 @@ package com.twobits.given.data
 import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.barcode.BarcodeLookup
+import com.twobits.appkit.value.ItemFacts
+import com.twobits.appkit.value.ValueResearch
 import com.twobits.given.pro.GivenJobs
 import com.twobits.items.DonationCategory
 import com.twobits.items.FieldDef
 import com.twobits.items.ItemCondition
 import com.twobits.items.ItemReader
+import com.twobits.items.Money
 import com.twobits.items.PhotoFiles
 import com.twobits.items.ReadItem
 import com.twobits.items.ReadRequest
@@ -44,6 +47,7 @@ class GivenRepository
         private val dao: GivenDao,
         private val photos: PhotoFiles,
         private val ai: AiRouter,
+        private val resale: ValueResearch,
     ) {
         private val reader get() = ItemReader(ai.model(GivenJobs.ITEM_READ))
 
@@ -190,6 +194,19 @@ class GivenRepository
             decision: String,
         ) = dao.updateDeclutter(item.copy(decision = decision))
 
+        /**
+         * Checks what one decluttered thing resells for against sold and for-sale listings read in the
+         * hidden browser, as Shelf Snap's research does. Saves the value with the listings' summary and
+         * returns a line for the screen. The gift value for taxes stays on thrift prices.
+         */
+        suspend fun checkResale(item: DeclutterItem): String {
+            val condition = ItemCondition.fromWireId(item.condition)?.label.orEmpty()
+            val (sourced, note) = resale.lookUp(ItemFacts(description = "${item.name} ($condition condition)", searchWords = item.name))
+            if (sourced == null) return "No listings matched ${item.name}. ${note.take(NOTE_CHARS)}".trim()
+            dao.updateDeclutter(item.copy(sellsFor = sourced.value, sellsBasis = sourced.basis))
+            return "${item.name} sells for about ${Money.format(sourced.value)}: ${sourced.basis}."
+        }
+
         /** A kept or sold thing handed to Hoardr or Shelf Snap: it leaves the session. */
         suspend fun handedOff(item: DeclutterItem) = dao.updateDeclutter(item.copy(done = true))
 
@@ -269,6 +286,8 @@ class GivenRepository
         val fileAuthority: String get() = photos.authority
 
         companion object {
+            private const val NOTE_CHARS = 160
+
             private const val RECEIPT_TOKENS = 400
             private const val RECENT_MONTHS = 18L
             private val SELLS_FOR = FieldDef("sells_for", "what it sells for used online, in US dollars, as a number")

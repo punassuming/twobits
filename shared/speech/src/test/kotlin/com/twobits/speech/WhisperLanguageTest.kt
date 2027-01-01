@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

@@ -8,7 +8,7 @@ import com.shelfsnap.app.data.model.displayTitle
 import com.shelfsnap.app.data.remote.DraftItemResult
 import com.shelfsnap.app.data.repository.ItemRepository
 import com.shelfsnap.app.util.ApiKeyValidator
-import com.shelfsnap.app.util.PhotoCropper
+import com.twobits.items.crop.PhotoCropper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

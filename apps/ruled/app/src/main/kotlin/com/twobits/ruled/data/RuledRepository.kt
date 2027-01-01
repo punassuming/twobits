@@ -243,6 +243,16 @@ class RuledRepository(
         return id
     }
 
+    /** Reads the page again from a cropped photo, so a cut-off or cluttered shot can be framed. */
+    suspend fun recropPage(
+        pageId: Long,
+        croppedPath: String,
+    ) {
+        val page = dao.observePage(pageId).first() ?: return
+        dao.updatePage(page.copy(photoPath = croppedPath))
+        helpWithPage(pageId, page.courseId, File(croppedPath))
+    }
+
     private suspend fun helpWithPage(
         pageId: Long,
         courseId: Long,

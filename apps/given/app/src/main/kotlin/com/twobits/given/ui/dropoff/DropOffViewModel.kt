@@ -3,14 +3,23 @@ package com.twobits.given.ui.dropoff
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.barcode.BarcodeLookup
+import com.twobits.appkit.chat.ChatField
+import com.twobits.appkit.chat.ChatSubject
+import com.twobits.appkit.chat.FieldChange
+import com.twobits.appkit.chat.ItemChatSession
+import com.twobits.appkit.chat.ItemChatStore
+import com.twobits.appkit.chat.conditionChatField
 import com.twobits.given.data.DropOff
 import com.twobits.given.data.DropOffWithItems
 import com.twobits.given.data.GivenItem
 import com.twobits.given.data.GivenRepository
 import com.twobits.given.data.ReceiptFacts
+import com.twobits.given.pro.GivenJobs
+import com.twobits.items.DonationCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import javax.inject.Inject
 
 /** A receipt photo read and waiting for the person to attach it. */
@@ -39,6 +49,8 @@ data class DropOffState(
     val receipt: PendingReceipt? = null,
     /** Barcodes scanned this time, looked up and waiting to be added to the bag. */
     val scanned: List<ScannedCode> = emptyList(),
+    /** Photos taken or chosen and waiting to be read, so each can be cropped first. */
+    val photos: List<File> = emptyList(),
 )
 
 /** One scanned barcode: still looking up, found in a catalogue, or unknown. */
@@ -54,7 +66,26 @@ class DropOffViewModel
     constructor(
         private val repository: GivenRepository,
         private val barcodes: BarcodeLookup,
+        private val ai: AiRouter,
+        private val chatStore: ItemChatStore,
     ) : ViewModel() {
+        /** Tell me more for one item, as in Shelf Snap; made when the item's editor asks for it. */
+        fun chatFor(itemId: Long): ItemChatSession =
+            ItemChatSession(
+                scope = viewModelScope,
+                store = chatStore,
+                appName = "Given",
+                key = "given-item-$itemId",
+                adapter = { ai.agent(GivenJobs.ITEM_CHAT) },
+                subject = { currentItem(itemId)?.let(::chatSubject) },
+                apply = { changes -> currentItem(itemId)?.let { repository.updateItem(applyChat(it, changes)) } },
+            )
+
+        private fun currentItem(itemId: Long): GivenItem? =
+            mutableState.value.entry
+                ?.items
+                ?.firstOrNull { it.id == itemId }
+
         private val mutableState = MutableStateFlow(DropOffState())
         val state: StateFlow<DropOffState> = mutableState.asStateFlow()
         private var loadedId = -1L
@@ -96,22 +127,40 @@ class DropOffViewModel
 
         fun addPickedPhotos(uris: List<Uri>) {
             val files = uris.mapNotNull { repository.importPhoto(it) }
-            readPhotos(files)
+            mutableState.update { it.copy(photos = it.photos + files, message = null) }
         }
 
-        fun readPhotos(files: List<File>) {
+        fun addPhoto(file: File) = mutableState.update { it.copy(photos = it.photos + file, message = null) }
+
+        fun replacePhoto(
+            index: Int,
+            path: String,
+        ) = mutableState.update { state -> state.copy(photos = state.photos.mapIndexed { i, f -> if (i == index) File(path) else f }) }
+
+        fun removePhoto(index: Int) {
+            val removed = mutableState.value.photos.getOrNull(index) ?: return
+            repository.deletePhoto(removed)
+            mutableState.update { state -> state.copy(photos = state.photos.filterIndexed { i, _ -> i != index }) }
+        }
+
+        /** Reads the photos waiting in the strip; they leave it once read. */
+        fun readPhotos() {
             val id =
                 mutableState.value.entry
                     ?.dropOff
                     ?.id ?: return
-            if (files.isEmpty()) return
+            val files = mutableState.value.photos
+            if (files.isEmpty() || mutableState.value.reading) return
             val state = mutableState.value
             mutableState.update { it.copy(reading = true, message = null, needsKey = false) }
             viewModelScope.launch {
                 try {
                     val added = repository.readPhotos(id, files, state.bag, onePerPhoto = state.bagMode)
                     mutableState.update {
-                        it.copy(message = if (added == 0) "No items found in that photo. Add one by hand, or try a clearer photo." else null)
+                        it.copy(
+                            photos = it.photos - files.toSet(),
+                            message = if (added == 0) "No items found in those photos. Add one by hand, or try a clearer photo." else null,
+                        )
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -226,5 +275,57 @@ class DropOffViewModel
                 repository.deleteDropOff(id)
                 onDone()
             }
+        }
+    }
+
+/** A donated item as Tell me more sees it. */
+internal fun chatSubject(item: GivenItem): ChatSubject =
+    ChatSubject(
+        name = item.name,
+        fields =
+            listOf(
+                ChatField("name", "Name", item.name, "Short name, like 'Men's wool coat, size L'"),
+                ChatField(
+                    "category",
+                    "Kind",
+                    item.category,
+                    "Kind: " + DonationCategory.entries.joinToString { "${it.wireId} (${it.label})" },
+                    DonationCategory.entries.map { it.wireId },
+                ),
+                conditionChatField(item.condition),
+                ChatField("quantity", "How many", item.quantity.toString(), "How many, a whole number"),
+                ChatField("value_each", "Value of one", String.format(Locale.US, "%.2f", item.valueEach), "Thrift-store value of one, US dollars, a number"),
+            ),
+        context = "A donation; values are what a thrift store would charge for it. ${item.valueBasis}".trim(),
+    )
+
+/** [changes] from the chat written onto [item]; a number that doesn't read as one is left as it was. */
+internal fun applyChat(
+    item: GivenItem,
+    changes: List<FieldChange>,
+): GivenItem =
+    changes.fold(item) { out, change ->
+        when (change.key) {
+            "name" -> out.copy(name = change.after.ifBlank { out.name })
+            "category" -> out.copy(category = change.after)
+            "condition" -> out.copy(condition = change.after)
+            "quantity" ->
+                out.copy(
+                    quantity =
+                        change.after
+                            .filter(Char::isDigit)
+                            .toIntOrNull()
+                            ?.coerceAtLeast(1) ?: out.quantity,
+                )
+            "value_each" ->
+                out.copy(
+                    valueEach =
+                        change.after
+                            .replace("$", "")
+                            .trim()
+                            .toDoubleOrNull()
+                            ?.coerceAtLeast(0.0) ?: out.valueEach,
+                )
+            else -> out
         }
     }

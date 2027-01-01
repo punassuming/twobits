@@ -1,4 +1,4 @@
-package com.shelfsnap.app.util
+package com.twobits.items.crop
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -189,12 +189,21 @@ object PhotoCropper {
         if (isCroppedPath(path)) File(path).delete()
     }
 
-    private fun decodeUpright(path: String): Bitmap? {
+    /** The photo upright and at most [maxDim] on its long side, for showing it while cropping. */
+    fun uprightPreview(
+        path: String,
+        maxDim: Int = PREVIEW_DIM,
+    ): Bitmap? = runCatching { decodeUpright(path, maxDim) }.getOrNull()
+
+    private fun decodeUpright(
+        path: String,
+        maxDim: Int = MAX_DIM,
+    ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_DIM) sample *= 2
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
         val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
         val rotation = rotationOf(path)
         if (rotation == 0) return bitmap
@@ -215,6 +224,7 @@ object PhotoCropper {
 
     /** Crops stay sharp enough to read a model number off a label without filling memory. */
     private const val MAX_DIM = 4096
+    private const val PREVIEW_DIM = 2048
     private const val JPEG_QUALITY = 92
     private const val QUARTER_TURN = 90
     private const val HALF_TURN = 180

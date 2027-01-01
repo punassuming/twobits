@@ -74,4 +74,5 @@ tasks.register("sharedUnitTest") {
     dependsOn(gradle.includedBuild("shared").task(":items:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":app-kit:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":speech:testDebugUnitTest"))
 }

@@ -75,6 +75,14 @@ class SnapViewModel
             mutable.update { it.copy(photos = it.photos + files, batch = null) }
         }
 
+        /** A photo cropped in the strip; the read starts over with the new frame. */
+        fun replacePhoto(
+            index: Int,
+            path: String,
+        ) = mutable.update { state -> state.copy(photos = state.photos.mapIndexed { i, f -> if (i == index) File(path) else f }, batch = null) }
+
+        fun removePhoto(index: Int) = mutable.update { state -> state.copy(photos = state.photos.filterIndexed { i, _ -> i != index }, batch = null) }
+
         fun clearPhotos() = mutable.update { it.copy(photos = emptyList(), batch = null, kept = emptySet()) }
 
         fun read() {

@@ -11,9 +11,17 @@
 * check the plan before it's saved, tap a line to fix its date, and add it to any calendar
 * the next exam spaces your flashcard reviews
 
+**Transcribe on this phone** — no key, and the audio never leaves:
+* download a speech model in Settings: Whisper Tiny, Base, Small or Medium, or NVIDIA's Parakeet
+* the same models and method as Scrybe, with voice detection so silence isn't turned into words
+* classes are heard in the phone's language on a multilingual model
+
+**Crop a page** — tap a homework page's photo to crop it, and the page is read again from the new frame
+
 **AI your way** — Pro, your own key, or the phone:
 * Ruled Pro transcribes classes and writes notes within a monthly allowance, with no key to set up
-* or your own OpenAI key for transcribing, and OpenAI, Anthropic, Google or a free on-phone model for notes, quizzes and help
+* or your own key: OpenAI for transcribing, and OpenAI, Anthropic or Google for notes, quizzes and help
+* or the phone: a free model for notes and help, and a speech model for transcribing
 * AI settings pick where each job runs
 
 **Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour

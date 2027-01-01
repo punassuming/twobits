@@ -129,7 +129,7 @@ fun HoardrNavigation(
             ScanScreen(typeId = type, onBack = { nav.popBackStack() }, onPhotoInstead = { nav.navigate(Routes.snap(type)) })
         }
         composable(Routes.ITEM, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-            ItemScreen(itemId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
+            ItemScreen(itemId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) })
         }
         composable(Routes.TYPES) {
             TypesScreen(

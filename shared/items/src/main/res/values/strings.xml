@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crop_close">Close</string>
+    <string name="crop_photo_n">Crop photo %1$d</string>
+    <string name="crop_done">Done</string>
+    <string name="crop_free">Free</string>
+    <string name="crop_square">Square</string>
+    <string name="crop_reset">Full photo</string>
+    <string name="crop_failed">Couldn\'t crop that photo. Try again.</string>
+    <string name="crop_hint">Drag the corners to frame the item.</string>
+    <string name="crop_tap_hint">tap a photo to crop</string>
+    <string name="crop_tap_hint_full">Tap a photo to crop it.</string>
+    <string name="crop_remove_n">Remove photo %1$d</string>
+</resources>

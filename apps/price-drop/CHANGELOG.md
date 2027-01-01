@@ -9,6 +9,7 @@
 * Under the hood: the shared AI client can send extra request headers, which the newer apps use for Pro; nothing changes here
 * Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
 * Under the hood: fixes in the shared app kit that the newer apps use; nothing changes here
+* Under the hood: the shared agent loop can also run on models without tool calling, which the newer apps use; nothing changes here
 
 ### Fixes
 

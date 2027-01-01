@@ -20,7 +20,8 @@ pluginManagement {
 val sherpaBootstrapVersion = "1.13.0"
 val sherpaBootstrapGroup = "com.k2fsa"
 val sherpaBootstrapArtifact = "sherpa-onnx-android"
-val localMavenDir = settingsDir.resolve(".gradle/local-maven")
+// At the repo root, so the shared build (its :speech module) resolves the same AAR.
+val localMavenDir = settingsDir.resolve("../../.gradle/local-maven")
 val sherpaAarDir =
     localMavenDir.resolve(
         "${sherpaBootstrapGroup.replace('.', '/')}/$sherpaBootstrapArtifact/$sherpaBootstrapVersion",
@@ -57,7 +58,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = settingsDir.resolve(".gradle/local-maven").toPath().toUri() }
+        maven { url = localMavenDir.toPath().toUri() }
     }
     versionCatalogs {
         create("libs") {
@@ -80,6 +81,7 @@ includeBuild("../../shared") {
         substitute(module("com.twobits.core:debug-log-ui")).using(project(":debug-log-ui"))
         substitute(module("com.twobits.core:pro")).using(project(":pro"))
         substitute(module("com.twobits.core:agent")).using(project(":agent"))
+        substitute(module("com.twobits.core:speech")).using(project(":speech"))
     }
 }
 

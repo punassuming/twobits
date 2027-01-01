@@ -147,6 +147,7 @@ dependencies {
     implementation("com.twobits.core:design")
     implementation("com.twobits.core:secure-store")
     implementation("com.twobits.core:items")
+    implementation("com.twobits.core:speech")
     implementation("com.twobits.core:app-kit")
     implementation("com.twobits.core:billing")
     implementation("com.twobits.core:pro")

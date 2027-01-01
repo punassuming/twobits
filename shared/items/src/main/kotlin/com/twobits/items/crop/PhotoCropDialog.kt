@@ -1,6 +1,7 @@
-package com.shelfsnap.app.ui.crop
+package com.twobits.items.crop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,14 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import com.shelfsnap.app.R
-import com.shelfsnap.app.util.CropHandle
-import com.shelfsnap.app.util.CropRect
-import com.shelfsnap.app.util.PhotoCropper
-import com.shelfsnap.app.util.centredSquare
-import com.shelfsnap.app.util.dragged
-import com.shelfsnap.app.util.originalPathOf
+import com.twobits.items.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +75,9 @@ fun PhotoCropDialog(
     val source = remember(path) { originalPathOf(path).takeIf { File(it).exists() } ?: path }
     val size by produceState<Pair<Int, Int>?>(null, source) {
         value = withContext(Dispatchers.IO) { PhotoCropper.uprightSize(source) }
+    }
+    val preview by produceState<ImageBitmap?>(null, source) {
+        value = withContext(Dispatchers.IO) { PhotoCropper.uprightPreview(source)?.asImageBitmap() }
     }
     var crop by remember(path) { mutableStateOf(CropRect.FULL) }
     var square by remember(path) { mutableStateOf(false) }
@@ -116,7 +115,7 @@ fun PhotoCropDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.crop_close), tint = Color.White)
                 }
                 Text(
                     text = stringResource(R.string.crop_photo_n, photoNumber),
@@ -145,12 +144,14 @@ fun PhotoCropDialog(
                 val shownH = if (boxW / boxH > aspect) boxH else boxW / aspect
                 val originX = (boxW - shownW) / 2f
                 val originY = (boxH - shownH) / 2f
-                AsyncImage(
-                    model = File(source),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                preview?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 if (size != null) {
                     val handleReach = with(density) { 36.dp.toPx() }
                     var active by remember { mutableStateOf<CropHandle?>(null) }

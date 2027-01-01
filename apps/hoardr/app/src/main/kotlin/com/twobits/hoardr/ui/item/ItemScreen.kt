@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,10 +39,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -51,17 +50,31 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
+import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.appkit.app.TwoBitsApps
+import com.twobits.appkit.app.sendToApp
+import com.twobits.appkit.chat.ChatField
+import com.twobits.appkit.chat.ChatSubject
+import com.twobits.appkit.chat.FieldChange
+import com.twobits.appkit.chat.ItemChatSession
+import com.twobits.appkit.chat.ItemChatStore
+import com.twobits.appkit.chat.conditionChatField
+import com.twobits.appkit.chat.toChatField
+import com.twobits.appkit.ui.ItemChatDialog
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.data.ValuePoint
+import com.twobits.hoardr.domain.encodeFields
 import com.twobits.hoardr.domain.fields
 import com.twobits.hoardr.domain.photos
 import com.twobits.hoardr.domain.valueSources
+import com.twobits.hoardr.domain.withPhotoAt
+import com.twobits.hoardr.pro.HoardrJobs
 import com.twobits.items.ItemCondition
 import com.twobits.items.ItemType
 import com.twobits.items.Money
+import com.twobits.items.crop.PhotoStrip
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -88,8 +101,13 @@ class ItemViewModel
     @Inject
     constructor(
         private val repository: HoardrRepository,
+        private val ai: AiRouter,
+        private val chatStore: ItemChatStore,
     ) : ViewModel() {
         private val id = MutableStateFlow(-1L)
+
+        /** Tell me more for the open item, as in Shelf Snap. */
+        val chat = MutableStateFlow<ItemChatSession?>(null)
         val refreshing = MutableStateFlow(false)
         val message = MutableStateFlow<String?>(null)
 
@@ -103,7 +121,18 @@ class ItemViewModel
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), ItemState())
 
         fun load(itemId: Long) {
+            if (id.value == itemId) return
             id.value = itemId
+            chat.value =
+                ItemChatSession(
+                    scope = viewModelScope,
+                    store = chatStore,
+                    appName = "Hoardr",
+                    key = "hoardr-item-$itemId",
+                    adapter = { ai.agent(HoardrJobs.ITEM_CHAT) },
+                    subject = { state.value.item?.let { chatSubject(it, state.value.type) } },
+                    apply = { changes -> state.value.item?.let { repository.updateItem(applyChat(it, changes)) } },
+                )
         }
 
         fun update(change: (HoardItem) -> HoardItem) {
@@ -182,6 +211,7 @@ class ItemViewModel
 fun ItemScreen(
     itemId: Long,
     onBack: () -> Unit,
+    onOpenAiSettings: () -> Unit = {},
     viewModel: ItemViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(itemId) { viewModel.load(itemId) }
@@ -197,12 +227,32 @@ fun ItemScreen(
     val uriHandler = LocalUriHandler.current
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val item = state.item
+    var chatting by rememberSaveable { mutableStateOf(false) }
+    val chat by viewModel.chat.collectAsStateWithLifecycle()
+    chat?.takeIf { chatting && item != null }?.let { session ->
+        val chatState by session.state.collectAsStateWithLifecycle()
+        ItemChatDialog(
+            itemName = item?.name.orEmpty(),
+            state = chatState,
+            onSend = session::send,
+            onUndo = session::undo,
+            onClear = session::clear,
+            onOpenSettings = {
+                chatting = false
+                onOpenAiSettings()
+            },
+            onDismiss = { chatting = false },
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(item?.name.orEmpty()) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
-                actions = { IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete item") } },
+                actions = {
+                    IconButton(onClick = { chatting = true }) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tell me more") }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete item") }
+                },
             )
         },
     ) { padding ->
@@ -216,11 +266,11 @@ fun ItemScreen(
             val photos = item.photos()
             if (photos.isNotEmpty()) {
                 item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        photos.forEach { path ->
-                            AsyncImage(model = File(path), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
-                        }
-                    }
+                    PhotoStrip(
+                        paths = photos,
+                        onCropped = { index, path -> viewModel.update { it.withPhotoAt(index, path) } },
+                        thumbSize = 140.dp,
+                    )
                 }
             }
             item { Text("${state.type?.name ?: item.typeId} · ${photos.size} photos", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
@@ -260,7 +310,7 @@ fun ItemScreen(
                         message = message,
                         onRefresh = viewModel::refreshValue,
                         onAlert = { settingAlert = true },
-                        onSell = { sellWithShelfSnap(context, item, viewModel.photoUris(context)) },
+                        onSell = { sendToApp(context, TwoBitsApps.SHELF_SNAP, item.name, viewModel.photoUris(context)) },
                     )
                 }
                 val sources = item.valueSources()
@@ -442,37 +492,6 @@ private fun AlertAmountDialog(
     )
 }
 
-/** Hands the item to Shelf Snap to list it for sale, or opens Shelf Snap's store page when it isn't installed. */
-internal fun sellWithShelfSnap(
-    context: android.content.Context,
-    item: HoardItem,
-    photos: List<android.net.Uri>,
-) {
-    val intent =
-        android.content
-            .Intent(if (photos.size > 1) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND)
-            .setPackage(SHELF_SNAP_PACKAGE)
-            .setType("image/jpeg")
-            .putExtra(android.content.Intent.EXTRA_SUBJECT, item.name)
-            .putExtra(android.content.Intent.EXTRA_TEXT, item.name)
-            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    if (photos.size > 1) {
-        intent.putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(photos))
-    } else {
-        photos.firstOrNull()?.let { intent.putExtra(android.content.Intent.EXTRA_STREAM, it) }
-    }
-    val opened = runCatching { context.startActivity(intent) }.isSuccess
-    if (!opened) {
-        runCatching {
-            context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$SHELF_SNAP_PACKAGE")),
-            )
-        }
-    }
-}
-
-private const val SHELF_SNAP_PACKAGE = "com.shelfsnap.app"
-
 @Composable
 private fun EditDialog(
     label: String,
@@ -498,4 +517,43 @@ private fun EditDialog(
         confirmButton = { Button(onClick = { onSave(text.trim()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The item as Tell me more sees it: its name, its type's fields, condition, location and notes. */
+internal fun chatSubject(
+    item: HoardItem,
+    type: ItemType?,
+): ChatSubject {
+    val fields = item.fields()
+    return ChatSubject(
+        name = item.name,
+        fields =
+            listOf(ChatField("name", "Name", item.name, "Short name, like 'Pyrex 443 mixing bowl, Primary yellow'")) +
+                type?.fields.orEmpty().map { it.toChatField(fields[it.key].orEmpty()) } +
+                listOf(
+                    conditionChatField(item.condition),
+                    ChatField("location", "Location", item.location, "Where it is kept"),
+                    ChatField("notes", "Notes", item.notes, "Free notes; add to what's there"),
+                ),
+        context = "Type: ${type?.name ?: item.typeId}",
+    )
+}
+
+/** [changes] from the chat written onto [item]. */
+internal fun applyChat(
+    item: HoardItem,
+    changes: List<FieldChange>,
+): HoardItem {
+    var out = item
+    val fields = item.fields().toMutableMap()
+    changes.forEach { change ->
+        when (change.key) {
+            "name" -> out = out.copy(name = change.after.ifBlank { out.name })
+            "condition" -> out = out.copy(condition = change.after)
+            "location" -> out = out.copy(location = change.after)
+            "notes" -> out = out.copy(notes = change.after)
+            else -> fields[change.key] = change.after
+        }
+    }
+    return out.copy(fieldsJson = encodeFields(fields))
 }

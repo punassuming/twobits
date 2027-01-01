@@ -7,13 +7,23 @@
 **AI your way** — Pro, your own key, or the phone:
 * Hoardr Pro runs the AI for you within a monthly allowance, with no key to set up
 * or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
-* AI settings pick where each job runs: reading photos, looking up values, drafting types
+* AI settings pick where each job runs: reading photos, looking up values, drafting types, item chat
+* the phone's model sees every photo of an item as one grid, not only the first
 
 **Values from listings** — with the listings shown:
 * the app's browser reads sold and for-sale listings on eBay and Mercari
-* the AI only picks which listings are the same item; the value is worked out from their prices
+* a research agent, as in Shelf Snap, judges which listings are the same item and can search again with other words, like the model number
+* the value is worked out from the picked listings' prices; the AI never gives the number
+* it runs on Pro, your own key with any of the three, or the phone
 * each value shows its range, its listings, and how it changed since the first check
 * alert me when a listing-based value passes an amount, checked about weekly while the app is open; tap the alert to open the item
+
+**Tell me more** — chat about an item, as in Shelf Snap:
+* say what you know, like the year, the pressing or a chip on the lid, and it goes into the right fields
+* ask a question and nothing changes
+* every change is listed with Undo, and the chat is kept with the item
+
+**Crop before reading** — tap a photo on the snap screen or an item to crop it, so a label or a model number is framed before the AI reads it
 
 **Barcode scanning** — hold up case after case:
 * music, books and other barcodes looked up in MusicBrainz, Open Library and UPCitemdb

@@ -39,6 +39,7 @@ includeBuild("../../shared") {
         substitute(module("com.twobits.core:web-research")).using(project(":web-research"))
         substitute(module("com.twobits.core:pro")).using(project(":pro"))
         substitute(module("com.twobits.core:agent")).using(project(":agent"))
+        substitute(module("com.twobits.core:items")).using(project(":items"))
     }
 }
 

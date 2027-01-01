@@ -1,11 +1,11 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
-import dev.scrybe.core.model.SpeechEngineKind
+import com.twobits.core.localmodels.SpeechEngineKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,7 +17,7 @@ import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
-internal class LocalTranscriptionTimeoutException(
+class LocalTranscriptionTimeoutException(
     timeoutMs: Long,
 ) : RuntimeException(
         "Local Whisper decode timed out after ${timeoutMs / 1_000}s and was abandoned " +
@@ -28,7 +28,7 @@ internal class LocalTranscriptionTimeoutException(
  * Runs one on-device speech model through sherpa-onnx's offline recognizer: a Whisper model, or
  * a Parakeet (NeMo transducer) model when [engine] says so.
  */
-internal class WhisperEngine(
+class WhisperEngine(
     modelDir: File,
     filePrefix: String = "tiny",
     /** A Whisper language code, or "" to let a multilingual model detect it. See [WhisperLanguage]. Parakeet ignores it. */

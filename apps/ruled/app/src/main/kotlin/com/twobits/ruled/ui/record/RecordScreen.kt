@@ -135,7 +135,7 @@ fun RecordScreen(
                 }
             }
             Text(
-                "When you stop, the recording is transcribed with your OpenAI key and notes are written with the AI you picked in Settings.",
+                "When you stop, the recording is transcribed and notes are written with the AI you picked in Settings: Pro, your key, or this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

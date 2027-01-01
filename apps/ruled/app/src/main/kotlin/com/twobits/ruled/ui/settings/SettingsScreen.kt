@@ -52,11 +52,13 @@ fun SettingsScreen(
             item {
                 Text("Transcribing", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Recordings are transcribed by Ruled Pro or with an OpenAI key, whichever AI writes the notes. An OpenAI key saved in another " +
-                        "TwoBits app is used here too. Audio is sent only to be transcribed, and the recording stays on this phone.",
+                    "Recordings are transcribed by Ruled Pro, with an OpenAI key, or by a speech model on this phone, whichever AI settings " +
+                        "picks. An OpenAI key saved in another TwoBits app is used here too. In the cloud, audio is sent only to be transcribed, " +
+                        "and the recording stays on this phone.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            item { SpeechModelsSection() }
             item {
                 Text("Who Ruled is for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(

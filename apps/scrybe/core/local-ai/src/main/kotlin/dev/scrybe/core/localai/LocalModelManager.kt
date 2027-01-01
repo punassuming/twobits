@@ -10,6 +10,7 @@ import com.twobits.localai.LlmDownloadSource
 import com.twobits.localai.LlmModelDownloadCoordinator
 import com.twobits.localai.ModelDownloadDiagnostics
 import com.twobits.localai.ModelDownloader
+import com.twobits.speech.SpeechModelFiles
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.model.LocalEmbeddingModel
@@ -23,9 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -104,10 +102,7 @@ class LocalModelManager
             _embeddingStates.value = LocalEmbeddingModel.entries.associateWith { resolveEmbeddingState(it) }
         }
 
-        fun whisperModelDir(model: LocalWhisperModel): File? {
-            val dir = File(modelsDir, model.dirName)
-            return if (dir.exists() && dir.isDirectory) dir else null
-        }
+        fun whisperModelDir(model: LocalWhisperModel): File? = SpeechModelFiles.dir(modelsDir, model)
 
         fun activeWhisperDir(): Pair<File, LocalWhisperModel>? {
             val selected = _selectedWhisperModel.value
@@ -198,47 +193,12 @@ class LocalModelManager
             }
         }
 
-        /**
-         * Extracted to a temporary sibling directory and only moved into place with an atomic
-         * rename on full success — model.dirName itself must never exist in a half-written
-         * state, since resolveWhisperState() only checks dir.exists() and would otherwise report
-         * an interrupted extraction as "Ready." A plain try/catch(Exception) around extraction
-         * straight into dirName can't guarantee that: OutOfMemoryError (a real risk unpacking a
-         * multi-GB Whisper Medium archive) is an Error, not an Exception, so it skips that catch
-         * entirely, and a hard process kill runs neither catch nor finally block at all — only
-         * "extraction never touches the real name until it's fully done" is safe against every
-         * one of those. tempDir is cleaned up in the finally below regardless of how extraction
-         * ends, including the now-empty husk left behind after a successful rename. Shared by
-         * [downloadWhisper] and [importWhisper] — identical once the archive is on disk,
-         * regardless of how it got there.
-         */
+        /** Unpacks a downloaded or imported archive into place; see [SpeechModelFiles.install]. */
         private fun extractAndInstallWhisperArchive(
             model: LocalWhisperModel,
             archiveFile: File,
-        ) {
-            val tempDir = File(modelsDir, ".tmp-${model.dirName}")
-            try {
-                tempDir.deleteRecursively()
-                extractTarBz2(archiveFile, tempDir)
-                val extractedDir = File(tempDir, model.dirName)
-                if (!extractedDir.isDirectory) {
-                    throw IOException("Archive ${model.archiveName} didn't produce the expected ${model.dirName} directory")
-                }
-                val finalDir = File(modelsDir, model.dirName)
-                finalDir.deleteRecursively()
-                if (!extractedDir.renameTo(finalDir)) {
-                    throw IOException("Couldn't finalize Whisper model install (rename failed)")
-                }
-            } finally {
-                tempDir.deleteRecursively()
-                // The archive is scratch space either way once extraction has been attempted —
-                // on success its contents are already on disk under dirName, and on failure
-                // nothing downstream needs it either.
-                archiveFile.delete()
-            }
-        }
+        ) = SpeechModelFiles.install(modelsDir, model, archiveFile)
 
-        /** An installed embedding model's file, the default one first. */
         fun activeEmbeddingModel(): Pair<File, LocalEmbeddingModel>? =
             LocalEmbeddingModel.entries
                 .sortedBy { if (it == LocalEmbeddingModel.default) 0 else 1 }
@@ -386,7 +346,7 @@ class LocalModelManager
                         try {
                             ModelDownloader.downloadFile(okHttpClient, SPEAKER_SEGMENTATION_URL, archive, SPEAKER_SEGMENTATION_SHA256) { }
                             tempDir.deleteRecursively()
-                            extractTarBz2(archive, tempDir)
+                            SpeechModelFiles.extractTarBz2(archive, tempDir)
                             val model =
                                 tempDir.walkTopDown().firstOrNull { it.isFile && it.name == "model.onnx" }
                                     ?: throw IOException("The speaker segmentation archive had no model.onnx")
@@ -505,51 +465,6 @@ class LocalModelManager
             state: LocalModelState,
         ) {
             _whisperStates.value = _whisperStates.value + (model to state)
-        }
-
-        private fun extractTarBz2(
-            archive: File,
-            destDir: File,
-        ) {
-            val root = destDir.canonicalFile
-            BZip2CompressorInputStream(archive.inputStream().buffered()).use { bz2 ->
-                TarArchiveInputStream(bz2).use { tar ->
-                    var entry = tar.nextEntry
-                    while (entry != null) {
-                        val outFile = safeEntryFile(root, entry)
-                        if (entry.isDirectory) {
-                            outFile.mkdirs()
-                        } else {
-                            outFile.parentFile?.mkdirs()
-                            outFile.outputStream().use { tar.copyTo(it) }
-                        }
-                        entry = tar.nextEntry
-                    }
-                }
-            }
-        }
-
-        /**
-         * Resolves where an archive entry may be written, refusing anything that would land outside
-         * [root] (a "../" or absolute name) and any entry that isn't a plain file or folder. The
-         * sherpa-onnx archives hold only files and folders, so a link or device entry means the
-         * archive isn't one of them. A user-imported file or a tampered download could otherwise
-         * write anywhere the app can.
-         */
-        private fun safeEntryFile(
-            root: File,
-            entry: TarArchiveEntry,
-        ): File {
-            val special =
-                entry.isSymbolicLink || entry.isLink || entry.isCharacterDevice || entry.isBlockDevice || entry.isFIFO
-            if (special) {
-                throw IOException("Archive entry ${entry.name} isn't a plain file or folder")
-            }
-            val outFile = File(root, entry.name).canonicalFile
-            if ((outFile == root && !entry.isDirectory) || !outFile.toPath().startsWith(root.toPath())) {
-                throw IOException("Archive entry ${entry.name} points outside the model folder")
-            }
-            return outFile
         }
 
         private companion object {

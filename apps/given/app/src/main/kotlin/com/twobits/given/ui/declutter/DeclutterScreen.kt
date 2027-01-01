@@ -1,8 +1,6 @@
 package com.twobits.given.ui.declutter
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.appkit.app.TwoBitsApps
+import com.twobits.appkit.app.sendToApp
 import com.twobits.appkit.ui.rememberTakePicture
 import com.twobits.given.data.Decision
 import com.twobits.given.data.DeclutterItem
@@ -74,6 +74,9 @@ class DeclutterViewModel
         val reading = MutableStateFlow(false)
         val message = MutableStateFlow<String?>(null)
         val needsAi = MutableStateFlow(false)
+
+        /** The thing whose resale listings are being checked, if any. */
+        val checking = MutableStateFlow<Long?>(null)
         private val decided = ArrayDeque<Long>()
         val fileAuthority: String get() = repository.fileAuthority
 
@@ -127,6 +130,30 @@ class DeclutterViewModel
 
         fun handedOff(item: DeclutterItem) = viewModelScope.launch { repository.handedOff(item) }
 
+        /** Checks sold listings for what [item] resells for; the gift value stays on thrift prices. */
+        fun checkResale(item: DeclutterItem) {
+            if (checking.value != null) return
+            checking.value = item.id
+            message.value = null
+            needsAi.value = false
+            viewModelScope.launch {
+                try {
+                    message.value = repository.checkResale(item)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: NoAiSourceException) {
+                    needsAi.value = true
+                    message.value = e.message
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") e: Exception,
+                ) {
+                    message.value = "Couldn't check listings: ${e.message ?: e.javaClass.simpleName}"
+                } finally {
+                    checking.value = null
+                }
+            }
+        }
+
         /** Ends the session: anything not decided or not sent yet is dropped, with its photo. */
         fun endSession(onDone: () -> Unit) =
             viewModelScope.launch {
@@ -148,6 +175,7 @@ fun DeclutterScreen(
     val reading by viewModel.reading.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val needsAi by viewModel.needsAi.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var session by rememberSaveable { mutableStateOf("") }
     var finishing by rememberSaveable { mutableStateOf(false) }
@@ -223,7 +251,7 @@ fun DeclutterScreen(
                 }
             } else {
                 current?.let { thing ->
-                    item { ThingCard(thing) }
+                    item { ThingCard(thing, checking = checking == thing.id, onCheckResale = { viewModel.checkResale(thing) }) }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(onClick = { viewModel.decide(thing, Decision.KEEP) }, modifier = Modifier.weight(1f)) { Text("Keep") }
@@ -277,7 +305,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.handOffSection(
 }
 
 @Composable
-private fun ThingCard(thing: DeclutterItem) {
+private fun ThingCard(
+    thing: DeclutterItem,
+    checking: Boolean,
+    onCheckResale: () -> Unit,
+) {
     Card {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (thing.photo.isNotBlank()) {
@@ -291,12 +323,22 @@ private fun ThingCard(thing: DeclutterItem) {
             Text(thing.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text((ItemCondition.fromWireId(thing.condition) ?: ItemCondition.GOOD).label + " condition", style = MaterialTheme.typography.bodySmall)
             Text(if (thing.sellsFor > 0) "Sells for about ${Money.format(thing.sellsFor)}" else "Sells for: no estimate", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                thing.sellsBasis.ifBlank { "An AI estimate from the photo." },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (checking) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (thing.sellsBasis.isBlank()) {
+                TextButton(onClick = onCheckResale, contentPadding = PaddingValues(0.dp)) { Text("Check sold listings") }
+            }
             Text("Gift value about ${Money.format(thing.giftValue)}", style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
-/** Hands one thing's photo and name to Hoardr or Shelf Snap, or opens its store page when it isn't installed. */
+/** Hands one thing's photo and name to Hoardr or Shelf Snap; the store page opens when it isn't installed. */
 private fun sendTo(
     context: Context,
     app: String,
@@ -304,23 +346,10 @@ private fun sendTo(
     authority: String,
     onSent: () -> Unit,
 ) {
-    val send =
-        Intent(Intent.ACTION_SEND)
-            .setPackage(app)
-            .setType("image/jpeg")
-            .putExtra(Intent.EXTRA_SUBJECT, thing.name)
-            .putExtra(Intent.EXTRA_TEXT, thing.name)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val photo = thing.photo.takeIf { it.isNotBlank() && File(it).isFile } ?: return
-    send.putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, authority, File(photo)))
-    val opened = runCatching { context.startActivity(send) }.isSuccess
-    if (opened) {
-        onSent()
-    } else {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$app"))) }
-    }
+    if (sendToApp(context, app, thing.name, listOf(FileProvider.getUriForFile(context, authority, File(photo))))) onSent()
 }
 
-private const val HOARDR = "com.twobits.hoardr"
-private const val SHELF_SNAP = "com.shelfsnap.app"
+private const val HOARDR = TwoBitsApps.HOARDR
+private const val SHELF_SNAP = TwoBitsApps.SHELF_SNAP
 private const val PHOTO_RATIO = 4f / 3f

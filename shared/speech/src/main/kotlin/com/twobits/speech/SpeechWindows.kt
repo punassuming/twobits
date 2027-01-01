@@ -1,9 +1,9 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import kotlin.math.roundToInt
 
 /** A run of samples, [start] inclusive and [end] exclusive. */
-internal data class SampleSpan(
+data class SampleSpan(
     val start: Int,
     val end: Int,
 ) {
@@ -19,7 +19,7 @@ internal data class SampleSpan(
  * so the grouping is unit-tested without any native code. `scripts/local-models/check_vad.py`
  * runs the same steps in Python against real recordings.
  */
-internal object SpeechWindows {
+object SpeechWindows {
     /** Under sherpa-onnx's ~29.5 s Whisper cutoff; see WhisperEngine's CHUNK_SECONDS. */
     const val MAX_WINDOW_SECONDS = 28
 

@@ -7,7 +7,17 @@
 **AI your way** — Pro, your own key, or the phone:
 * Given Pro reads donation photos and receipts for you within a monthly allowance, with no key to set up
 * or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
-* AI settings pick where each job runs: reading donations, reading receipts
+* AI settings pick where each job runs: reading donations, reading receipts, item chat, resale checks
+
+**Tell me more** — chat about an item, as in Shelf Snap:
+* open an item and say what you know; its name, kind, condition, count and value are filled in
+* every change is listed with Undo
+
+**Crop before reading** — photos wait in a row under the bag:
+* tap one to crop it, or remove it
+* then read them all at once
+
+**Check sold listings** — while decluttering, check what a thing resells for against sold and for-sale listings read in the app's browser, with the listings' summary; the gift value stays on thrift prices
 
 **Barcode scanning** — scan books, CDs, DVDs and games one after another into the current bag:
 * each is looked up in MusicBrainz, Open Library or UPCitemdb

@@ -12,11 +12,15 @@ import com.twobits.core.pro.UsageCounterPolicy
 object GivenJobs {
     const val ITEM_READ = "item-read"
     const val RECEIPT_READ = "receipt-read"
+    const val ITEM_CHAT = "item-chat"
+    const val SELL_VALUE = "sell-value"
 
     val all =
         listOf(
             AiJob(ITEM_READ, "Read donations", "Names what's in a photo of your donations, or a scanned list, with thrift-store values.", usesImages = true),
             AiJob(RECEIPT_READ, "Read receipts", "Reads the charity, date and items off a donation receipt for you to check.", usesImages = true),
+            AiJob(ITEM_CHAT, "Item chat", "Writes what you tell it about a donated item into its name, kind, condition and value, with undo."),
+            AiJob(SELL_VALUE, "Check what it sells for", "While decluttering, reads sold listings on the web to show what an item resells for, with the listings it used."),
         )
 }
 
@@ -27,6 +31,8 @@ object GivenJobs {
 object GivenPlan {
     const val PHOTO_READS = 150
     const val RECEIPT_READS = 60
+    const val CHAT_MESSAGES = 100
+    const val SELL_CHECKS = 40
 
     val plan =
         AppPlan(
@@ -53,6 +59,18 @@ object GivenPlan {
                         label = "Receipt reads",
                         usageCounter = UsageCounterPolicy(RECEIPT_READS, "receipts"),
                         defaultManagedModel = "gpt-6.1-terra",
+                    ),
+                    ManagedFeaturePolicy(
+                        opKey = "given.item-chat",
+                        label = "Item chat messages",
+                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES, "messages"),
+                        defaultManagedModel = "gpt-6-luna",
+                    ),
+                    ManagedFeaturePolicy(
+                        opKey = "given.sell-value",
+                        label = "Resale checks",
+                        usageCounter = UsageCounterPolicy(SELL_CHECKS, "checks"),
+                        defaultManagedModel = "gpt-6-luna",
                     ),
                 ),
         )

@@ -20,7 +20,7 @@ object RuledJobs {
 
     val all =
         listOf(
-            AiJob(TRANSCRIBE, "Transcribe classes", "Turns each five-minute piece of a recording into text. Needs Pro or an OpenAI key.", onDevice = false),
+            AiJob(TRANSCRIBE, "Transcribe classes", "Turns each five-minute piece of a recording into text: with Pro, an OpenAI key, or a speech model on this phone."),
             AiJob(NOTES, "Write notes", "Writes a lecture's notes and flashcards from its transcript."),
             AiJob(QUIZ, "Make quizzes", "Writes practice questions from a lecture's notes."),
             AiJob(CARDS, "Make flashcards", "Turns a passage you pick into flashcards."),
@@ -104,7 +104,7 @@ object RuledPlan {
                     "Record the class, not notes" to "Tap Record when class starts. Ruled keeps going with the screen off, and writes the notes after.",
                     "Your syllabus, planned" to "Photograph the syllabus and Ruled lays out every class, exam and due date, and files each recording under its lecture.",
                     "Study what's next" to "Flashcards and quizzes come from your lectures, spaced to finish before your exam.",
-                    "Pick your AI" to "Use Ruled Pro, or your own OpenAI key for transcribing. Notes can also use Anthropic, Google or a free model on this phone.",
+                    "Pick your AI" to "Use Ruled Pro, your own key, or free models on this phone for both transcribing and notes.",
                 ),
             crashCause = "on-device AI",
         )

@@ -41,6 +41,14 @@ class ValueLookup(
     ): Pair<SourcedValue?, String> {
         val found = listings.search(item.searchWords, markets)
         if (found.listings.isEmpty()) return null to "No listings found. ${found.notes.joinToString("; ")}"
+        return pick(item, found)
+    }
+
+    /** One AI pass over listings already found: which are the same item, and the value from them. */
+    suspend fun pick(
+        item: ItemFacts,
+        found: ListingSearch,
+    ): Pair<SourcedValue?, String> {
         val reply = model.complete(INSTRUCTIONS, prompt(item, found.listings), emptyList(), MAX_TOKENS)
         val matched = parseMatches(reply).mapNotNull { found.listings.getOrNull(it - 1) }
         return value(matched, clock()) to found.notes.joinToString("; ")

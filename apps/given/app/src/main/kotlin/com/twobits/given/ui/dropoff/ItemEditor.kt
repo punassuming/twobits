@@ -35,6 +35,7 @@ internal fun ItemEditor(
     onSave: (GivenItem) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    onChat: (() -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf(item.name) }
     var category by remember { mutableStateOf(DonationCategory.fromWireId(item.category)) }
@@ -47,6 +48,9 @@ internal fun ItemEditor(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                if (onChat != null) {
+                    TextButton(onClick = onChat) { Text("Tell me more: say what you know and the details fill in") }
+                }
                 Text("Condition", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ItemCondition.entries.forEach { option ->

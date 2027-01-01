@@ -46,6 +46,7 @@ dependencies {
 
     // Downloaded to .gradle/local-maven/ in settings.gradle.kts (library modules
     // cannot use direct local .aar file deps per AGP restriction).
+    implementation("com.twobits.core:speech")
     implementation("com.k2fsa:sherpa-onnx-android:1.13.0")
     implementation(libs.commons.compress)
     implementation(libs.okhttp)

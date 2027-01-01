@@ -13,6 +13,7 @@
 
 * Under the hood: the shared AI client can send extra request headers, which the newer apps use for Pro; nothing changes here
 * Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
+* Under the hood: photo cropping moved to a shared module that Hoardr, Given and Ruled also use; nothing changes here
 
 ### Fixes
 

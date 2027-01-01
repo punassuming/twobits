@@ -24,8 +24,8 @@ import com.shelfsnap.app.data.remote.researchExportJson
 import com.shelfsnap.app.data.remote.search.ResearchTabSession
 import com.shelfsnap.app.data.remote.search.ResearchTabTracker
 import com.shelfsnap.app.data.repository.ItemRepository
-import com.shelfsnap.app.util.PhotoCropper
 import com.twobits.debuglog.DebugLogStore
+import com.twobits.items.crop.PhotoCropper
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.ResearchTab
 import dagger.hilt.android.lifecycle.HiltViewModel

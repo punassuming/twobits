@@ -87,7 +87,6 @@ import coil.compose.AsyncImage
 import com.shelfsnap.app.R
 import com.shelfsnap.app.data.model.Condition
 import com.shelfsnap.app.data.model.VisionModel
-import com.shelfsnap.app.ui.crop.PhotoCropDialog
 import com.shelfsnap.app.ui.inventory.conditionColor
 import com.shelfsnap.app.ui.theme.LocalEstimateLabel
 import com.twobits.core.pro.ExecutionMode
@@ -96,6 +95,7 @@ import com.twobits.design.components.ConfirmDialog
 import com.twobits.design.components.InferenceSourceBadge
 import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.design.twoBitsContentWidth
+import com.twobits.items.crop.PhotoCropDialog
 import java.io.File
 
 @Composable
@@ -183,7 +183,7 @@ fun ItemDetailScreen(
 
     var cropIndex by remember { mutableStateOf<Int?>(null) }
     var cropFailures by remember { mutableIntStateOf(0) }
-    val cropFailedMessage = stringResource(R.string.crop_failed)
+    val cropFailedMessage = stringResource(com.twobits.items.R.string.crop_failed)
     LaunchedEffect(cropFailures) {
         if (cropFailures > 0) snackbarHostState.showSnackbar(cropFailedMessage)
     }

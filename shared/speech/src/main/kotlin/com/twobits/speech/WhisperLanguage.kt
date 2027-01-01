@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import java.util.Locale
 
@@ -8,7 +8,7 @@ import java.util.Locale
  * an empty code (Whisper detects it per window) when the setting names more than one. A blank
  * setting keeps English, which is what every model was given before this setting reached Whisper.
  */
-internal object WhisperLanguage {
+object WhisperLanguage {
     private const val ENGLISH = "en"
     private const val AUTO_DETECT = ""
 

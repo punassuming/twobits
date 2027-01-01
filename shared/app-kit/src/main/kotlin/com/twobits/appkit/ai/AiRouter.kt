@@ -1,5 +1,8 @@
 package com.twobits.appkit.ai
 
+import com.twobits.agent.ModelAdapter
+import com.twobits.agent.TextCompletion
+import com.twobits.agent.TextToolAdapter
 import com.twobits.appkit.AiJob
 import com.twobits.appkit.AppProfile
 import com.twobits.debuglog.DebugLogEntry
@@ -43,6 +46,18 @@ fun interface AudioTranscriber {
 }
 
 /**
+ * Transcription on the phone, for an app that ships a speech model (Ruled, through the shared
+ * speech module). The kit holds only this interface, so apps that don't transcribe carry no
+ * speech library.
+ */
+interface OnDeviceSpeech {
+    /** True when a speech model is installed. */
+    fun ready(): Boolean
+
+    suspend fun transcribe(audio: File): String
+}
+
+/**
  * Sends each AI job where the person picked in AI settings: Pro through the TwoBits worker, their
  * own key straight to their provider, or the on-device model. Automatic takes the first of those
  * that can run the job. Every call goes in the debug log with its source, time and outcome.
@@ -59,9 +74,18 @@ class AiRouter(
     private val hasPro: suspend () -> Boolean,
     private val log: DebugLogStore,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The app's on-phone transcription, when it has one. */
+    private val speech: OnDeviceSpeech? = null,
 ) {
     /** A text model for one job, for code that takes the items module's [TextModel]. */
     fun model(op: String): TextModel = TextModel { instructions, text, images, maxTokens -> complete(op, instructions, text, images, maxTokens) }
+
+    /**
+     * The shared agent loop for one job on whatever runs it: Pro, the person's own key with any
+     * vendor, or the model on the phone. Tools are called as JSON in plain text ([TextToolAdapter]),
+     * so chat and research work the same on every source.
+     */
+    fun agent(op: String): ModelAdapter = TextToolAdapter(TextCompletion { system, conversation, maxTokens -> complete(op, system, conversation, emptyList(), maxTokens) })
 
     suspend fun availability(): AiAvailability {
         val vendor = keys.setup.first().vendor
@@ -92,7 +116,7 @@ class AiRouter(
                 val reply =
                     when (source) {
                         AiSource.PRO -> pro.complete(op, CloudTextRequest(instructions, text, images, maxOutputTokens)).text
-                        AiSource.ON_DEVICE -> local.generate(instructions, text, images.firstOrNull())
+                        AiSource.ON_DEVICE -> local.generate(instructions, onDeviceText(text, images.size), PhotoSheet.combine(images))
                         else -> {
                             val setup = keys.setup.first()
                             val key = keys.key(setup.vendor) ?: throw NoAiSourceException(job)
@@ -114,30 +138,32 @@ class AiRouter(
         throw failure ?: NoAiSourceException(job)
     }
 
-    /** A transcriber for one job: Pro, or the person's OpenAI key. The on-device model can't transcribe. */
+    /**
+     * A transcriber for one job: Pro, the person's OpenAI key, or the app's speech model on the
+     * phone. Automatic tries them in that order, moving on only when a source certainly didn't run.
+     */
     fun transcriber(op: String): AudioTranscriber =
         AudioTranscriber { audio, prompt ->
             val job = profile.job(op)
-            val picked = jobSettings.current(op)
-            val available = availability()
-            val openAiKey = keys.key(CloudLlmVendor.OPENAI)
             val sources =
-                when (picked) {
-                    AiSource.PRO -> if (available.hasPro) listOf(AiSource.PRO) else throw NoAiSourceException("${job.label} is set to Pro, and Pro isn't active. See AI settings.")
-                    AiSource.OWN_KEY, AiSource.ON_DEVICE ->
-                        if (openAiKey != null) listOf(AiSource.OWN_KEY) else throw NoAiSourceException("To ${job.label.lowercase()}, add an OpenAI key in AI settings.")
-                    AiSource.AUTO -> listOfNotNull(AiSource.PRO.takeIf { available.hasPro }, AiSource.OWN_KEY.takeIf { openAiKey != null })
-                }
-            if (sources.isEmpty()) throw NoAiSourceException("To ${job.label.lowercase()}, get Pro or add an OpenAI key in AI settings.")
+                transcribeSources(
+                    job = job,
+                    picked = jobSettings.current(op),
+                    hasPro = availability().hasPro,
+                    hasOpenAiKey = keys.key(CloudLlmVendor.OPENAI) != null,
+                    phoneReady = speech?.ready() == true,
+                    phoneAvailable = speech != null,
+                )
+            val openAiKey = keys.key(CloudLlmVendor.OPENAI)
             var failure: Exception? = null
             for (source in sources) {
                 val started = clock()
                 try {
                     val text =
-                        if (source == AiSource.PRO) {
-                            pro.transcribe(op, audio, prompt)
-                        } else {
-                            OpenAiTranscription.transcribe(http, requireNotNull(openAiKey), audio, prompt)
+                        when (source) {
+                            AiSource.PRO -> pro.transcribe(op, audio, prompt)
+                            AiSource.ON_DEVICE -> requireNotNull(speech).transcribe(audio)
+                            else -> OpenAiTranscription.transcribe(http, requireNotNull(openAiKey), audio, prompt)
                         }
                     record(op, source, started, true, "${audio.length() / 1024} KB audio", text.take(SNIPPET))
                     return@AudioTranscriber text
@@ -180,6 +206,53 @@ class AiRouter(
         private const val SNIPPET = 200
         private val FALL_BACK_CODES = setOf(401, 402, 403, 429)
         private const val SERVER_ERROR = 500
+
+        /** The sources a transcription may use, in order, or why there are none. */
+        fun transcribeSources(
+            job: AiJob,
+            picked: AiSource,
+            hasPro: Boolean,
+            hasOpenAiKey: Boolean,
+            phoneReady: Boolean,
+            phoneAvailable: Boolean,
+        ): List<AiSource> {
+            val what = job.label.lowercase()
+            return when (picked) {
+                AiSource.PRO -> if (hasPro) listOf(AiSource.PRO) else throw NoAiSourceException("${job.label} is set to Pro, and Pro isn't active. See AI settings.")
+                AiSource.OWN_KEY -> if (hasOpenAiKey) listOf(AiSource.OWN_KEY) else throw NoAiSourceException("To $what with your key, add an OpenAI key in AI settings.")
+                AiSource.ON_DEVICE ->
+                    when {
+                        phoneReady -> listOf(AiSource.ON_DEVICE)
+                        phoneAvailable -> throw NoAiSourceException("To $what on this phone, download a transcription model in settings.")
+                        else -> throw NoAiSourceException("This app can't $what on the phone. Add an OpenAI key in AI settings.")
+                    }
+                AiSource.AUTO ->
+                    listOfNotNull(
+                        AiSource.PRO.takeIf { hasPro },
+                        AiSource.OWN_KEY.takeIf { hasOpenAiKey },
+                        AiSource.ON_DEVICE.takeIf { phoneReady },
+                    ).ifEmpty {
+                        throw NoAiSourceException(
+                            if (phoneAvailable) {
+                                "To $what, download a transcription model in settings, add an OpenAI key, or get Pro."
+                            } else {
+                                "To $what, get Pro or add an OpenAI key in AI settings."
+                            },
+                        )
+                    }
+            }
+        }
+
+        /** The prompt for the on-device model, which gets several photos as one sheet ([PhotoSheet]). */
+        fun onDeviceText(
+            text: String,
+            photos: Int,
+        ): String =
+            if (photos <= 1) {
+                text
+            } else {
+                "The picture is a grid of ${minOf(photos, PhotoSheet.MAX_PHOTOS)} photos; read them together.\n\n$text"
+            }
 
         /**
          * Whether Automatic may try the next source after [e]: only when this source certainly didn't

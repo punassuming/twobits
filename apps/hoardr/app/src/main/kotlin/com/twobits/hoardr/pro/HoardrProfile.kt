@@ -13,12 +13,14 @@ object HoardrJobs {
     const val ITEM_READ = "item-read"
     const val TYPE_AGENT = "type-agent"
     const val VALUE = "value-agent"
+    const val ITEM_CHAT = "item-chat"
 
     val all =
         listOf(
             AiJob(ITEM_READ, "Read photos", "Names each item in a photo and fills in its fields, condition and a first value.", usesImages = true),
             AiJob(VALUE, "Look up values", "Reads sold listings on the web to price an item, with the listings it used."),
             AiJob(TYPE_AGENT, "Draft item types", "Turns a description of what you collect into an item type for you to check."),
+            AiJob(ITEM_CHAT, "Item chat", "Writes what you tell it about an item into the item's fields, with undo."),
         )
 }
 
@@ -30,6 +32,7 @@ object HoardrPlan {
     const val PHOTO_READS = 200
     const val VALUE_RUNS = 60
     const val TYPE_DRAFTS = 40
+    const val CHAT_MESSAGES = 150
 
     val plan =
         AppPlan(
@@ -61,6 +64,12 @@ object HoardrPlan {
                         opKey = "hoardr.type-agent",
                         label = "Item type drafts",
                         usageCounter = UsageCounterPolicy(TYPE_DRAFTS, "drafts"),
+                        defaultManagedModel = "gpt-6-luna",
+                    ),
+                    ManagedFeaturePolicy(
+                        opKey = "hoardr.item-chat",
+                        label = "Item chat messages",
+                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES, "messages"),
                         defaultManagedModel = "gpt-6-luna",
                     ),
                 ),

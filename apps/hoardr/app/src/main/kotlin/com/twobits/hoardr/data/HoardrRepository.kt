@@ -4,6 +4,7 @@ import android.net.Uri
 import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.value.ValueLookup
+import com.twobits.appkit.value.ValueResearch
 import com.twobits.hoardr.domain.TypeAgent
 import com.twobits.hoardr.domain.TypeProposal
 import com.twobits.hoardr.domain.Unsorted
@@ -45,7 +46,7 @@ class HoardrRepository
         private val dao: HoardrDao,
         private val photoFiles: PhotoFiles,
         private val ai: AiRouter,
-        private val valueLookup: ValueLookup,
+        private val valueResearch: ValueResearch,
         private val alerts: HoardrAlerts,
     ) {
         private val reader = ItemReader(ai.model(HoardrJobs.ITEM_READ))
@@ -198,13 +199,14 @@ class HoardrRepository
 
         /**
          * Looks the item's value up from marketplace listings for the same item, read in the
-         * hidden browser, with the AI only picking which listings match. When none match, falls
+         * hidden browser. The research agent picks which listings match and may search again with
+         * other words; the value is worked out from their prices. When none match, falls
          * back to an AI estimate from the photos and says so. Returns what happened, for the screen.
          */
         suspend fun refreshValue(id: Long): String {
             val item = dao.item(id) ?: return "This item is gone."
             val type = types().firstOrNull { it.id == item.typeId }
-            val (sourced, note) = valueLookup.lookUp(factsFor(item, type))
+            val (sourced, note) = valueResearch.lookUp(factsFor(item, type))
             if (sourced != null) {
                 val updated =
                     item.copy(

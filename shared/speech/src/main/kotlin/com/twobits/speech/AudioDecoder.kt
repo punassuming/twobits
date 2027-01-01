@@ -1,4 +1,4 @@
-package dev.scrybe.core.localai
+package com.twobits.speech
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 
-internal class AudioDecodeTimeoutException(
+class AudioDecodeTimeoutException(
     fileName: String,
     timeoutMs: Long,
 ) : RuntimeException(
@@ -19,13 +19,13 @@ internal class AudioDecodeTimeoutException(
     )
 
 /** What [AudioDecoder.stream] learns from the file before the first samples arrive. */
-internal data class AudioStreamInfo(
+data class AudioStreamInfo(
     val sampleRateHz: Int,
     /** From the container; null when it doesn't say. */
     val durationMs: Long?,
 )
 
-internal object AudioDecoder {
+object AudioDecoder {
     private const val TIMEOUT_US = 10_000L
 
     // Bounds a genuine infinite spin (see the loop below): the time since the codec last handed

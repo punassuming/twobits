@@ -1,4 +1,4 @@
-package com.shelfsnap.app.util
+package com.twobits.items.crop
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
