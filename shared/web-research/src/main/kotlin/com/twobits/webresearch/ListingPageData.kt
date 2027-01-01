@@ -42,6 +42,11 @@ data class ListingPageData(
     val mpn: String? = null,
     val model: String? = null,
     val sku: String? = null,
+    /**
+     * What kind of product the page says it is: its listing data's category, or the last step of
+     * its breadcrumb trail ("Headphones", "Headphone Cases"), to tell an item from an accessory.
+     */
+    val category: String? = null,
 )
 
 /** A link on a page: where it goes and the words it shows. */
@@ -204,6 +209,12 @@ private fun parseListingPageOrThrow(json: String): ListingPageData {
                 else -> null
             },
         links = pageLinks(obj.getAsJsonArray("links")),
+        category =
+            product?.category ?: obj
+                .getAsJsonArray("jsonld")
+                .orEmpty()
+                .mapNotNull { it.stringOrNull() }
+                .firstNotNullOfOrNull { breadcrumbCategory(it, title) },
         gtin = product?.gtin,
         mpn = product?.mpn,
         model = product?.model,
@@ -369,6 +380,7 @@ private data class ProductOffer(
     val mpn: String? = null,
     val model: String? = null,
     val sku: String? = null,
+    val category: String? = null,
 )
 
 /** Every Product (or bare Offer) in one JSON-LD script, including inside `@graph` and arrays. */
@@ -423,7 +435,53 @@ private fun productOf(obj: JsonObject): ProductOffer {
         mpn = codeOf(obj.get("mpn")) ?: offer?.let { codeOf(it.get("mpn")) },
         model = codeOf(obj.get("model")),
         sku = codeOf(obj.get("sku")) ?: offer?.let { codeOf(it.get("sku")) },
+        category =
+            codeOf(obj.get("category"))
+                ?.substringAfterLast('>')
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.ifBlank { null },
     )
+}
+
+/**
+ * The last step of a page's breadcrumb trail before the product itself, from a BreadcrumbList in
+ * [script], or null. [title] is the product's name, which a trail often ends with.
+ */
+private fun breadcrumbCategory(
+    script: String,
+    title: String?,
+): String? {
+    val root = runCatching { JsonParser.parseString(script) }.getOrNull() ?: return null
+    val lists = mutableListOf<JsonObject>()
+
+    fun visit(
+        element: JsonElement?,
+        depth: Int,
+    ) {
+        if (element == null || depth > MAX_JSONLD_DEPTH) return
+        when {
+            element.isJsonArray -> element.asJsonArray.forEach { visit(it, depth + 1) }
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                if ("breadcrumblist" in typesOf(obj)) lists += obj else visit(obj.get("@graph"), depth + 1)
+            }
+        }
+    }
+    visit(root, 0)
+    val names =
+        lists.firstOrNull()?.getAsJsonArray("itemListElement").orEmpty().mapNotNull { step ->
+            val item = step.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            (
+                item.get("name").stringOrNull() ?: item
+                    .get("item")
+                    ?.takeIf { it.isJsonObject }
+                    ?.asJsonObject
+                    ?.get("name")
+                    .stringOrNull()
+            )?.trim()?.ifBlank { null }
+        }
+    return names.lastOrNull { name -> title == null || !title.trim().equals(name, ignoreCase = true) }
 }
 
 private val GTIN_KEYS = listOf("gtin", "gtin13", "gtin12", "gtin14", "gtin8", "upc", "ean")

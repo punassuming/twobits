@@ -14,7 +14,7 @@
 * each word goes to whoever was speaking then
 * falls back to splitting by position without word times
 
-* the shared research list and link cleaning used by PriceDrop and Shelf Snap changed; Scrybe is unchanged
+* the shared research list, page reader and link cleaning used by PriceDrop and Shelf Snap changed; Scrybe is unchanged
 
 ### Fixes
 

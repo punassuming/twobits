@@ -330,6 +330,11 @@ fun ProductDetailScreen(
                     onEditTarget = { showTargetEditor = true },
                     onPinStore = { store -> viewModel.setPinnedStore(productId, store) },
                     onEditModelNumbers = { showModelNumberEditor = true },
+                    trackedPages =
+                        uiState.offers
+                            .filter { it.source == PAGE_SOURCE && it.state != SourceState.DISMISSED }
+                            .map { it.retailer }
+                            .distinct(),
                 )
             }
             if (uiState.activity.isNotEmpty()) {
@@ -610,6 +615,8 @@ private fun TrackingRulesCard(
     onEditTarget: () -> Unit,
     onPinStore: (String) -> Unit,
     onEditModelNumbers: () -> Unit,
+    /** The stores of the pages an item tracked by its pages reads, for its "Stores tracked" line. */
+    trackedPages: List<String> = emptyList(),
 ) {
     val fmt = NumberFormat.getCurrencyInstance(Locale.US)
     val alertLabel =
@@ -640,7 +647,32 @@ private fun TrackingRulesCard(
                 },
             )
             HorizontalDivider()
-            TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
+            if (product.source == PAGE_SOURCE) {
+                // An item tracked by its pages follows the cheapest of them; there's no store to pick,
+                // so the store picker's "Picked on the next check" was wrong here (Rich, Dec 31).
+                val pages =
+                    trackedPages.ifEmpty {
+                        product.retailers
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    }
+                ListItem(
+                    headlineContent = { Text(if (pages.size == 1) "Store tracked" else "Stores tracked") },
+                    supportingContent = {
+                        Text(
+                            when (pages.size) {
+                                0 -> "The pages on the Sources tab"
+                                1 -> pages.single()
+                                else -> pages.joinToString(", ") + " · alerts follow the cheapest"
+                            },
+                        )
+                    },
+                )
+            } else {
+                TrackedStoreItem(pinnedStore = product.pinnedStore, stores = stores, onPinStore = onPinStore)
+            }
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("Also matches model numbers") },

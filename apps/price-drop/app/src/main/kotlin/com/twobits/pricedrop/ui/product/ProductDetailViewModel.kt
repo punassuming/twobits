@@ -25,6 +25,7 @@ import com.twobits.pricedrop.data.research.ResearchRunStore
 import com.twobits.pricedrop.data.research.pageVerdict
 import com.twobits.pricedrop.data.research.storePageUrl
 import com.twobits.pricedrop.data.research.usdPrice
+import com.twobits.pricedrop.data.research.wordsOf
 import com.twobits.pricedrop.data.settings.SettingsPrefs
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.LoadedPage
@@ -114,12 +115,13 @@ internal fun researchTabFor(
     // own codes first, then its title (Rich, Dec 31). It can still be added with +.
     val verdict = if (price != null && !watched && product != null) pageVerdict(title, page.data, product) else null
     if (verdict != null && !verdict.isProduct) {
-        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = verdict.reason, canAdd = true)
+        return ResearchTab(url, siteName(url), title = title, state = ResearchTabState.SET_ASIDE, price = price, note = verdict.reason, canAdd = true, category = page.data?.category)
     }
     return ResearchTab(
         url = url,
         marketplace = siteName(url),
         title = title,
+        category = page.data?.category,
         state =
             if (watched) {
                 ResearchTabState.ADDED
@@ -158,6 +160,34 @@ internal fun flagPriceOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
         }
     }
 }
+
+/**
+ * Pages filed under another kind of product than the other stores file the item under are set
+ * aside (Rich, Dec 31: tell an accessory by what it is): when more than half the priced pages'
+ * categories share a word, a priced page whose category has none of those words ("Replacement
+ * Ear Pads" among "Headphones") is held back with its reason. "Headphone Cases" shares one, so
+ * only a wholly different kind goes; the other checks catch the rest.
+ */
+internal fun flagCategoryOutliers(tabs: List<ResearchTab>): List<ResearchTab> {
+    fun words(category: String) = wordsOf(category).toSet()
+    val priced = tabs.filter { it.state == ResearchTabState.PRICED && !it.category.isNullOrBlank() }
+    // The words most stores' categories share ("headphone"), when more than half share one.
+    val counts = priced.flatMap { words(it.category!!) }.groupingBy { it }.eachCount()
+    val common = counts.filter { (_, n) -> n >= MIN_SAME_CATEGORY && n * 2 > priced.size }.keys
+    if (common.isEmpty()) return tabs
+    val usual = priced.first { tab -> words(tab.category!!).any { it in common } }.category
+    return tabs.map { tab ->
+        val category = tab.category
+        if (tab.state == ResearchTabState.PRICED && !category.isNullOrBlank() && words(category).none { it in common }) {
+            tab.copy(state = ResearchTabState.SET_ASIDE, note = "listed under $category, not $usual like the other stores", canAdd = true)
+        } else {
+            tab
+        }
+    }
+}
+
+/** It takes this many priced pages in one category to say what kind of product the item is. */
+private const val MIN_SAME_CATEGORY = 2
 
 /** What the tray says while the app's browser reads pages it doesn't show. */
 internal fun readingMessage(pages: Int): String = "Reading ${if (pages == 1) "1 page" else "$pages pages"} in the app's browser, out of sight. Tap a page to see it."
@@ -371,7 +401,7 @@ class ProductDetailViewModel
                             }
                         }
                     }
-                    val tabs = flagPriceOutliers(_uiState.value.researchTabs)
+                    val tabs = flagPriceOutliers(flagCategoryOutliers(_uiState.value.researchTabs))
                     _uiState.update { it.copy(researchTabs = tabs) }
                     val saved = runCatching { watchlistRepo.recordResearchPrices(productId, researchFinds(tabs), log) }.getOrDefault(0)
                     val message = researchSummary(tabs, saved)

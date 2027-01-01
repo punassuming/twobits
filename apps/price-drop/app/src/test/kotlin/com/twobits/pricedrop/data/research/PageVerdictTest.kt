@@ -1,6 +1,7 @@
 package com.twobits.pricedrop.data.research
 
 import com.twobits.pricedrop.data.model.WatchedProduct
+import com.twobits.pricedrop.ui.product.flagCategoryOutliers
 import com.twobits.pricedrop.ui.product.flagPriceOutliers
 import com.twobits.webresearch.ListingPageData
 import com.twobits.webresearch.ResearchTab
@@ -74,6 +75,20 @@ class PageVerdictTest {
         val flagged = flagPriceOutliers(tabs)
 
         assertEquals(ResearchTabState.NOT_USED, flagged.single { it.marketplace == "amazon.com" }.state)
+        assertEquals(3, flagged.count { it.state == ResearchTabState.PRICED })
+    }
+
+    @Test
+    fun `a page filed under a wholly different kind of product is set aside`() {
+        fun tab(
+            site: String,
+            category: String?,
+        ) = ResearchTab("https://$site/p", site, state = ResearchTabState.PRICED, price = 300.0, category = category)
+        val tabs = listOf(tab("bestbuy.com", "Headphones"), tab("walmart.com", "Over-Ear Headphones"), tab("target.com", "Headphones"), tab("ebay.com", "Replacement Ear Pads"))
+
+        val flagged = flagCategoryOutliers(tabs)
+
+        assertEquals(ResearchTabState.SET_ASIDE, flagged.single { it.marketplace == "ebay.com" }.state)
         assertEquals(3, flagged.count { it.state == ResearchTabState.PRICED })
     }
 }

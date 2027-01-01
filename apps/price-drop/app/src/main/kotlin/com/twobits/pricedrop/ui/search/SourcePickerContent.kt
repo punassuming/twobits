@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,16 +60,58 @@ internal fun SourcePickerContent(
                 )
             }
         }
-        item(key = "new-head") {
-            Text("New", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-        }
-        if (pick.sellers.isEmpty() && !pick.reading) {
-            item(key = "none") {
-                Text("No store pages turned up for this product.", style = MaterialTheme.typography.bodyMedium)
+        // Laid out like the research list (Rich, Dec 31): progress, then what's found, then what's
+        // still reading; no empty header while the stores are searched.
+        if (pick.reading) {
+            item(key = "progress") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    if (pick.rows.isEmpty()) {
+                        Text("Searching the stores for this item…", style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(progress = { pick.readCount.toFloat() / pick.rows.size }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
-        items(pick.sellers, key = { "row-${it.url}" }) { row ->
-            PickRowItem(row = row, enabled = pick.canTick(row), onToggle = { onToggle(row.url) })
+        val found = pick.sellers.filter { it.tab.price != null }
+        val reading = pick.sellers.filter { it.tab.state == ResearchTabState.READING }
+        val unpriced = pick.sellers.filter { it.tab.price == null && it.tab.state != ResearchTabState.READING }
+        if (found.isNotEmpty()) {
+            item(key = "found-head") {
+                Text("Found · ${found.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(found, key = { "row-${it.url}" }) { row ->
+                PickRowItem(row = row, enabled = pick.canTick(row), onToggle = { onToggle(row.url) })
+            }
+        }
+        if (reading.isNotEmpty()) {
+            item(key = "reading-head") {
+                Text("Still reading", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(reading.take(MAX_READING_ROWS), key = { "row-${it.url}" }) { row ->
+                PickRowItem(row = row, enabled = false, onToggle = {})
+            }
+            if (reading.size > MAX_READING_ROWS) {
+                item(key = "reading-more") {
+                    Text("${reading.size - MAX_READING_ROWS} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (found.isEmpty() && !pick.reading) {
+            item(key = "none") {
+                Text("No store page showed this item's price.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        if (unpriced.isNotEmpty()) {
+            item(key = "unpriced") {
+                Text(
+                    "No price on ${if (unpriced.size == 1) "1 page" else "${unpriced.size} pages"}: " + unpriced.joinToString(", ") { it.tab.marketplace },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
         if (pick.setAside.isNotEmpty()) {
             item(key = "aside-head") {
@@ -139,6 +182,9 @@ private fun PickRowItem(
         )
     }
 }
+
+/** Pages still being read are listed one by one; past this many the rest is a count. */
+private const val MAX_READING_ROWS = 4
 
 /** A row's second line: the page's title, or why it has no price, or the search card's lead while it reads. */
 internal fun pickRowDetail(row: PickRow): String? =

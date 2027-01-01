@@ -49,6 +49,17 @@ class ListingPageDataTest {
     }
 
     @Test
+    fun theKindOfProductComesFromItsCategoryOrBreadcrumbs() {
+        val product = """{"@type":"Product","name":"Case","category":"Electronics > Audio > Headphone Cases"}"""
+        assertEquals("Headphone Cases", parseListingPage(page(jsonld = listOf(product))).category)
+        val crumbs =
+            """{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Audio"},
+              {"@type":"ListItem","position":2,"item":{"name":"Headphones"}},{"@type":"ListItem","position":3,"name":"Sony WH-1000XM6"}]}"""
+        val ld = """{"@type":"Product","name":"Sony WH-1000XM6"}"""
+        assertEquals("Headphones", parseListingPage(page(jsonld = listOf(ld, crumbs))).category)
+    }
+
+    @Test
     fun pageDataPriceWinsOverTheShownPrice() {
         val ld = """{"@type":"Product","name":"Remote","offers":{"@type":"Offer","price":"18.00","priceCurrency":"USD"}}"""
         val data = parseListingPage(page(jsonld = listOf(ld), shown = "50.00"))

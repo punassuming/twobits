@@ -18,6 +18,7 @@
 ### Fixes
 
 * a listing found by two searches counts once more often: more tracking tags come off its link
+* the shared page reader also reads a page's product category and codes; Shelf Snap doesn't use them yet
 
 ## 1.35.5 (2026-12-30)
 

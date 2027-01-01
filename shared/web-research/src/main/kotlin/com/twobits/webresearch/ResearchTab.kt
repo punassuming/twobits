@@ -50,4 +50,6 @@ data class ResearchTab(
     val canAdd: Boolean = false,
     /** A listing counted as another model because the item has no model saved. */
     val otherModel: Boolean = false,
+    /** What kind of product the page says it is, from its listing data or breadcrumbs. */
+    val category: String? = null,
 )
