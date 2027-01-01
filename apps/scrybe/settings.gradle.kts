@@ -36,7 +36,11 @@ if (!sherpaAarFile.exists()) {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaBootstrapVersion" +
             "/sherpa-onnx-$sherpaBootstrapVersion.aar"
     java.net.URI(downloadUrl).toURL().openStream().use { input ->
-        sherpaAarFile.outputStream().use { output -> input.copyTo(output) }
+        // Written to a temporary name and renamed once complete, so a cut-off download is never taken
+        // for the library on the next build.
+        val partFile = sherpaAarDir.resolve("$sherpaBootstrapArtifact-$sherpaBootstrapVersion.aar.part")
+        partFile.outputStream().use { output -> input.copyTo(output) }
+        check(partFile.renameTo(sherpaAarFile)) { "Couldn't move the downloaded sherpa-onnx AAR into place" }
     }
     sherpaPomFile.writeText(
         """

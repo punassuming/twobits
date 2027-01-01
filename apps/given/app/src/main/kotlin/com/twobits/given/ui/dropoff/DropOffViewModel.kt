@@ -72,7 +72,12 @@ class DropOffViewModel
         private val chatStore: ItemChatStore,
     ) : ViewModel() {
         /** Tell me more for one item, as in Shelf Snap; made when the item's editor asks for it. */
-        fun chatFor(itemId: Long): ItemChatSession =
+        fun chatFor(itemId: Long): ItemChatSession = chats.getOrPut(itemId) { newChat(itemId) }
+
+        /** One session per item while the screen lives, so a reply that lands after the chat closed isn't lost. */
+        private val chats = mutableMapOf<Long, ItemChatSession>()
+
+        private fun newChat(itemId: Long): ItemChatSession =
             ItemChatSession(
                 scope = viewModelScope,
                 store = chatStore,
@@ -260,6 +265,7 @@ class DropOffViewModel
         fun deleteItem(item: GivenItem) {
             viewModelScope.launch {
                 repository.deleteItem(item)
+                chats.remove(item.id)
                 withContext(Dispatchers.IO) { chatStore.clear(chatKey(item.id)) }
             }
         }

@@ -34,6 +34,13 @@ object HoardrPlan {
     const val TYPE_DRAFTS = 40
     const val CHAT_MESSAGES = 150
 
+    /**
+     * The worker counts model calls. A value lookup is a research run of up to 7 calls and a chat
+     * message up to 4, so the monthly counts are those runs times their calls.
+     */
+    const val CALLS_PER_LOOKUP = 7
+    const val CALLS_PER_MESSAGE = 4
+
     val plan =
         AppPlan(
             appId = "hoardr",
@@ -57,7 +64,7 @@ object HoardrPlan {
                     ManagedFeaturePolicy(
                         opKey = "hoardr.value-agent",
                         label = "Value lookups",
-                        usageCounter = UsageCounterPolicy(VALUE_RUNS, "lookups"),
+                        usageCounter = UsageCounterPolicy(VALUE_RUNS * CALLS_PER_LOOKUP, "AI calls"),
                         defaultManagedModel = "gpt-6-luna",
                     ),
                     ManagedFeaturePolicy(
@@ -69,7 +76,7 @@ object HoardrPlan {
                     ManagedFeaturePolicy(
                         opKey = "hoardr.item-chat",
                         label = "Item chat messages",
-                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES, "messages"),
+                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES * CALLS_PER_MESSAGE, "AI calls"),
                         defaultManagedModel = "gpt-6-luna",
                     ),
                 ),
@@ -88,7 +95,7 @@ object HoardrPlan {
                         listOf(
                             "AI with no key to set up",
                             "$PHOTO_READS photo reads a month",
-                            "$VALUE_RUNS value lookups from sold listings",
+                            "About $VALUE_RUNS value lookups from sold listings",
                             "$TYPE_DRAFTS item type drafts",
                         ),
                     whyPro =

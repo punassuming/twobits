@@ -8,7 +8,11 @@ import androidx.room.Room
 import com.twobits.appkit.AppProfile
 import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.ai.OnDeviceSpeech
+import com.twobits.debuglog.DebugLogEntry
+import com.twobits.debuglog.DebugLogEntryType
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.items.PhotoFiles
+import com.twobits.localai.LocalInferenceMemoryGuard
 import com.twobits.ruled.data.LectureStorage
 import com.twobits.ruled.data.MIGRATION_1_2
 import com.twobits.ruled.data.RuledDao
@@ -58,7 +62,25 @@ object AppModule {
         @ApplicationContext context: Context,
         client: OkHttpClient,
         dataStore: DataStore<Preferences>,
-    ): RuledSpeech = RuledSpeech(PhoneSpeech(context, client), dataStore)
+        log: DebugLogStore,
+    ): RuledSpeech =
+        RuledSpeech(
+            PhoneSpeech(context, client) { model, audio ->
+                log.record(
+                    DebugLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        type = DebugLogEntryType.AI_CALL,
+                        op = "transcribe-start",
+                        startMarker = true,
+                        endpoint = "on-device",
+                        model = model.name,
+                        requestSummary = "${audio.length() / 1024} KB audio · " + (LocalInferenceMemoryGuard.snapshot(context)?.summary() ?: "mem=unknown"),
+                        success = true,
+                    ),
+                )
+            },
+            dataStore,
+        )
 
     /** Lets the shared AI router transcribe on the phone (see AppKitBindings.onDeviceSpeech). */
     @Provides

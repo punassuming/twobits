@@ -193,7 +193,13 @@ class RuledRepository(
                 lecture = lecture.copy(status = LectureStatus.TRANSCRIBING)
                 dao.updateLecture(lecture)
                 val pieces = LectureRecorder.segments(storage.folder(lectureId))
-                val texts = pieces.map { transcriber.transcribe(it, course.name) }
+                // Each piece's text is kept beside it as it finishes, so a class interrupted part way
+                // (the app closed during a long on-phone transcription) picks up where it stopped.
+                val texts =
+                    pieces.map { piece ->
+                        val saved = File(piece.parentFile, TEXT_PREFIX + piece.name + ".txt")
+                        saved.takeIf { it.isFile }?.readText() ?: transcriber.transcribe(piece, course.name).also { saved.writeText(it) }
+                    }
                 val transcript = joinSegments(texts)
                 check(transcript.isNotBlank()) { "No speech was heard in this recording." }
                 lecture = lecture.copy(transcript = transcript)
@@ -324,6 +330,9 @@ class RuledRepository(
     ) = Card(courseId = courseId, lectureId = lectureId, question = question, answer = answer, source = source, dueAt = clock())
 
     companion object {
+        /** Not "piece_", so the recorder never lists a saved text as audio. */
+        private const val TEXT_PREFIX = "text_"
+
         private const val NOTES_TOKENS = 6_000
         private const val PLAN_TOKENS = 4_000
         private const val QUIZ_TOKENS = 2_000

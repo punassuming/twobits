@@ -28,6 +28,8 @@
 
 ### Improvements
 
+* an interrupted transcription picks up where it stopped: each five-minute piece's text is kept as it finishes
+
 ### Fixes
 
 * moving an exam's date in the course plan also moves when flashcard reviews are spaced to

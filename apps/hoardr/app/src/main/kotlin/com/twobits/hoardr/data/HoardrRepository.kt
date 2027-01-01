@@ -208,8 +208,11 @@ class HoardrRepository
             val type = types().firstOrNull { it.id == item.typeId }
             val (sourced, note) = valueResearch.lookUp(factsFor(item, type))
             if (sourced != null) {
+                // A lookup takes up to a couple of minutes: save onto the item as it is now, so a chat
+                // change, a crop or an edit made meanwhile isn't overwritten.
+                val current = dao.item(id) ?: return "This item is gone."
                 val updated =
-                    item.copy(
+                    current.copy(
                         value = sourced.value,
                         valueLow = sourced.low,
                         valueHigh = sourced.high,
@@ -219,13 +222,14 @@ class HoardrRepository
                     )
                 dao.updateItem(updated)
                 dao.insertValuePoint(ValuePoint(itemId = id, at = sourced.checkedAt, value = sourced.value))
-                alerts.checkPassed(item, updated)
+                alerts.checkPassed(current, updated)
                 return "Value updated from ${sourced.sources.size} listings."
             }
             val estimate = estimateFromPhotos(item, type) ?: return "No matching listings, and no photo to estimate from. $note"
+            val latest = dao.item(id) ?: return "This item is gone."
             val updated =
-                item.copy(
-                    value = estimate.estimate?.let { Math.round(it * 100) / 100.0 } ?: item.value,
+                latest.copy(
+                    value = estimate.estimate?.let { Math.round(it * 100) / 100.0 } ?: latest.value,
                     valueLow = estimate.valueLow,
                     valueHigh = estimate.valueHigh,
                     valueBasis = "AI estimate from the photos; no matching listings found",

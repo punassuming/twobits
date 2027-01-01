@@ -3,6 +3,7 @@ package com.twobits.speech
 import android.content.Context
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.core.localmodels.SpeechModel
+import com.twobits.localai.LocalInferenceGate
 import com.twobits.localai.ModelDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,8 +23,17 @@ import java.io.File
 class PhoneSpeech(
     private val modelsDir: File,
     private val http: OkHttpClient,
+    /**
+     * Called, and awaited, just before the model loads: the app writes a start marker to its debug
+     * log, so a native crash or low-memory kill during a transcription still shows there.
+     */
+    private val beforeLoad: suspend (model: SpeechModel, audio: File) -> Unit = { _, _ -> },
 ) {
-    constructor(context: Context, http: OkHttpClient) : this(File(context.filesDir, "speech-models"), http)
+    constructor(
+        context: Context,
+        http: OkHttpClient,
+        beforeLoad: suspend (model: SpeechModel, audio: File) -> Unit = { _, _ -> },
+    ) : this(File(context.filesDir, "speech-models"), http, beforeLoad)
 
     private val states = MutableStateFlow(SpeechModel.entries.associateWith { resolve(it) })
 
@@ -76,29 +86,34 @@ class PhoneSpeech(
             val dir = checkNotNull(SpeechModelFiles.dir(modelsDir, model))
             val vad = vadFile()
             val language = WhisperLanguage.forModel(model.filePrefix, spokenLanguages)
-            WhisperEngine(dir, model.filePrefix, language, model.engine).use { engine ->
-                var runner: StretchRunner? = null
-                var sampleRate = 0
-                var totalMinutes = 0
-                val parts = mutableListOf<String>()
-                AudioDecoder.stream(
-                    audio,
-                    onInfo = { info ->
-                        sampleRate = info.sampleRateHz
-                        totalMinutes = info.durationMs?.let { ((it + MINUTE_MS - 1) / MINUTE_MS).toInt() } ?: 0
-                        val detect: ((FloatArray, Int) -> List<SampleSpan>)? =
-                            vad?.let { file -> { samples, length -> SileroSpeechDetector(file).use { it.detect(samples, sampleRate, length) } } }
-                        runner =
-                            StretchRunner(sampleRate, STRETCH_SECONDS, detect) { samples, windows, offset ->
-                                val text = engine.transcribeSpeech(samples, sampleRate, windows)
-                                if (text.isNotBlank()) parts += text
-                                onProgress((offset / sampleRate / SECONDS_PER_MINUTE).toInt().coerceAtMost(totalMinutes), totalMinutes)
-                            }
-                    },
-                ) { block -> checkNotNull(runner).accept(block) }
-                checkNotNull(runner) { "The recording has no audio to transcribe." }.finish()
-                onProgress(totalMinutes, totalMinutes)
-                parts.joinToString(" ").trim()
+            // One on-device model at a time, as in Scrybe: a notes model still loaded waits its turn
+            // instead of sharing the phone's memory with Whisper.
+            LocalInferenceGate.withGate {
+                beforeLoad(model, audio)
+                WhisperEngine(dir, model.filePrefix, language, model.engine).use { engine ->
+                    var runner: StretchRunner? = null
+                    var sampleRate = 0
+                    var totalMinutes = 0
+                    val parts = mutableListOf<String>()
+                    AudioDecoder.stream(
+                        audio,
+                        onInfo = { info ->
+                            sampleRate = info.sampleRateHz
+                            totalMinutes = info.durationMs?.let { ((it + MINUTE_MS - 1) / MINUTE_MS).toInt() } ?: 0
+                            val detect: ((FloatArray, Int) -> List<SampleSpan>)? =
+                                vad?.let { file -> { samples, length -> SileroSpeechDetector(file).use { it.detect(samples, sampleRate, length) } } }
+                            runner =
+                                StretchRunner(sampleRate, STRETCH_SECONDS, detect) { samples, windows, offset ->
+                                    val text = engine.transcribeSpeech(samples, sampleRate, windows)
+                                    if (text.isNotBlank()) parts += text
+                                    onProgress((offset / sampleRate / SECONDS_PER_MINUTE).toInt().coerceAtMost(totalMinutes), totalMinutes)
+                                }
+                        },
+                    ) { block -> checkNotNull(runner).accept(block) }
+                    checkNotNull(runner) { "The recording has no audio to transcribe." }.finish()
+                    onProgress(totalMinutes, totalMinutes)
+                    parts.joinToString(" ").trim()
+                }
             }
         }
 

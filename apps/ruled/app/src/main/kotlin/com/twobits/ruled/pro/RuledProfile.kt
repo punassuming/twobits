@@ -104,7 +104,7 @@ object RuledPlan {
                     "Record the class, not notes" to "Tap Record when class starts. Ruled keeps going with the screen off, and writes the notes after.",
                     "Your syllabus, planned" to "Photograph the syllabus and Ruled lays out every class, exam and due date, and files each recording under its lecture.",
                     "Study what's next" to "Flashcards and quizzes come from your lectures, spaced to finish before your exam.",
-                    "Pick your AI" to "Use Ruled Pro, your own key, or free models on this phone for both transcribing and notes.",
+                    "Pick your AI" to "Use Ruled Pro, your own key (OpenAI to transcribe; OpenAI, Anthropic or Google for notes), or free models on this phone.",
                 ),
             crashCause = "on-device AI",
         )

@@ -46,4 +46,14 @@ class ItemChatTest {
         assertNull(ItemChatAgent.accepted(field, "Lamps"))
         assertEquals("anything", ItemChatAgent.accepted(ChatField("n", "Notes", ""), "anything"))
     }
+
+    @Test
+    fun `undo puts back only fields still holding what that reply wrote`() {
+        val changes = listOf(FieldChange("year", "Year", "", "1962"), FieldChange("notes", "Notes", "a", "a b"))
+        val (undo, kept) =
+            com.twobits.appkit.chat.ItemChatSession
+                .undoable(changes, mapOf("year" to "1962", "notes" to "a b c"))
+        assertEquals(listOf("year"), undo.map { it.key })
+        assertEquals(listOf("notes"), kept.map { it.key })
+    }
 }

@@ -124,8 +124,15 @@ class ItemChatSession(
         val message = mutable.value.messages.getOrNull(index) ?: return
         if (message.fromPerson || message.undone || message.changes.isEmpty()) return
         scope.launch {
-            apply(message.changes.map { it.copy(before = it.after, after = it.before) })
-            mutable.update { state -> state.copy(messages = state.messages.mapIndexed { i, m -> if (i == index) m.copy(undone = true) else m }) }
+            val now = subject()?.fields?.associate { it.key to it.value }.orEmpty()
+            val (undoable, changedSince) = undoable(message.changes, now)
+            if (undoable.isNotEmpty()) apply(undoable.map { it.copy(before = it.after, after = it.before) })
+            mutable.update { state ->
+                state.copy(
+                    messages = state.messages.mapIndexed { i, m -> if (i == index) m.copy(undone = true) else m },
+                    error = changedSince.takeIf { it.isNotEmpty() }?.let { "Kept ${it.joinToString { c -> c.label }}: changed again since that reply." },
+                )
+            }
             persist()
         }
     }
@@ -147,5 +154,14 @@ class ItemChatSession(
         fun history(messages: List<ChatMessage>): List<ChatTurn> = messages.takeLast(HISTORY).map { ChatTurn(if (it.fromPerson) ChatTurn.Role.USER else ChatTurn.Role.ASSISTANT, it.text) }
 
         private const val HISTORY = 8
+
+        /**
+         * The changes undo may put back: only fields that still hold what the reply wrote. A field
+         * changed again since (a later reply, a hand edit) keeps its newer value.
+         */
+        fun undoable(
+            changes: List<FieldChange>,
+            current: Map<String, String>,
+        ): Pair<List<FieldChange>, List<FieldChange>> = changes.partition { current[it.key] == it.after }
     }
 }

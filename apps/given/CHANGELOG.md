@@ -45,14 +45,16 @@
 
 ### Improvements
 
+* undo in Tell me more keeps a field that was changed again since that reply, and says so
+
 ### Fixes
 
+* a Keep, Sell or Give tapped while sold listings are checked now stays
 * a listing priced in another currency is left out of a resale check instead of being counted as dollars
 
 ## 0.0.1 (2027-01-01)
 
 ### Features
-
 **Given** — a donation tracker with a year-end report for taxes:
 * log each drop-off: the charity, the date and photos of what you gave
 * bag mode reads one item per photo; a shelf or bag photo can hold many

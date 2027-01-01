@@ -48,10 +48,12 @@
 
 ### Improvements
 
+* undo in Tell me more keeps a field that was changed again since that reply, and says so
 * Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
 
 ### Fixes
 
+* a value lookup no longer undoes an edit, crop or chat change made while it was running
 * a listing priced in another currency is left out of a value instead of being counted as dollars
 
 ## 0.0.1 (2027-01-01)

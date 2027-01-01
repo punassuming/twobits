@@ -9,12 +9,11 @@
 * Hoardr's Sell with Shelf Snap hands over the item's photos and name this way
 * only photos from other apps are taken, up to 12 at a time
 
-**Chat and Deep research on the phone** — with an on-device model downloaded:
-* Tell me more works on it when AI configuration picks the phone, or when there's no key
-* Deep research runs on it too, with the same searches and page reads; replies are slower than in the cloud
+**Tell me more on the phone** — with an on-device model downloaded, the item chat works on it when AI configuration picks the phone, or when there's no key; replies are slower than in the cloud
 
 ### Improvements
 
+* Under the hood: the shared app kit's item chat and photo grid were hardened for the newer apps; nothing changes here
 * Under the hood: the shared app kit leaves listings priced in other currencies out of the newer apps' values; nothing changes here
 * Under the hood: the shared AI client can send extra request headers, which the newer apps use for Pro; nothing changes here
 * Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here

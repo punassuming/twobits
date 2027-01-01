@@ -73,8 +73,6 @@ data class DeepResearchRequest(
     val workerSearchUrl: String? = null,
     val workerAuthHeader: String? = null,
     val budget: AgentBudget = SHELF_SNAP_PRICE_BUDGET,
-    /** Set to run the model on the phone instead: its downloaded model file. */
-    val onDeviceModel: java.io.File? = null,
 )
 
 /** The design's caps for a Shelf Snap price run: 8 turns, 12 tool calls, 4 page reads, $0.06, 90 s. */
@@ -92,7 +90,6 @@ val SHELF_SNAP_PRICE_BUDGET =
 class ShelfSnapPriceAgent
     @Inject
     constructor(
-        @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
         private val priceResearchService: PriceResearchService,
         private val searchResolver: WebSearchResolver,
         private val pageReaderResolver: PageReaderResolver,
@@ -107,7 +104,7 @@ class ShelfSnapPriceAgent
 
         /** Test seam: the model adapter for a request. */
         internal var adapterFactory: (DeepResearchRequest) -> ModelAdapter = { request ->
-            request.onDeviceModel?.let { onDeviceAdapter(it) } ?: OpenAiResponsesAdapter(
+            OpenAiResponsesAdapter(
                 OpenAiResponsesConfig(
                     model = request.model,
                     authHeader = request.openAiAuthHeader,
@@ -117,32 +114,6 @@ class ShelfSnapPriceAgent
                 client,
             )
         }
-
-        /**
-         * The phone's model has no tool-call API, so tools go as JSON in plain text
-         * ([com.twobits.agent.TextToolAdapter]). A start marker is written before each engine load, as
-         * every on-device call does, so a native crash still shows in the debug log.
-         */
-        private fun onDeviceAdapter(modelFile: java.io.File): ModelAdapter =
-            com.twobits.agent.TextToolAdapter(
-                com.twobits.agent.TextCompletion { system, conversation, _ ->
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        debugLogStore.record(
-                            com.twobits.debuglog.DebugLogEntry(
-                                timestampMs = System.currentTimeMillis(),
-                                type = com.twobits.debuglog.DebugLogEntryType.AI_CALL,
-                                op = "price-agent-start",
-                                startMarker = true,
-                                endpoint = "on-device",
-                                model = modelFile.name,
-                                requestSummary = "${conversation.length} chars",
-                                success = true,
-                            ),
-                        )
-                        com.twobits.localai.withLocalLlmEngine(context, modelFile, systemInstruction = system) { engine -> engine.generate(conversation) }
-                    }
-                },
-            )
 
         suspend fun research(
             request: DeepResearchRequest,

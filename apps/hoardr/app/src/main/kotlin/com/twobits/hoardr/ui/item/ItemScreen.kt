@@ -530,7 +530,11 @@ internal fun chatSubject(
         name = item.name,
         fields =
             listOf(ChatField("name", "Name", item.name, "Short name, like 'Pyrex 443 mixing bowl, Primary yellow'")) +
-                type?.fields.orEmpty().map { it.toChatField(fields[it.key].orEmpty()) } +
+                type
+                    ?.fields
+                    .orEmpty()
+                    .filter { it.key !in ITEM_KEYS }
+                    .map { it.toChatField(fields[it.key].orEmpty()) } +
                 listOf(
                     conditionChatField(item.condition),
                     ChatField("location", "Location", item.location, "Where it is kept"),
@@ -539,6 +543,9 @@ internal fun chatSubject(
         context = "Type: ${type?.name ?: item.typeId}",
     )
 }
+
+/** The item's own fields in the chat; a type field with one of these keys would clash, so it's left out. */
+private val ITEM_KEYS = setOf("name", "condition", "location", "notes")
 
 /** [changes] from the chat written onto [item]. */
 internal fun applyChat(

@@ -300,7 +300,7 @@ class DeepResearchReplayTest {
         val readerResolver = mockk<PageReaderResolver>()
         every { readerResolver.resolve(any()) } returns reader
         val standard = PriceResearchService(ApplicationProvider.getApplicationContext(), searchResolver, readerResolver, mockk(relaxed = true))
-        val agent = ShelfSnapPriceAgent(mockk(relaxed = true), standard, searchResolver, readerResolver, mockk(relaxed = true))
+        val agent = ShelfSnapPriceAgent(standard, searchResolver, readerResolver, mockk(relaxed = true))
         agent.adapterFactory = { model }
         val request =
             DeepResearchRequest(

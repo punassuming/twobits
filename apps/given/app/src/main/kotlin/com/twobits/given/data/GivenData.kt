@@ -123,6 +123,9 @@ interface GivenDao {
     @Query("SELECT * FROM declutter_items WHERE done = 0 ORDER BY id")
     fun observeDeclutter(): Flow<List<DeclutterItem>>
 
+    @Query("SELECT * FROM declutter_items WHERE id = :id")
+    suspend fun declutterItem(id: Long): DeclutterItem?
+
     @Query("SELECT * FROM declutter_items WHERE done = 0 ORDER BY id")
     suspend fun declutter(): List<DeclutterItem>
 

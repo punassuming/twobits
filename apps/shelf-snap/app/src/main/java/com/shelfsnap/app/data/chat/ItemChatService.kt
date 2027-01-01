@@ -162,7 +162,22 @@ class ItemChatService
                                 success = true,
                             ),
                         )
-                        withLocalLlmEngine(context, modelFile, systemInstruction = system) { engine -> engine.generate(conversation) }
+                        try {
+                            withLocalLlmEngine(context, modelFile, systemInstruction = system) { engine -> engine.generate(conversation) }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            // Closes the start marker above, so a chat left mid-reply isn't taken for a crash.
+                            debugLogStore.record(
+                                DebugLogEntry(
+                                    timestampMs = System.currentTimeMillis(),
+                                    type = DebugLogEntryType.AI_CALL,
+                                    op = "item-chat-cancelled",
+                                    endpoint = "on-device",
+                                    model = modelFile.name,
+                                    success = false,
+                                ),
+                            )
+                            throw e
+                        }
                     }
                 },
             )

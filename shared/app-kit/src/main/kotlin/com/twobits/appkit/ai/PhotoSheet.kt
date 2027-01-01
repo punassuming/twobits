@@ -4,7 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
+import android.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.math.ceil
 import kotlin.math.max
@@ -28,8 +33,13 @@ object PhotoSheet {
         return columns to rows
     }
 
-    /** One JPEG holding every photo, or the only photo unchanged. Null when none could be read. */
-    fun combine(images: List<ByteArray>): ByteArray? {
+    /**
+     * One JPEG holding every photo, upright, or the only photo unchanged. Null when none could be
+     * read. Decoding is heavy, so it runs off the main thread.
+     */
+    suspend fun combine(images: List<ByteArray>): ByteArray? = withContext(Dispatchers.Default) { combineNow(images) }
+
+    private fun combineNow(images: List<ByteArray>): ByteArray? {
         if (images.size <= 1) return images.firstOrNull()
         val bitmaps = images.take(MAX_PHOTOS).mapNotNull { decode(it) }
         if (bitmaps.isEmpty()) return null
@@ -60,6 +70,26 @@ object PhotoSheet {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SHEET_PX / 2) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val turn = rotationOf(bytes)
+        if (turn == 0) return bitmap
+        val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
+        if (upright !== bitmap) bitmap.recycle()
+        return upright
     }
+
+    /** The camera's rotation tag, so a label in a sideways photo reaches the model upright. */
+    private fun rotationOf(bytes: ByteArray): Int =
+        runCatching {
+            when (ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> QUARTER_TURN
+                ExifInterface.ORIENTATION_ROTATE_180 -> HALF_TURN
+                ExifInterface.ORIENTATION_ROTATE_270 -> THREE_QUARTER_TURN
+                else -> 0
+            }
+        }.getOrDefault(0)
+
+    private const val QUARTER_TURN = 90
+    private const val HALF_TURN = 180
+    private const val THREE_QUARTER_TURN = 270
 }

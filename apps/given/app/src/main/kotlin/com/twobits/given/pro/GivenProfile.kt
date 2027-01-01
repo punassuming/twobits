@@ -34,6 +34,10 @@ object GivenPlan {
     const val CHAT_MESSAGES = 100
     const val SELL_CHECKS = 40
 
+    /** The worker counts model calls: a chat message is up to 4, a resale check up to 7. */
+    const val CALLS_PER_MESSAGE = 4
+    const val CALLS_PER_CHECK = 7
+
     val plan =
         AppPlan(
             appId = "given",
@@ -63,13 +67,13 @@ object GivenPlan {
                     ManagedFeaturePolicy(
                         opKey = "given.item-chat",
                         label = "Item chat messages",
-                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES, "messages"),
+                        usageCounter = UsageCounterPolicy(CHAT_MESSAGES * CALLS_PER_MESSAGE, "AI calls"),
                         defaultManagedModel = "gpt-6-luna",
                     ),
                     ManagedFeaturePolicy(
                         opKey = "given.sell-value",
                         label = "Resale checks",
-                        usageCounter = UsageCounterPolicy(SELL_CHECKS, "checks"),
+                        usageCounter = UsageCounterPolicy(SELL_CHECKS * CALLS_PER_CHECK, "AI calls"),
                         defaultManagedModel = "gpt-6-luna",
                     ),
                 ),

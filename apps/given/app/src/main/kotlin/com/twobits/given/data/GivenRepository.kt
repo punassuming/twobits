@@ -203,7 +203,9 @@ class GivenRepository
             val condition = ItemCondition.fromWireId(item.condition)?.label.orEmpty()
             val (sourced, note) = resale.lookUp(ItemFacts(description = "${item.name} ($condition condition)", searchWords = item.name))
             if (sourced == null) return "No listings matched ${item.name}. ${note.take(NOTE_CHARS)}".trim()
-            dao.updateDeclutter(item.copy(sellsFor = sourced.value, sellsBasis = sourced.basis))
+            // Saved onto the thing as it is now: a Keep, Sell or Give tapped while the check ran stays.
+            val current = dao.declutterItem(item.id) ?: return "${item.name} was removed."
+            dao.updateDeclutter(current.copy(sellsFor = sourced.value, sellsBasis = sourced.basis))
             return "${item.name} sells for about ${Money.format(sourced.value)}: ${sourced.basis}."
         }
 

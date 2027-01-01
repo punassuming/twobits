@@ -272,21 +272,8 @@ class ItemRepository
                 }
 
                 ExecutionMode.LOCAL -> {
-                    if (getDeepResearch()) {
-                        // Deep research on the phone's model, with the same tools and searches.
-                        return priceAgent.research(
-                            DeepResearchRequest(
-                                item = item,
-                                model = "on-device",
-                                openAiAuthHeader = "",
-                                searchProviders = enabledSearchProviders(),
-                                readerProvider = getReaderProvider(),
-                                readerKey = getActiveReaderKey().ifBlank { null },
-                                onDeviceModel = requireNotNull(localModelFile()) { "checked above" },
-                            ),
-                            onProgress,
-                        )
-                    }
+                    // Deep research stays in the cloud: its evidence runs to tens of thousands of
+                    // tokens, far past what the phone's model takes, so on-device runs the standard path.
                     priceResearchService.researchLocal(
                         item = item,
                         modelFile = requireNotNull(localModelFile()) { "checked above" },
