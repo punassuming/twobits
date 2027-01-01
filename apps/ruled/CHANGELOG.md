@@ -30,6 +30,8 @@
 
 ### Fixes
 
+* moving an exam's date in the course plan also moves when flashcard reviews are spaced to
+
 ## 0.0.1 (2027-01-01)
 
 ### Features

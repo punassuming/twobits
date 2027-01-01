@@ -101,7 +101,9 @@ class MarketListings(
                             val listing = runCatching { loader.load(link.url) }.getOrNull()
                             val data = listing?.data
                             val price = data?.price
-                            if (problem(listing) != null || price == null || price <= 0) {
+                            // Prices are compared and shown in US dollars; a listing priced in another
+                            // currency would skew the value, so it is left out rather than converted.
+                            if (problem(listing) != null || price == null || price <= 0 || !isUsd(data.currency)) {
                                 null
                             } else {
                                 MarketListing(
@@ -131,6 +133,10 @@ class MarketListings(
 
     companion object {
         const val PER_MARKET = 5
+
+        /** True for a price in US dollars, or one whose page names no currency (the US sites searched). */
+        fun isUsd(currency: String?): Boolean = currency.isNullOrBlank() || currency.trim().equals("USD", ignoreCase = true)
+
         private const val HTTP_ERROR = 400
     }
 }

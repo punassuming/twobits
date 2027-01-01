@@ -47,6 +47,8 @@
 
 ### Fixes
 
+* a listing priced in another currency is left out of a resale check instead of being counted as dollars
+
 ## 0.0.1 (2027-01-01)
 
 ### Features

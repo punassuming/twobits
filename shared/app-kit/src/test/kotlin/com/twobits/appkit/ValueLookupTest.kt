@@ -75,4 +75,20 @@ class ValueLookupTest {
         assertTrue(BarcodeLookup.isIsbn("9780140449136"))
         assertNull(BarcodeLookup.parseMusicBrainz("1", json.parseToJsonElement("""{"releases":[]}""").jsonObject))
     }
+
+    @Test
+    fun `only dollar prices count toward a value`() {
+        assertTrue(
+            com.twobits.appkit.value.MarketListings
+                .isUsd(null),
+        )
+        assertTrue(
+            com.twobits.appkit.value.MarketListings
+                .isUsd(" usd "),
+        )
+        assertTrue(
+            !com.twobits.appkit.value.MarketListings
+                .isUsd("GBP"),
+        )
+    }
 }

@@ -139,7 +139,19 @@ class RuledRepository(
     suspend fun moveEntry(
         entry: PlanEntry,
         day: LocalDate,
-    ) = dao.updatePlanEntry(entry.copy(epochDay = day.toEpochDay()))
+    ) {
+        dao.updatePlanEntry(entry.copy(epochDay = day.toEpochDay()))
+        if (entry.kind != PlanKind.EXAM) return
+        // Reviews are spaced to the course's next exam, so a moved exam moves that deadline too.
+        val today =
+            java.time.Instant
+                .ofEpochMilli(clock())
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .toEpochDay()
+        val next = nextExamDay(dao.plan(entry.courseId), today)
+        dao.course(entry.courseId)?.let { dao.updateCourse(it.copy(examEpochDay = next)) }
+    }
 
     suspend fun finishRecording(
         lectureId: Long,
@@ -332,3 +344,9 @@ class RuledRepository(
                 .toEpochMilli()
     }
 }
+
+/** The first exam on or after [today] in a course plan, as an epoch day, or null when none is left. */
+internal fun nextExamDay(
+    plan: List<PlanEntry>,
+    today: Long,
+): Long? = plan.filter { it.kind == PlanKind.EXAM && it.epochDay >= today }.minOfOrNull { it.epochDay }
