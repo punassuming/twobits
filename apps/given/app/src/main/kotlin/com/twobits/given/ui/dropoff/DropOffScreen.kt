@@ -1,5 +1,7 @@
 package com.twobits.given.ui.dropoff
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,10 +56,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.appkit.barcode.BarcodeCamera
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
 import com.twobits.given.domain.countedValue
@@ -84,6 +89,8 @@ fun DropOffScreen(
     var editing by remember { mutableStateOf<GivenItem?>(null) }
     var pickingDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
     val takePicture =
         rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
             val file = cameraFile
@@ -175,12 +182,21 @@ fun DropOffScreen(
                                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                                 Text("  Choose")
                             }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                if (granted) scanning = true else askCamera.launch(Manifest.permission.CAMERA)
+                            }, enabled = !state.reading) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                                Text("  Scan barcodes")
+                            }
                             TextButton(onClick = viewModel::nextBag) { Text("Next bag") }
                         }
                         if (state.reading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.message?.let { message ->
                             Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Add an AI key") }
+                            if (state.needsKey) TextButton(onClick = onOpenSettings) { Text("Set up AI") }
                         }
                     }
                 }
@@ -235,6 +251,21 @@ fun DropOffScreen(
             },
             dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
         ) { DatePicker(state = picker) }
+    }
+    if (scanning) {
+        ScanDialog(
+            scanned = state.scanned,
+            bag = state.bag,
+            onCode = viewModel::scanned,
+            onAdd = {
+                viewModel.addScanned()
+                scanning = false
+            },
+            onClose = {
+                viewModel.clearScanned()
+                scanning = false
+            },
+        )
     }
     if (confirmDelete) {
         AlertDialog(
@@ -358,3 +389,44 @@ private fun AddByHand(onAdd: (String) -> Unit) {
         }, enabled = name.isNotBlank()) { Text("Add") }
     }
 }
+
+/** Scan book, music and film barcodes one after another, then add what was found to the bag. */
+@Composable
+private fun ScanDialog(
+    scanned: List<ScannedCode>,
+    bag: Int,
+    onCode: (String) -> Unit,
+    onAdd: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val found = scanned.count { it.item != null }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Scan barcodes into bag $bag") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BarcodeCamera(onCode = onCode, onError = { onClose() }, modifier = Modifier.fillMaxWidth().height(220.dp))
+                if (scanned.isEmpty()) Text("Hold up one barcode at a time: books, CDs, DVDs and games.", style = MaterialTheme.typography.bodySmall)
+                scanned.takeLast(SCAN_ROWS).reversed().forEach { code ->
+                    Text(
+                        when {
+                            code.lookingUp -> "Looking up ${code.code}…"
+                            code.item != null ->
+                                code.item.title.ifBlank { code.code } + (
+                                    code.item.by
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { ", $it" } ?: ""
+                                )
+                            else -> "${code.code}: not found; add it by hand or with a photo"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAdd, enabled = found > 0 && scanned.none { it.lookingUp }) { Text(if (found > 0) "Add $found" else "Add") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+private const val SCAN_ROWS = 6

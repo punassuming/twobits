@@ -3,12 +3,14 @@ package com.twobits.given.ui.dropoff
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.appkit.barcode.BarcodeItem
+import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.given.data.DropOff
 import com.twobits.given.data.DropOffWithItems
 import com.twobits.given.data.GivenItem
 import com.twobits.given.data.GivenRepository
 import com.twobits.given.data.ReceiptFacts
-import com.twobits.items.NoAiKeyException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,15 @@ data class DropOffState(
     val message: String? = null,
     val needsKey: Boolean = false,
     val receipt: PendingReceipt? = null,
+    /** Barcodes scanned this time, looked up and waiting to be added to the bag. */
+    val scanned: List<ScannedCode> = emptyList(),
+)
+
+/** One scanned barcode: still looking up, found in a catalogue, or unknown. */
+data class ScannedCode(
+    val code: String,
+    val item: BarcodeItem? = null,
+    val lookingUp: Boolean = true,
 )
 
 @HiltViewModel
@@ -42,6 +53,7 @@ class DropOffViewModel
     @Inject
     constructor(
         private val repository: GivenRepository,
+        private val barcodes: BarcodeLookup,
     ) : ViewModel() {
         private val mutableState = MutableStateFlow(DropOffState())
         val state: StateFlow<DropOffState> = mutableState.asStateFlow()
@@ -103,12 +115,44 @@ class DropOffViewModel
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: NoAiKeyException) {
+                } catch (e: NoAiSourceException) {
                     mutableState.update { it.copy(message = e.message, needsKey = true) }
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
                     mutableState.update { it.copy(message = "Couldn't read the photo: ${e.message ?: e.javaClass.simpleName}") }
+                } finally {
+                    mutableState.update { it.copy(reading = false) }
+                }
+            }
+        }
+
+        /** A barcode the camera read: looked up once, a second scan of the same code is ignored. */
+        fun scanned(code: String) {
+            if (mutableState.value.scanned.any { it.code == code }) return
+            mutableState.update { it.copy(scanned = it.scanned + ScannedCode(code)) }
+            viewModelScope.launch {
+                val found = runCatching { barcodes.lookUp(code) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                mutableState.update { state -> state.copy(scanned = state.scanned.map { if (it.code == code) it.copy(item = found, lookingUp = false) else it }) }
+            }
+        }
+
+        fun clearScanned() = mutableState.update { it.copy(scanned = emptyList()) }
+
+        /** Adds the scanned items that were found to the current bag, valued at thrift prices from their names. */
+        fun addScanned() {
+            val id =
+                mutableState.value.entry
+                    ?.dropOff
+                    ?.id ?: return
+            val found = mutableState.value.scanned.mapNotNull { it.item }
+            if (found.isEmpty()) return
+            val bag = mutableState.value.bag
+            mutableState.update { it.copy(reading = true, scanned = emptyList(), message = null) }
+            viewModelScope.launch {
+                try {
+                    val valued = repository.addScanned(id, found, bag)
+                    if (!valued) mutableState.update { it.copy(message = "Added ${found.size} items with no value yet. Set up AI in Settings to value them, or type each value in.", needsKey = true) }
                 } finally {
                     mutableState.update { it.copy(reading = false) }
                 }

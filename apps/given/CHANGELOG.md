@@ -4,9 +4,18 @@
 
 ### Features
 
-### Improvements
+**AI your way** — Pro, your own key, or the phone:
+* Given Pro reads donation photos and receipts for you within a monthly allowance, with no key to set up
+* or your own OpenAI, Anthropic or Google key, or a free Gemma model that runs on the phone
+* AI settings pick where each job runs: reading donations, reading receipts
 
-* Under the hood: the AI, Pro and on-device model code is now shared with Hoardr, Given and Ruled; nothing changes here
+**Barcode scanning** — scan books, CDs, DVDs and games one after another into the current bag:
+* each is looked up in MusicBrainz, Open Library or UPCitemdb
+* the AI values them at thrift-store prices from their names; with no AI set up they're added for you to value
+
+**Settings** — Pro, AI settings, light or dark, What's New, and a debug log; a first-run tour
+
+### Improvements
 
 ### Fixes
 

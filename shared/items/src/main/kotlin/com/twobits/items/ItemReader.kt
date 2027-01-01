@@ -84,6 +84,20 @@ class ItemReader(
         return parseItems(reply)
     }
 
+    /**
+     * Sorts and values items known only by name (from a barcode scan), with no photos. The reply
+     * keeps the names' order; a name the model leaves out comes back as null.
+     */
+    suspend fun readNames(
+        names: List<String>,
+        request: ReadRequest,
+    ): List<ReadItem?> {
+        if (names.isEmpty()) return emptyList()
+        val prompt = namesPrompt(names, request)
+        val read = parseItems(model.complete(INSTRUCTIONS, prompt, emptyList(), MAX_OUTPUT_TOKENS))
+        return names.mapIndexed { i, name -> read.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: read.getOrNull(i)?.takeIf { read.size == names.size } }
+    }
+
     companion object {
         private const val MAX_OUTPUT_TOKENS = 3_000
 
@@ -111,6 +125,18 @@ class ItemReader(
                     appendLine("Estimate each item's value in US dollars as ${request.value.promptWords}, as a low and high, and say in a few words what it's based on.")
                 }
                 if (request.note.isNotBlank()) appendLine("The person says: ${request.note.take(MAX_NOTE_CHARS)}")
+            }.trim()
+
+        internal fun namesPrompt(
+            names: List<String>,
+            request: ReadRequest,
+        ): String =
+            buildString {
+                appendLine("There are no photos: these items were scanned by barcode. List each one, in this order, with the name exactly as given.")
+                names.forEachIndexed { i, name -> appendLine("${i + 1}. ${name.take(MAX_NAME_CHARS)}") }
+                append(promptFor(request.copy(manyPerPhoto = true)).lineSequence().drop(1).joinToString("\n"))
+                appendLine()
+                appendLine("Assume good used condition unless the name says otherwise.")
             }.trim()
 
         private const val MAX_NOTE_CHARS = 500

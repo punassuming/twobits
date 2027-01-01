@@ -160,7 +160,7 @@ dependencies {
     // On-device model downloads run as WorkManager jobs.
     implementation(libs.work.runtime.ktx)
 
-    // Barcode scanning (ML Kit) on a CameraX preview, and QR codes for box labels.
+    // Barcode scanning (ML Kit) on a CameraX preview; it also reads box labels back.
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)

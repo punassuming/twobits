@@ -1,12 +1,15 @@
 package com.twobits.given.data
 
+import com.twobits.appkit.ai.AiRouter
+import com.twobits.appkit.barcode.BarcodeItem
+import com.twobits.appkit.barcode.BarcodeLookup
+import com.twobits.given.pro.GivenJobs
 import com.twobits.items.DonationCategory
 import com.twobits.items.ItemCondition
 import com.twobits.items.ItemReader
 import com.twobits.items.PhotoFiles
 import com.twobits.items.ReadItem
 import com.twobits.items.ReadRequest
-import com.twobits.items.TextModel
 import com.twobits.items.ValueBasis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -38,9 +41,9 @@ class GivenRepository
     constructor(
         private val dao: GivenDao,
         private val photos: PhotoFiles,
-        private val model: TextModel,
+        private val ai: AiRouter,
     ) {
-        private val reader = ItemReader(model)
+        private val reader get() = ItemReader(ai.model(GivenJobs.ITEM_READ))
 
         fun observeYear(year: Int): Flow<YearGifts> {
             val from = LocalDate.of(year, 1, 1).toEpochDay()
@@ -114,10 +117,38 @@ class GivenRepository
             return added
         }
 
+        /**
+         * Adds items scanned by barcode to the drop-off, sorted and valued at thrift prices by the
+         * person's AI from their names. With no AI set up, or if the read fails, they're added with no
+         * value for the person to fill in. Returns whether values were found.
+         */
+        suspend fun addScanned(
+            dropOffId: Long,
+            scanned: List<BarcodeItem>,
+            bag: Int,
+        ): Boolean {
+            if (scanned.isEmpty()) return true
+            val names = scanned.map { it.label() }
+            val read =
+                runCatching {
+                    reader.readNames(
+                        names,
+                        ReadRequest(jpegImages = emptyList(), kinds = DonationCategory.entries.map { it.wireId to it.label }, value = ValueBasis.THRIFT),
+                    )
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            val items =
+                scanned.mapIndexed { i, code ->
+                    read?.getOrNull(i)?.toGivenItem(dropOffId, "", bag)?.copy(name = names[i])
+                        ?: GivenItem(dropOffId = dropOffId, name = names[i], category = categoryOf(code).wireId, condition = ItemCondition.GOOD.wireId, bag = bag)
+                }
+            dao.insertItems(items)
+            return read != null
+        }
+
         /** Reads the charity's name, the date and what the receipt lists, to check before attaching. */
         suspend fun readReceipt(file: File): ReceiptFacts? {
             val image = photos.forAi(file) ?: return null
-            val reply = model.complete(RECEIPT_INSTRUCTIONS, "Read this donation receipt.", listOf(image), RECEIPT_TOKENS)
+            val reply = ai.model(GivenJobs.RECEIPT_READ).complete(RECEIPT_INSTRUCTIONS, "Read this donation receipt.", listOf(image), RECEIPT_TOKENS)
             return parseReceipt(reply)
         }
 
@@ -154,6 +185,17 @@ class GivenRepository
 
             private const val MAX_CHARITY = 80
             private const val MAX_SAYS = 160
+
+            /** A scanned item's name as a person would say it: "Kind of Blue, Miles Davis (CD)". */
+            internal fun BarcodeItem.label(): String =
+                buildString {
+                    append(title.ifBlank { "Barcode $code" })
+                    if (by.isNotBlank()) append(", ").append(by)
+                    if (format.isNotBlank()) append(" (").append(format).append(")")
+                }
+
+            /** Books and music are "books and media"; anything else waits for the person, or the AI, to sort it. */
+            internal fun categoryOf(item: BarcodeItem): DonationCategory = if (BarcodeLookup.isIsbn(item.code) || item.source == "MusicBrainz" || item.source == "Open Library") DonationCategory.BOOKS else DonationCategory.OTHER
 
             /** A read item as a donated item, at the middle of its estimate. */
             internal fun ReadItem.toGivenItem(

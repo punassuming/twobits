@@ -34,6 +34,8 @@
 
 ### Improvements
 
+* Under the hood: the shared item reader can also value things known only by name, for barcode scans; nothing changes here
+
 ### Fixes
 
 ## 0.0.1 (2027-01-01)
