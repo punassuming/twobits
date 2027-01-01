@@ -1,0 +1,38 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+    versionCatalogs {
+        create("libs") {
+            from(files("../../gradle/libs.versions.toml"))
+        }
+    }
+}
+
+includeBuild("../../shared") {
+    dependencySubstitution {
+        substitute(module("com.twobits.core:common")).using(project(":common"))
+        substitute(module("com.twobits.core:network")).using(project(":network"))
+        substitute(module("com.twobits.core:design")).using(project(":design"))
+        substitute(module("com.twobits.core:secure-store")).using(project(":secure-store"))
+        substitute(module("com.twobits.core:items")).using(project(":items"))
+    }
+}
+
+rootProject.name = "ruled"
+include(":app")

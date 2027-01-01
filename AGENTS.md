@@ -17,6 +17,7 @@ apps/
   price-drop/      — PriceDrop Android app (price tracking + deal alerts)
   given/           — Given Android app (donation tracker + year-end report for taxes)
   hoardr/          — Hoardr Android app (collection organizer with editable item types)
+  ruled/           — Ruled Android app (class recorder: notes, flashcards, page help; ages 13+)
 shared/            — Gradle composite build: shared library modules (billing, common, api-keys, network, design)
 ```
 
