@@ -561,8 +561,16 @@ jobs:
         id: asset
         run: |
           # Per-chip-type APKs: arm64-v8a is the app's APK, the others go beside it with the chip
-          # type in their names (scripts/stage-release-apks.sh).
-          dest=$(bash scripts/stage-release-apks.sh "${{ inputs.app_root }}/app/build/outputs/apk/release" "${{ inputs.rebuild_for_tag }}")
+          # type in their names (scripts/stage-release-apks.sh). A tag from before that script
+          # built one APK for every chip type, which is staged as it always was.
+          apk_dir="${{ inputs.app_root }}/app/build/outputs/apk/release"
+          if [ -f scripts/stage-release-apks.sh ]; then
+            dest=$(bash scripts/stage-release-apks.sh "$apk_dir" "${{ inputs.rebuild_for_tag }}")
+          else
+            src=$(ls "$apk_dir"/app-*release*.apk | head -n1)
+            dest="${{ inputs.rebuild_for_tag }}.apk"
+            cp "$src" "$dest"
+          fi
           src_aab=${{ inputs.app_root }}/app/build/outputs/bundle/release/app-release.aab
           [ -f "$src_aab" ] && cp "$src_aab" "${{ inputs.rebuild_for_tag }}.aab" || true
           echo "path=$dest" >> "$GITHUB_OUTPUT"
