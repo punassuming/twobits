@@ -82,6 +82,21 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Phone files: a release APK is built once per chip type instead of one file carrying all of
+    // them, so a phone downloads only its own native libraries (the on-phone AI and speech engines
+    // are most of the app's size). The release publishes the arm64-v8a file as the app's APK and
+    // the others beside it. The App Bundle already splits by chip type for Play. Debug builds stay
+    // one file for every chip type, and a bundle build turns this off (AGP 9 can't shrink both).
+    splits {
+        abi {
+            isEnable =
+                gradle.startParameter.taskNames.none { it.contains("bundle", ignoreCase = true) } &&
+                gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true

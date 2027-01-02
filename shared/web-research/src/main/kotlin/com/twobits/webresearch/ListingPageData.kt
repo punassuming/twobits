@@ -56,7 +56,7 @@ data class PageLink(
 )
 
 /** The most links a page read keeps. */
-const val MAX_PAGE_LINKS = 200
+const val MAX_PAGE_LINKS = 300
 
 /** Where a page's price was read from, in the words Debug info and the research export show. */
 object PriceSource {
@@ -769,10 +769,15 @@ const val LISTING_EXTRACT_SCRIPT = """
     var text = (document.body && document.body.innerText) || '';
     // Links with words, each address once: a store's search page lists its products this way.
     // A product often has two links, its picture and its name; the longer words are kept.
+    // Links in the page's menus, header, footer and side rails go after the rest, so a page whose
+    // menus and filters come first doesn't use up the limit before its results.
     var links = [];
+    var chrome = [];
     var byHref = {};
+    var chromeParts = 'header, nav, footer, aside, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"], [role="menu"], [role="menubar"]';
     var anchors = document.querySelectorAll('a[href]');
-    for (var j = 0; j < anchors.length; j++) {
+    var scan = Math.min(anchors.length, 5000);
+    for (var j = 0; j < scan; j++) {
       var a = anchors[j];
       var href = a.href || '';
       if (href.indexOf('http') !== 0) continue;
@@ -787,10 +792,14 @@ const val LISTING_EXTRACT_SCRIPT = """
         if (label.length > have.text.length) have.text = label.slice(0, 160);
         continue;
       }
-      if (links.length >= 200) continue;
+      var inChrome = false;
+      try { inChrome = !!(a.closest && a.closest(chromeParts)); } catch (e) {}
+      var bucket = inChrome ? chrome : links;
+      if (links.length + chrome.length >= 1500) continue;
       byHref[href] = { href: href, text: label.slice(0, 160) };
-      links.push(byHref[href]);
+      bucket.push(byHref[href]);
     }
+    links = links.concat(chrome).slice(0, 300);
     return JSON.stringify({ title: document.title || '', url: location.href, jsonld: ld.slice(0, 12), meta: meta, text: text.slice(0, 6000), shown: shownPrice(), links: links });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
 })();

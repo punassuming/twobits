@@ -11,6 +11,7 @@ import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.appkit.value.MarketListings
 import com.twobits.appkit.value.ValueLookup
 import com.twobits.appkit.value.ValueResearch
+import com.twobits.debuglog.DebugLogStore
 import com.twobits.given.BuildConfig
 import com.twobits.given.data.GivenDao
 import com.twobits.given.data.GivenDatabase
@@ -64,7 +65,8 @@ object AppModule {
     fun valueResearch(
         listings: MarketListings,
         ai: AiRouter,
-    ): ValueResearch = ValueResearch(listings, ValueLookup(listings, ai.model(GivenJobs.SELL_VALUE)), { ai.agent(GivenJobs.SELL_VALUE) })
+        log: DebugLogStore,
+    ): ValueResearch = ValueResearch(listings, ValueLookup(listings, ai.model(GivenJobs.SELL_VALUE)), { ai.agent(GivenJobs.SELL_VALUE) }, log = log)
 
     @Provides
     @Singleton

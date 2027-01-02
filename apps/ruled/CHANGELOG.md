@@ -6,6 +6,10 @@
 
 ### Improvements
 
+**Smaller download** — a phone gets only its own engine:
+* the APK is now built for phones with 64-bit Arm chips, which is nearly every phone in use, instead of one file that carried the AI and speech engines for four chip types
+* older 32-bit phones, Chromebooks and emulators have their own APK beside it on the release page
+
 ### Fixes
 
 ## 0.1.0 (2027-01-01)

@@ -77,6 +77,24 @@ object BuiltInItemTypes {
             readHints = "Read any maker's label or serial plate; guess the material from the photo.",
         )
 
+    val electronics =
+        ItemType(
+            id = "electronics",
+            name = "Electronics",
+            icon = "devices",
+            fields =
+                listOf(
+                    FieldDef("brand", "Brand"),
+                    FieldDef("model", "Model"),
+                    FieldDef("serial", "Serial number"),
+                    FieldDef("barcode", "Barcode", FieldKind.BARCODE),
+                ),
+            value = ValueSpec(match = listOf(listOf("barcode"), listOf("brand", "model")), sources = listOf("sold_listings"), refreshDays = 90),
+            capture = listOf(CaptureMode.PHOTO, CaptureMode.BARCODE, CaptureMode.MANUAL),
+            views = listOf(ViewSpec(ViewKind.GALLERY, groupBy = "brand", sort = "name", totals = listOf("value"))),
+            readHints = "Read the brand and the model name or number from the item, its label or its box; the serial is on a label or plate.",
+        )
+
     val boxes =
         ItemType(
             id = "boxes",
@@ -94,7 +112,7 @@ object BuiltInItemTypes {
             readHints = "List what you can see in the box as contents, separated by commas.",
         )
 
-    val all: List<ItemType> = listOf(music, movies, collectibles, furniture, boxes)
+    val all: List<ItemType> = listOf(music, movies, collectibles, furniture, electronics, boxes)
 }
 
 /**

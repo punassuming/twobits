@@ -3,7 +3,9 @@ package com.twobits.appkit
 import com.twobits.appkit.barcode.BarcodeLookup
 import com.twobits.appkit.value.Market
 import com.twobits.appkit.value.MarketListing
+import com.twobits.appkit.value.MarketListings
 import com.twobits.appkit.value.ValueLookup
+import com.twobits.appkit.value.ValueResearch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -90,5 +92,27 @@ class ValueLookupTest {
             !com.twobits.appkit.value.MarketListings
                 .isUsd("GBP"),
         )
+    }
+
+    @Test
+    fun `a search page link counts only when its words share one with the search`() {
+        val words = "JBL PartyBox Encore speaker"
+        assertTrue(MarketListings.sharesWord("JBL PartyBox Encore Essential Bluetooth Party Speaker", words))
+        assertTrue(MarketListings.sharesWord("partybox-encore (used)", words))
+        assertFalse(MarketListings.sharesWord("Shop on eBay", words))
+        assertTrue(MarketListings.sharesWord("Anything at all", ""))
+    }
+
+    @Test
+    fun `close variants set a value only when no listing is the same item, and at least two, and say so`() {
+        val exact = listOf(listing(180.0, true), listing(190.0, true), listing(200.0, true))
+        val close = listOf(listing(150.0, true), listing(160.0, true))
+        val fromExact = ValueResearch.valueFrom(exact, close, 1L)!!
+        assertFalse(fromExact.close)
+        assertEquals(190.0, fromExact.value, 0.0)
+        val fromClose = ValueResearch.valueFrom(emptyList(), close, 1L)!!
+        assertTrue(fromClose.close)
+        assertTrue(fromClose.basis.startsWith("close variants, not this exact item: "))
+        assertNull(ValueResearch.valueFrom(emptyList(), close.take(1), 1L))
     }
 }
