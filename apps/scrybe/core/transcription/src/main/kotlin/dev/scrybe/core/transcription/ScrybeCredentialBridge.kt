@@ -11,6 +11,9 @@ class ScrybeCredentialBridge
     constructor(
         private val apiKeyProvider: ApiKeyProvider,
     ) : CredentialBridge {
+        override val keptIds =
+            setOf(SharedCredentialId.OPENAI, SharedCredentialId.ANTHROPIC, SharedCredentialId.GEMINI)
+
         override suspend fun get(id: SharedCredentialId): String? =
             when (id) {
                 SharedCredentialId.OPENAI -> apiKeyProvider.getApiKey(ProviderType.OPENAI)

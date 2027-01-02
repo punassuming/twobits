@@ -11,6 +11,16 @@ class PriceDropCredentialBridge
     constructor(
         private val providerStore: ProviderSettingsStore,
     ) : CredentialBridge {
+        override val keptIds =
+            setOf(
+                SharedCredentialId.OPENAI,
+                SharedCredentialId.JINA,
+                SharedCredentialId.SEARCHAPI,
+                SharedCredentialId.SERPER,
+                SharedCredentialId.RAINFOREST,
+                SharedCredentialId.FIRECRAWL,
+            )
+
         override suspend fun get(id: SharedCredentialId): String? =
             when (id) {
                 SharedCredentialId.OPENAI -> providerStore.getKey(PriceDropProvider.OPENAI).takeIf { it.isNotBlank() }
@@ -51,4 +61,15 @@ class PriceDropCredentialBridge
                 else -> Unit
             }
         }
+    }
+
+/** The id a provider's key is shared under with the sibling TwoBits apps. */
+fun PriceDropProvider.sharedCredentialId(): SharedCredentialId =
+    when (this) {
+        PriceDropProvider.OPENAI -> SharedCredentialId.OPENAI
+        PriceDropProvider.WEB_SEARCH -> SharedCredentialId.JINA
+        PriceDropProvider.SHOPPING -> SharedCredentialId.SEARCHAPI
+        PriceDropProvider.SERPER -> SharedCredentialId.SERPER
+        PriceDropProvider.RAINFOREST -> SharedCredentialId.RAINFOREST
+        PriceDropProvider.FIRECRAWL -> SharedCredentialId.FIRECRAWL
     }

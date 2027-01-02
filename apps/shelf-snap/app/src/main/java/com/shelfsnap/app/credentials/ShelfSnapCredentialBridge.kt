@@ -10,6 +10,16 @@ class ShelfSnapCredentialBridge
     constructor(
         private val repository: ItemRepository,
     ) : CredentialBridge {
+        override val keptIds =
+            setOf(
+                SharedCredentialId.OPENAI,
+                SharedCredentialId.JINA,
+                SharedCredentialId.BRAVE,
+                SharedCredentialId.SEARCHAPI,
+                SharedCredentialId.SERPER,
+                SharedCredentialId.FIRECRAWL,
+            )
+
         override suspend fun get(id: SharedCredentialId): String? =
             when (id) {
                 SharedCredentialId.OPENAI -> repository.getApiKey().takeIf { it.isNotBlank() }

@@ -1,6 +1,8 @@
 package com.twobits.appkit.ui
 
 import android.content.Context
+import com.twobits.appkit.di.sharedId
+import com.twobits.securestore.ipc.SharedCredentialClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -65,6 +67,7 @@ class AiSettingsViewModel
         private val keys: AiSettingsStore,
         private val jobs: AiJobSettings,
         private val local: LocalLlmManager,
+        private val siblings: SharedCredentialClient,
         billing: BillingManager,
     ) : ViewModel() {
         val setup: StateFlow<AiSetup> = keys.setup.stateIn(viewModelScope, SharingStarted.Eagerly, AiSetup())
@@ -84,9 +87,21 @@ class AiSettingsViewModel
 
         fun setModel(model: String) = viewModelScope.launch { keys.setModel(model) }
 
-        fun saveKey(key: String) = viewModelScope.launch { keys.saveKey(setup.value.vendor, key) }
+        // A key saved or removed here is saved or removed in the sibling TwoBits apps too, so a
+        // deleted key isn't read back from another app.
+        fun saveKey(key: String) =
+            viewModelScope.launch {
+                val vendor = setup.value.vendor
+                keys.saveKey(vendor, key)
+                runCatching { siblings.mirror(vendor.sharedId(), key.trim()) }
+            }
 
-        fun clearKey() = viewModelScope.launch { keys.clearKey(setup.value.vendor) }
+        fun clearKey() =
+            viewModelScope.launch {
+                val vendor = setup.value.vendor
+                keys.clearKey(vendor)
+                runCatching { siblings.clear(vendor.sharedId()) }
+            }
 
         fun setSource(
             op: String,

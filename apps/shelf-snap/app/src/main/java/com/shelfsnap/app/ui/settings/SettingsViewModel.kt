@@ -526,6 +526,7 @@ class SettingsViewModel
         fun clearJinaKey() {
             viewModelScope.launch {
                 repository.saveJinaApiKey("")
+                credentialClient.clear(SharedCredentialId.JINA)
                 _editJinaKey.update { "" }
                 _isSearchSaved.update { false }
                 _jinaTestResult.update { null }
@@ -547,6 +548,7 @@ class SettingsViewModel
         fun clearFirecrawlKey() {
             viewModelScope.launch {
                 repository.saveFirecrawlApiKey("")
+                credentialClient.clear(SharedCredentialId.FIRECRAWL)
                 _editFirecrawlKey.update { "" }
                 _isSearchSaved.update { false }
                 _firecrawlTestResult.update { null }
@@ -557,6 +559,7 @@ class SettingsViewModel
         fun clearBraveKey() {
             viewModelScope.launch {
                 repository.saveBraveApiKey("")
+                credentialClient.clear(SharedCredentialId.BRAVE)
                 _editBraveKey.update { "" }
                 _isSearchSaved.update { false }
                 _braveTestResult.update { null }
@@ -661,6 +664,7 @@ class SettingsViewModel
         fun clearSearchapiKey() {
             viewModelScope.launch {
                 repository.saveSearchapiApiKey("")
+                credentialClient.clear(SharedCredentialId.SEARCHAPI)
                 _editSearchapiKey.update { "" }
                 _isSearchSaved.update { false }
                 _searchapiTestResult.update { null }
@@ -719,6 +723,7 @@ class SettingsViewModel
         fun clearSerperKey() {
             viewModelScope.launch {
                 repository.saveSerperApiKey("")
+                credentialClient.clear(SharedCredentialId.SERPER)
                 _editSerperKey.update { "" }
                 _isSearchSaved.update { false }
                 _serperTestResult.update { null }
@@ -863,6 +868,7 @@ class SettingsViewModel
         fun clearApiKey() {
             viewModelScope.launch {
                 repository.saveApiKey("")
+                credentialClient.clear(SharedCredentialId.OPENAI)
                 _editKey.update { "" }
                 _isKeyVerified.update { null }
                 _keyVerifyError.update { null }

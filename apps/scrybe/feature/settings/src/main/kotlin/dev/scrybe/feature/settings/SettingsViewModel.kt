@@ -776,6 +776,7 @@ class SettingsViewModel
                 val trimmed = apiKey.value.trim()
                 if (trimmed.isEmpty()) {
                     apiKeyProvider.clearApiKey(ProviderType.OPENAI)
+                    credentialClient.clear(SharedCredentialId.OPENAI)
                     apiKeyValidationStatus.value = ApiKeyValidationStatus.Unknown
                     apiKeyValidationMessage.value = "API key cleared"
                     profileSuggestionModelTestState.value = ProfileSuggestionModelTestUiState.Idle
@@ -803,6 +804,7 @@ class SettingsViewModel
         fun clearApiKey() {
             viewModelScope.launch {
                 apiKeyProvider.clearApiKey(ProviderType.OPENAI)
+                credentialClient.clear(SharedCredentialId.OPENAI)
                 apiKey.value = ""
                 apiKeyValidationStatus.value = ApiKeyValidationStatus.Unknown
                 apiKeyValidationMessage.value = "API key cleared"

@@ -12,6 +12,7 @@ import javax.inject.Singleton
 
 private const val METHOD_GET = "get"
 private const val METHOD_SET = "set"
+private const val METHOD_CLEAR = "clear"
 private const val EXTRA_ID = "id"
 private const val EXTRA_VALUE = "value"
 
@@ -30,6 +31,8 @@ private val SIBLING_APP_IDS =
  *
  * - readThrough(id): returns the first non-blank value found in an installed sibling
  * - mirror(id, value): writes to every installed sibling
+ * - clear(id): removes the key from every installed sibling, so a key the person deleted
+ *   isn't read back from another app the next time it's missing here
  *
  * Never throws — SecurityException (signature mismatch in dev), unknown authority (not installed),
  * and null Bundle are all silently swallowed.
@@ -82,4 +85,12 @@ class SharedCredentialClient
                 .filter { it != ownAppId() }
                 .forEach { appId -> callSibling(appId, METHOD_SET, extras) }
         }
+
+        suspend fun clear(id: SharedCredentialId) =
+            withContext(Dispatchers.IO) {
+                val extras = Bundle().apply { putString(EXTRA_ID, id.wireId) }
+                SIBLING_APP_IDS
+                    .filter { it != ownAppId() }
+                    .forEach { appId -> callSibling(appId, METHOD_CLEAR, extras) }
+            }
     }

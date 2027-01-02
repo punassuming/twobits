@@ -121,6 +121,7 @@ class ByokVendorViewModel
             if (current == CloudLlmVendor.OPENAI) return
             viewModelScope.launch {
                 apiKeyProvider.clearVendorKey(current)
+                runCatching { credentialClient.clear(current.credentialId()) }
                 savedKeys.value = savedKeys.value - current
                 draftKey.value = ""
                 message.value = "${current.displayName} key removed"

@@ -8,6 +8,12 @@
 
 ### Fixes
 
+**API keys** — keys stay in step across your TwoBits apps:
+* a key saved here is copied to your other TwoBits apps
+* removing a key here removes it from them too
+
+* Shared: debug builds no longer print any service's API key in network logs
+
 ## 0.2.0 (2027-01-02)
 
 ### Features

@@ -23,6 +23,7 @@ import com.twobits.localai.LocalBackendStatusController
 import com.twobits.localai.LocalBackendUiState
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.pricedrop.R
+import com.twobits.pricedrop.credentials.sharedCredentialId
 import com.twobits.pricedrop.data.local.LocalModelManager
 import com.twobits.pricedrop.data.provider.AiFeature
 import com.twobits.pricedrop.data.provider.CredentialCheck
@@ -181,18 +182,9 @@ class SettingsViewModel
                 if (providerStore.migrateCouponProvider()) {
                     credentialClient.mirror(SharedCredentialId.COUPON, "")
                 }
-                val readThroughPairs =
-                    listOf(
-                        PriceDropProvider.OPENAI to SharedCredentialId.OPENAI,
-                        PriceDropProvider.WEB_SEARCH to SharedCredentialId.JINA,
-                        PriceDropProvider.SHOPPING to SharedCredentialId.SEARCHAPI,
-                        PriceDropProvider.SERPER to SharedCredentialId.SERPER,
-                        PriceDropProvider.RAINFOREST to SharedCredentialId.RAINFOREST,
-                        PriceDropProvider.FIRECRAWL to SharedCredentialId.FIRECRAWL,
-                    )
-                readThroughPairs.forEach { (provider, credId) ->
+                PriceDropProvider.entries.forEach { provider ->
                     if (providerStore.getKey(provider).isBlank()) {
-                        credentialClient.readThrough(credId)?.let { sibling ->
+                        credentialClient.readThrough(provider.sharedCredentialId())?.let { sibling ->
                             providerStore.setKey(provider, sibling)
                         }
                     }
@@ -388,14 +380,7 @@ class SettingsViewModel
         ) {
             viewModelScope.launch {
                 providerStore.setKey(p, key)
-                when (p) {
-                    PriceDropProvider.OPENAI -> credentialClient.mirror(SharedCredentialId.OPENAI, key)
-                    PriceDropProvider.WEB_SEARCH -> credentialClient.mirror(SharedCredentialId.JINA, key)
-                    PriceDropProvider.SHOPPING -> credentialClient.mirror(SharedCredentialId.SEARCHAPI, key)
-                    PriceDropProvider.SERPER -> credentialClient.mirror(SharedCredentialId.SERPER, key)
-                    PriceDropProvider.RAINFOREST -> credentialClient.mirror(SharedCredentialId.RAINFOREST, key)
-                    PriceDropProvider.FIRECRAWL -> credentialClient.mirror(SharedCredentialId.FIRECRAWL, key)
-                }
+                credentialClient.mirror(p.sharedCredentialId(), key)
                 val formatCheck = CredentialCheck.check(p, key)
                 if (!formatCheck.isValid) {
                     setValidation(p, ProviderValidation(message = formatCheck.message, isValid = false))
@@ -440,6 +425,7 @@ class SettingsViewModel
         fun clearProviderKey(p: PriceDropProvider) {
             viewModelScope.launch {
                 providerStore.clearKey(p)
+                credentialClient.clear(p.sharedCredentialId())
                 setValidation(p, ProviderValidation())
                 // Otherwise the reader picker (visible only while Firecrawl has a valid key)
                 // disappears with the selection still pointed at Firecrawl — reads silently go
