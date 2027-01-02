@@ -25,7 +25,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +41,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.RuledRepository
-import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.Notice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,9 +127,9 @@ fun AskScreen(
     var text by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     LaunchedEffect(exchanges.size, busy) { if (exchanges.isNotEmpty()) list.animateScrollToItem(exchanges.size) }
-    Scaffold(topBar = { TopAppBar(title = { Text("Ask ${course?.name.orEmpty()}") }, navigationIcon = { BackButton(onBack) }) }) { padding ->
+    Scaffold(topBar = { TwoBitsTopAppBar(title = "Ask ${course?.name.orEmpty()}", onNavigateBack = onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
                 item {
                     Text(
                         "Answers come only from this course's notes, transcripts and page photos, with where each came from.",
@@ -138,14 +138,14 @@ fun AskScreen(
                     )
                 }
                 items(exchanges) { exchange ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                         Card(
                             Modifier.fillMaxWidth(0.85f).align(Alignment.End),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         ) { Text(exchange.question, Modifier.padding(12.dp)) }
                         exchange.answer?.let { answer ->
                             Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                                     Text(answer)
                                     exchange.sources.forEach { source ->
                                         Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
@@ -162,7 +162,7 @@ fun AskScreen(
                 }
             }
             if (exchanges.lastOrNull()?.answer != null && !busy) {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     AssistChip(onClick = viewModel::makeCards, label = { Text("Make 5 flashcards") })
                     AssistChip(onClick = { viewModel.simpler() }, label = { Text("Simpler, please") })
                 }

@@ -1,9 +1,7 @@
 package com.twobits.hoardr.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.twobits.items.ui.AppAccent
-import com.twobits.items.ui.TwoBitsAppTheme
+import com.twobits.design.AppAccent
 
 /** Hoardr's violet (design doc: #B49CFF on dark). */
 val HoardrAccent =
@@ -15,6 +13,3 @@ val HoardrAccent =
         onDark = Color(0xFF22115E),
         darkContainer = Color(0xFF3A2A78),
     )
-
-@Composable
-fun HoardrTheme(content: @Composable () -> Unit) = TwoBitsAppTheme(HoardrAccent, content = content)

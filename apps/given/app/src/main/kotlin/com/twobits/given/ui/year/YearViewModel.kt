@@ -8,7 +8,6 @@ import com.twobits.given.domain.YearReport
 import com.twobits.given.domain.yearReport
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -29,8 +28,9 @@ class YearViewModel
     @Inject
     constructor(
         private val repository: GivenRepository,
+        choice: YearChoice,
     ) : ViewModel() {
-        private val year = MutableStateFlow(LocalDate.now().year)
+        private val year = choice.year
 
         @OptIn(ExperimentalCoroutinesApi::class)
         val state: StateFlow<YearState> =

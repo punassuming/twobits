@@ -14,18 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +40,8 @@ import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.barcode.BarcodeCamera
 import com.twobits.appkit.barcode.BarcodeItem
 import com.twobits.appkit.barcode.BarcodeLookup
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.domain.barcodeOf
 import com.twobits.hoardr.domain.fields
@@ -162,9 +159,9 @@ fun ScanScreen(
     LaunchedEffect(Unit) { if (!granted) askCamera.launch(Manifest.permission.CAMERA) }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Scan into ${state.type?.name.orEmpty()}") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "Scan into ${state.type?.name.orEmpty()}",
+                onNavigateBack = onBack,
             )
         },
     ) { padding ->
@@ -201,7 +198,7 @@ fun ScanScreen(
                     ScanRowView(row, onPhotoInstead = onPhotoInstead, onRemove = { viewModel.remove(row.code) })
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 TextButton(onClick = onPhotoInstead) { Text("Shelf photo") }
                 Button(onClick = viewModel::addAll, enabled = state.ready.isNotEmpty(), modifier = Modifier.weight(1f)) {
                     Text(if (state.ready.isEmpty()) "Add" else "Add all ${state.ready.size}")
@@ -220,7 +217,7 @@ private fun ScanRowView(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         when {
             row.looking ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     CircularProgressIndicator(Modifier.height(16.dp))
                     Text("Looking up ${row.code}…", style = MaterialTheme.typography.bodyMedium)
                 }

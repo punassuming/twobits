@@ -14,13 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.core.localmodels.LocalModelState
 import com.twobits.core.localmodels.SpeechModel
+import com.twobits.design.TwoBitsSpacing
 import com.twobits.ruled.data.RuledSpeech
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,7 +58,7 @@ class SpeechModelsViewModel
 fun SpeechModelsSection(viewModel: SpeechModelsViewModel = hiltViewModel()) {
     val states by viewModel.states.collectAsStateWithLifecycle()
     val preferred by viewModel.preferred.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
         Text("Transcribe on this phone", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(
             "Download a speech model to transcribe classes with no key, and without the audio leaving the phone. " +

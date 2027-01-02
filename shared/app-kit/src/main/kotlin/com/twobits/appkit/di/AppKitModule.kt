@@ -53,21 +53,6 @@ object AppKitModule {
 
     @Provides
     @Singleton
-    fun billingConfig(profile: AppProfile): BillingConfig = BillingConfig(profile.revenueCatPublicKey, profile.plan.proEntitlementId)
-
-    @Provides
-    @Singleton
-    fun billingManager(
-        @ApplicationContext context: Context,
-        config: BillingConfig,
-    ): BillingManager = BillingManager(context, config)
-
-    @Provides
-    @Singleton
-    fun subscriptions(billingManager: BillingManager): SubscriptionRepository = SubscriptionRepository(billingManager)
-
-    @Provides
-    @Singleton
     fun proGateway(
         client: OkHttpClient,
         profile: AppProfile,
@@ -109,6 +94,29 @@ object AppKitModule {
 }
 
 private const val PRO_CHECK_MS = 3_000L
+
+/**
+ * The store-backed billing graph, kept apart from [AppKitModule] so an app's JVM screen tests
+ * can swap it for a fake with `@TestInstallIn(replaces = [AppKitBillingModule::class])`.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AppKitBillingModule {
+    @Provides
+    @Singleton
+    fun billingConfig(profile: AppProfile): BillingConfig = BillingConfig(profile.revenueCatPublicKey, profile.plan.proEntitlementId)
+
+    @Provides
+    @Singleton
+    fun billingManager(
+        @ApplicationContext context: Context,
+        config: BillingConfig,
+    ): BillingManager = BillingManager(context, config)
+
+    @Provides
+    @Singleton
+    fun subscriptions(billingManager: BillingManager): SubscriptionRepository = SubscriptionRepository(billingManager)
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

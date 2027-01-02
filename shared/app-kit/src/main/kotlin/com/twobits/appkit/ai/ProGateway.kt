@@ -1,5 +1,6 @@
 package com.twobits.appkit.ai
 
+import com.twobits.network.await
 import com.twobits.network.llm.CloudLlmVendor
 import com.twobits.network.llm.CloudTextClient
 import com.twobits.network.llm.CloudTextException
@@ -61,7 +62,7 @@ class ProGateway(
                     .apply { headers(op).forEach { (name, value) -> header(name, value) } }
                     .post(body)
                     .build()
-            okHttpClient.newCall(request).execute().use { response ->
+            okHttpClient.newCall(request).await().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw CloudTextException(CloudLlmVendor.OPENAI, response.code, "Pro transcription failed (${response.code}): ${text.take(MAX_ERROR)}")
                 runCatching {

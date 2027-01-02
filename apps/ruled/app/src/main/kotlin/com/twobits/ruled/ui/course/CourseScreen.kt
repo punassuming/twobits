@@ -45,7 +45,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +68,9 @@ import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.ConfirmDialog
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.items.PhotoFiles
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.Lecture
@@ -80,7 +82,6 @@ import com.twobits.ruled.domain.CoursePlan
 import com.twobits.ruled.domain.PlanKind
 import com.twobits.ruled.domain.PlanLine
 import com.twobits.ruled.domain.SyllabusPlan
-import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.ExamDateDialog
 import com.twobits.ruled.ui.common.Notice
 import com.twobits.ruled.ui.common.dayLabel
@@ -278,9 +279,9 @@ fun CourseScreen(
         }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(state.course?.name.orEmpty()) },
-                navigationIcon = { BackButton(onBack) },
+            TwoBitsTopAppBar(
+                title = state.course?.name.orEmpty(),
+                onNavigateBack = onBack,
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -302,7 +303,7 @@ fun CourseScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 Button(onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     // The notification lets the recording keep going with the screen off; the microphone is what's needed.
@@ -338,7 +339,7 @@ fun CourseScreen(
                 )
             }
             if (readingPage) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
                     CircularProgressIndicator(Modifier.padding(2.dp))
                     Text("Reading the page…")
                 }
@@ -437,12 +438,12 @@ fun CourseScreen(
         }, onDismiss = { pickingExam = false })
     }
     if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text("Delete ${state.course?.name}?") },
-            text = { Text("Its recordings, notes, flashcards and page photos are deleted from this phone. This can't be undone.") },
-            confirmButton = { TextButton(onClick = { viewModel.delete(onBack) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        ConfirmDialog(
+            title = "Delete ${state.course?.name}?",
+            text = "Its recordings, notes, flashcards and page photos are deleted from this phone. This can't be undone.",
+            onConfirm = { viewModel.delete(onBack) },
+            onDismiss = { deleting = false },
+            dismissLabel = "Cancel",
         )
     }
     editing?.let { card ->
@@ -461,7 +462,7 @@ private fun LectureList(
     lectures: List<Lecture>,
     onOpen: (Long) -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
         if (lectures.isEmpty()) item { EmptyText("Tap Record at the start of class. Ruled keeps recording with the screen off.") }
         items(lectures, key = { it.id }) { lecture ->
             Card(Modifier.fillMaxWidth().clickable { onOpen(lecture.id) }) {
@@ -508,7 +509,7 @@ private fun CardList(
     onReview: () -> Unit,
     onEdit: (StudyCard) -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
         if (cards.isEmpty()) item { EmptyText("Flashcards come from your lectures' notes and from Ask.") }
         if (due > 0) item { Button(onClick = onReview, modifier = Modifier.fillMaxWidth()) { Text("Review $due due") } }
         items(cards, key = { it.id }) { card ->
@@ -532,7 +533,7 @@ private fun PageList(
     onOpen: (Long) -> Unit,
     onPick: () -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
         item {
             OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
@@ -567,7 +568,7 @@ fun CardEditor(
         onDismissRequest = onDismiss,
         title = { Text("Edit card") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 OutlinedTextField(question, { question = it }, label = { Text("Question") })
                 OutlinedTextField(answer, { answer = it }, label = { Text("Answer") })
             }
@@ -604,9 +605,9 @@ private fun PlanList(
                 .previousOrSame(java.time.DayOfWeek.MONDAY),
         )
     val recorded = lectures.associateBy { it.number }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 Button(onClick = onShoot, enabled = !reading) { Text(if (plan.isEmpty()) "Photograph the syllabus" else "New syllabus photo") }
                 OutlinedButton(onClick = onPick, enabled = !reading) { Text("Choose") }
             }
@@ -624,7 +625,7 @@ private fun PlanList(
                 val day = LocalDate.ofEpochDay(entry.epochDay)
                 val thisWeek = !day.isBefore(weekStart) && day.isBefore(weekStart.plusWeeks(1))
                 val lecture = entry.lecture?.let { recorded[it] }
-                Row(Modifier.fillMaxWidth().clickable { onFix(entry) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { onFix(entry) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
                     Column(Modifier.width(PLAN_DATE_WIDTH)) {
                         Text(dayLabel(entry.epochDay), style = MaterialTheme.typography.labelLarge, fontWeight = if (thisWeek) FontWeight.Bold else FontWeight.Normal)
                         if (thisWeek) Text("this week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

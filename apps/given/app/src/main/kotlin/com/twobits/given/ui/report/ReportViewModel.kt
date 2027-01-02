@@ -11,8 +11,10 @@ import com.twobits.given.domain.YearReport
 import com.twobits.given.domain.reportCsv
 import com.twobits.given.domain.writeReportPdf
 import com.twobits.given.domain.yearReport
+import com.twobits.given.ui.year.YearChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,18 +28,25 @@ class ReportViewModel
     @Inject
     constructor(
         private val repository: GivenRepository,
+        choice: YearChoice,
     ) : ViewModel() {
+        /** The year picked on the Year tab, for the Report tab. */
+        val chosenYear: StateFlow<Int> = choice.year
+        private var loading: Job? = null
+
         private val mutableReport = MutableStateFlow<YearReport?>(null)
         val report: StateFlow<YearReport?> = mutableReport.asStateFlow()
         private var gifts = YearGifts()
 
         fun load(year: Int) {
-            viewModelScope.launch {
-                repository.observeYear(year).collect {
-                    gifts = it
-                    mutableReport.value = yearReport(year, it.dropOffs, it.cash)
+            loading?.cancel()
+            loading =
+                viewModelScope.launch {
+                    repository.observeYear(year).collect {
+                        gifts = it
+                        mutableReport.value = yearReport(year, it.dropOffs, it.cash)
+                    }
                 }
-            }
         }
 
         /** A saved photo decoded down to [longSidePx] on its long side, so a year of photos fits in the PDF. */

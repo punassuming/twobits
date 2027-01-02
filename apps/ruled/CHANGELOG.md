@@ -6,6 +6,17 @@
 
 ### Improvements
 
+**Bottom bar** — Courses, Review and Settings, like the other TwoBits apps:
+* the bar shows on those three screens and hides on course, lecture, recording and other pushed screens
+* Review takes every course's due cards; a course's own review still opens from the course
+* coming back to Review picks up cards that came due since you last looked
+
+**Look** — Ruled now matches the rest of the family:
+* the family font, rounded corners and top bar on every screen
+* lime-tinted surfaces in dark and light, as in the Ruled design
+* settings in the family order, with transcribing, who Ruled is for and Appearance in their own cards
+* Review's empty screen and delete confirmations use the family layout
+
 ### Fixes
 
 ## 0.1.2 (2027-01-02)

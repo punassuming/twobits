@@ -3,6 +3,7 @@ package com.twobits.given.ui.dropoff
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.KitTasks
 import com.twobits.appkit.ai.AiRouter
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.appkit.barcode.BarcodeItem
@@ -70,6 +71,7 @@ class DropOffViewModel
         private val barcodes: BarcodeLookup,
         private val ai: AiRouter,
         private val chatStore: ItemChatStore,
+        private val tasks: KitTasks,
     ) : ViewModel() {
         /** Tell me more for one item, as in Shelf Snap; made when the item's editor asks for it. */
         fun chatFor(itemId: Long): ItemChatSession = chats.getOrPut(itemId) { newChat(itemId) }
@@ -164,7 +166,12 @@ class DropOffViewModel
             mutableState.update { it.copy(reading = true, message = null, needsKey = false) }
             viewModelScope.launch {
                 try {
-                    val added = repository.readPhotos(id, files, state.bag, onePerPhoto = state.bagMode)
+                    val added =
+                        tasks.track("Reading your photos") {
+                            repository.readPhotos(id, files, state.bag, onePerPhoto = state.bagMode) { saved ->
+                                mutableState.update { it.copy(photos = it.photos - saved.toSet()) }
+                            }
+                        }
                     mutableState.update {
                         it.copy(
                             photos = it.photos - files.toSet(),

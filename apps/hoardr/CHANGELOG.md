@@ -6,6 +6,16 @@
 
 ### Improvements
 
+**Bottom bar** — Collection, Boxes, Types and Settings, like the other TwoBits apps:
+* the bar shows on those four screens and hides on item, camera and other pushed screens
+* snapping new items stays the floating button on Collection
+
+**Look** — Hoardr now matches the rest of the family:
+* the family font, rounded corners and top bar on every screen
+* violet-tinted surfaces in dark and light, as in the Hoardr design
+* settings in the family order, with Appearance in its own card
+* reading photos shows in the running-task bar at the bottom; Cancel there stops the read and its request
+
 ### Fixes
 
 ## 0.1.2 (2027-01-02)

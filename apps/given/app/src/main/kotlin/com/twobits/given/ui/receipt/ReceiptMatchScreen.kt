@@ -14,19 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +40,8 @@ import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.given.data.DropOffWithItems
 import com.twobits.given.data.GivenRepository
 import com.twobits.given.data.ReceiptFacts
@@ -146,17 +143,17 @@ fun ReceiptMatchScreen(
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(viewModel::picked) }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Match a receipt") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "Match a receipt",
+                onNavigateBack = onBack,
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
             if (state.photo == null) {
                 item {
                     Text("Scan the charity's receipt and Given finds the drop-off it belongs to.", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item), modifier = Modifier.padding(top = 8.dp)) {
                         Button(onClick = {
                             val file = viewModel.newCameraFile()
                             cameraFile = file
@@ -213,7 +210,7 @@ fun ReceiptMatchScreen(
                     )
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                         if (state.all.isNotEmpty()) OutlinedButton(onClick = { picking = !picking }) { Text("Pick another") }
                         Button(onClick = { viewModel.attach(onAttached) }, enabled = chosen != null) { Text("Attach receipt") }
                     }

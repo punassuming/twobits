@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,12 +37,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.domain.stamp
 import com.twobits.ruled.recording.LectureRecorder
 import com.twobits.ruled.recording.RecorderState
 import com.twobits.ruled.recording.RecordingService
-import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.Notice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,7 +109,7 @@ fun RecordScreen(
     BackHandler(enabled = state.recording) { leaving = true }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Recording") }, navigationIcon = { BackButton { if (state.recording) leaving = true else onBack() } })
+            TwoBitsTopAppBar(title = "Recording", onNavigateBack = { if (state.recording) leaving = true else onBack() })
         },
     ) { padding ->
         Column(
@@ -124,7 +124,7 @@ fun RecordScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
                 FilledTonalButton(onClick = { if (state.paused) viewModel.resume() else viewModel.pause() }, enabled = state.recording, modifier = Modifier.weight(1f)) {
                     Icon(if (state.paused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = null)
                     Text(if (state.paused) " Resume" else " Pause")

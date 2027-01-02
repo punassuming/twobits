@@ -12,14 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +40,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import com.twobits.appkit.KitTasks
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.appkit.app.TwoBitsApps
 import com.twobits.appkit.app.sendToApp
 import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.given.data.Decision
 import com.twobits.given.data.DeclutterItem
 import com.twobits.given.data.GivenRepository
@@ -56,11 +54,13 @@ import com.twobits.items.ItemCondition
 import com.twobits.items.Money
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -69,6 +69,7 @@ class DeclutterViewModel
     @Inject
     constructor(
         private val repository: GivenRepository,
+        private val tasks: KitTasks,
     ) : ViewModel() {
         val items: StateFlow<List<DeclutterItem>> = repository.observeDeclutter().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
         val reading = MutableStateFlow(false)
@@ -91,8 +92,10 @@ class DeclutterViewModel
             needsAi.value = false
             viewModelScope.launch {
                 try {
-                    repository.readForDeclutter(session.trim(), file)
+                    tasks.track("Reading the photo") { repository.readForDeclutter(session.trim(), file) }
                 } catch (e: CancellationException) {
+                    // Cancelled from the footer: the photo was never read, so don't keep it.
+                    withContext(NonCancellable) { repository.deletePhoto(file) }
                     throw e
                 } catch (e: NoAiSourceException) {
                     needsAi.value = true
@@ -166,7 +169,6 @@ class DeclutterViewModel
 /** Keep, sell or give, one thing at a time (canvas "Declutter"). Both prices come from the same read. */
 @Composable
 fun DeclutterScreen(
-    onBack: () -> Unit,
     onOpenDropOff: (Long) -> Unit,
     onOpenAiSettings: () -> Unit,
     viewModel: DeclutterViewModel = hiltViewModel(),
@@ -194,13 +196,12 @@ fun DeclutterScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (title.isBlank()) "Declutter" else "Declutter · $title") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = if (title.isBlank()) "Declutter" else "Declutter · $title",
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
             if (items.isEmpty()) {
                 item {
                     Text("Go through a closet or a room one thing at a time. For each, Given shows what it would sell for and what it's worth as a gift, and you pick keep, sell or give.")
@@ -232,7 +233,7 @@ fun DeclutterScreen(
                 handOffSection(sell, "Sell with Shelf Snap", SHELF_SNAP) { item -> sendTo(context, SHELF_SNAP, item, viewModel.fileAuthority) { viewModel.handedOff(item) } }
                 if (items.none { it.decision != Decision.NONE }) item { Text("Nothing decided yet.") }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                         TextButton(onClick = { finishing = false }) { Text("Back to the session") }
                         TextButton(onClick = {
                             viewModel.endSession {
@@ -253,7 +254,7 @@ fun DeclutterScreen(
                 current?.let { thing ->
                     item { ThingCard(thing, checking = checking == thing.id, onCheckResale = { viewModel.checkResale(thing) }) }
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(onClick = { viewModel.decide(thing, Decision.KEEP) }, modifier = Modifier.weight(1f)) { Text("Keep") }
                             FilledTonalButton(onClick = { viewModel.decide(thing, Decision.SELL) }, modifier = Modifier.weight(1f)) { Text("Sell") }
                             Button(onClick = { viewModel.decide(thing, Decision.GIVE) }, modifier = Modifier.weight(1f)) { Text("Give") }
@@ -262,7 +263,7 @@ fun DeclutterScreen(
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                         Button(onClick = ::shoot, enabled = !reading) { Text(if (items.isEmpty()) "Photograph the first thing" else "Next thing") }
                         TextButton(onClick = viewModel::undo) { Text("Undo") }
                         current?.let { TextButton(onClick = { viewModel.skip(it) }) { Text("Skip") } }
@@ -296,7 +297,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.handOffSection(
     if (things.isEmpty()) return
     item(key = app) { Text("$title · ${things.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
     items(things, key = { "$app-${it.id}" }) { thing ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
             Text(thing.name, Modifier.weight(1f).padding(top = 12.dp))
             TextButton(onClick = { onSend(thing) }) { Text("Send") }
         }
@@ -311,7 +312,7 @@ private fun ThingCard(
     onCheckResale: () -> Unit,
 ) {
     Card {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
             if (thing.photo.isNotBlank()) {
                 AsyncImage(
                     model = File(thing.photo),

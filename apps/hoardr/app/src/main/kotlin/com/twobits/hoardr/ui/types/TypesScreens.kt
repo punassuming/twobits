@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,7 +28,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.items.FieldDef
 import com.twobits.items.FieldKind
 import com.twobits.items.ItemType
@@ -49,7 +49,6 @@ import com.twobits.items.ViewKind
 /** The item types (canvas "Item types"): each with its fields and how many items use it. */
 @Composable
 fun TypesScreen(
-    onBack: () -> Unit,
     onOpenType: (String?) -> Unit,
     onDescribe: () -> Unit,
     viewModel: TypesViewModel = hiltViewModel(),
@@ -57,13 +56,12 @@ fun TypesScreen(
     val types by viewModel.types.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Item types") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "Item types",
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
             item {
                 Text(
                     "Each type sets its own fields, where values come from and how it's shown. Items of every type still share one search and one total.",
@@ -86,7 +84,7 @@ fun TypesScreen(
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     Button(onClick = onDescribe) { Text("Describe a new type") }
                     OutlinedButton(onClick = { onOpenType(null) }) { Text("Build one by hand") }
                 }
@@ -118,13 +116,13 @@ fun NewTypeScreen(
     var text by remember { mutableStateOf("") }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("New item type") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "New item type",
+                onNavigateBack = onBack,
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
             item {
                 OutlinedTextField(
                     value = text,
@@ -154,7 +152,7 @@ fun NewTypeScreen(
                                 if (draft.problems.isNotEmpty()) {
                                     Text("Needs a fix before it can be created: ${draft.problems.joinToString("; ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                                     Button(onClick = { viewModel.create(onBack) }, enabled = draft.problems.isEmpty()) { Text("Create type") }
                                     OutlinedButton(onClick = { viewModel.editFirst()?.let(onEditFirst) }) { Text("Edit first") }
                                 }
@@ -207,9 +205,9 @@ fun TypeEditorScreen(
     val type = editing
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(type?.name?.ifBlank { "New type" } ?: "") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = type?.name?.ifBlank { "New type" } ?: "",
+                onNavigateBack = onBack,
                 actions = {
                     if (typeId != null) IconButton(onClick = { viewModel.deleteType(onBack) }) { Icon(Icons.Default.Delete, contentDescription = "Delete type") }
                     TextButton(onClick = { viewModel.saveEditor(onBack) }) { Text("Save") }
@@ -218,7 +216,7 @@ fun TypeEditorScreen(
         },
     ) { padding ->
         if (type == null) return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
             item {
                 OutlinedTextField(value = type.name, onValueChange = { name -> viewModel.editType { it.copy(name = name) } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
@@ -240,7 +238,7 @@ fun TypeEditorScreen(
             item { TextButton(onClick = { addingField = true }) { Text("Add a field") } }
             item {
                 Text("Shows as", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     ViewKind.all.forEach { kind ->
                         FilterChip(
                             selected = type.views.firstOrNull()?.kind == kind,
@@ -250,7 +248,7 @@ fun TypeEditorScreen(
                     }
                 }
                 Text("Grouped by", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     (listOf("" to "nothing") + type.fields.filter { it.kind == FieldKind.CHOICE || it.kind == FieldKind.LOCATION || it.kind == FieldKind.TEXT }.map { it.key to it.label })
                         .forEach { (key, label) ->
                             FilterChip(
@@ -286,9 +284,9 @@ private fun FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("New field") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     listOf(FieldKind.TEXT, FieldKind.NUMBER, FieldKind.MONEY, FieldKind.DATE, FieldKind.CHOICE, FieldKind.YES_NO, FieldKind.LOCATION, FieldKind.BARCODE)
                         .forEach { option -> FilterChip(selected = kind == option, onClick = { kind = option }, label = { Text(kindLabel(option)) }) }
                 }
