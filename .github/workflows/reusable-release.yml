@@ -424,8 +424,8 @@ jobs:
         if: steps.release_target.outputs.stale != 'true' && steps.version.outputs.new_tag != ''
         id: asset
         run: |
-          # Per-chip-type APKs: arm64-v8a is the app's APK, the others go beside it with the chip
-          # type in their names (scripts/stage-release-apks.sh).
+          # One APK per chip type, each with the chip type in its name, so updaters pick the
+          # phone's own (scripts/stage-release-apks.sh).
           dest=$(bash scripts/stage-release-apks.sh "${{ inputs.app_root }}/app/build/outputs/apk/release" "${{ steps.version.outputs.new_tag }}")
           src_aab=${{ inputs.app_root }}/app/build/outputs/bundle/release/app-release.aab
           [ -f "$src_aab" ] && cp "$src_aab" "${{ steps.version.outputs.new_tag }}.aab" || true
@@ -439,7 +439,7 @@ jobs:
           name: ${{ inputs.app_name }} v${{ steps.version.outputs.new_version }}
           body_path: ${{ steps.changelog.outputs.release_notes_path }}
           files: |
-            ${{ steps.asset.outputs.path }}
+            ${{ steps.version.outputs.new_tag }}.apk
             ${{ steps.version.outputs.new_tag }}-*.apk
             ${{ steps.version.outputs.new_tag }}.aab
 
@@ -560,8 +560,8 @@ jobs:
       - name: Stage release assets
         id: asset
         run: |
-          # Per-chip-type APKs: arm64-v8a is the app's APK, the others go beside it with the chip
-          # type in their names (scripts/stage-release-apks.sh). A tag from before that script
+          # One APK per chip type, each with the chip type in its name, so updaters pick the
+          # phone's own (scripts/stage-release-apks.sh). A tag from before that script
           # built one APK for every chip type, which is staged as it always was.
           apk_dir="${{ inputs.app_root }}/app/build/outputs/apk/release"
           if [ -f scripts/stage-release-apks.sh ]; then
@@ -580,6 +580,6 @@ jobs:
         with:
           tag_name: ${{ inputs.rebuild_for_tag }}
           files: |
-            ${{ steps.asset.outputs.path }}
+            ${{ inputs.rebuild_for_tag }}.apk
             ${{ inputs.rebuild_for_tag }}-*.apk
             ${{ inputs.rebuild_for_tag }}.aab
