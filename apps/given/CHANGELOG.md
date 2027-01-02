@@ -6,6 +6,14 @@
 
 ### Improvements
 
+### Fixes
+
+## 0.1.1 (2027-01-02)
+
+### Features
+
+### Improvements
+
 **Smaller download** — a phone gets only its own engine:
 * the APK is now built for phones with 64-bit Arm chips, which is nearly every phone in use, instead of one file that carried the AI engines for four chip types
 * older 32-bit phones, Chromebooks and emulators have their own APK beside it on the release page
@@ -17,6 +25,7 @@
 * search results are read before a page's menus and filters, and links that share no word with the search, like ads, are skipped
 
 ### Fixes
+
 
 ## 0.1.0 (2027-01-01)
 
@@ -69,6 +78,7 @@
 
 * a Keep, Sell or Give tapped while sold listings are checked now stays
 * a listing priced in another currency is left out of a resale check instead of being counted as dollars
+
 
 
 ## 0.0.1 (2027-01-01)
