@@ -394,15 +394,20 @@ class DeepResearchReplayTest {
             return parsed.mapIndexed { index, result -> resolved[index]?.let { result.copy(url = it) } ?: result }
         }
 
-        private val tokens = mutableMapOf<String, String>()
-        private val late = mutableMapOf<String, String>()
-        var lateCalls = 0
+        // The service runs its searches at once on several threads: plain maps here lost a
+        // goto token now and then, so an eBay listing was never resolved or opened (main CI, Jan 2).
+        private val tokens: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+        private val late: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+        private val lateCallCount =
+            java.util.concurrent.atomic
+                .AtomicInteger(0)
+        val lateCalls: Int get() = lateCallCount.get()
 
         override suspend fun resolveLater(
             links: List<String>,
             apiKey: String,
         ): Map<String, String> {
-            lateCalls++
+            lateCallCount.incrementAndGet()
             return if (googleHoldsLinks) emptyMap() else links.mapNotNull { link -> late[link]?.let { link to it } }.toMap()
         }
 

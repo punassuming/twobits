@@ -16,6 +16,8 @@
 
 ### Fixes
 
+* Tests: the research replay test no longer fails at random (no visible change)
+
 ## 1.38.0 (2027-01-02)
 
 ### Features
