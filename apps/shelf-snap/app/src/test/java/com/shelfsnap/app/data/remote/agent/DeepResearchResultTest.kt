@@ -339,16 +339,84 @@ class DeepResearchResultTest {
         assertEquals("the model number on the back label (RMT-TX100U or RMT-TX102U)", info.missingDetail)
     }
 
+    @Test
+    fun withNoExactMatchComparedListingsSetTheEstimateAndSaySo() {
+        // Rich's Jan 2 Intel NUC run: 43 listings set aside and no price. Similar listings, each
+        // judged worth more, the same or less, now give an estimate with how each differs.
+        val store = EvidenceStore()
+        store.add(NewEvidence("seed", "Intel NUC DN2820FYK Celeron", "https://www.mercari.com/us/item/m1", "mercari", 60.0))
+        store.add(NewEvidence("seed", "Intel NUC8i5BEH i5 16GB", "https://offerup.com/item/detail/2", "offerup", 200.0))
+        store.add(NewEvidence("seed", "8GB RAM for Intel D54250WYK", "https://www.ebay.com/itm/3", "ebay", 18.0))
+        store.add(NewEvidence("seed", "Intel NUC lot of 3", "https://www.mercari.com/us/item/m4", "mercari", 300.0))
+        store.setVerdict("e1", Verdict.NEAR_MATCH, "older Celeron NUC")
+        store.setVerdict("e2", Verdict.NEAR_MATCH, "newer NUC8")
+        store.setVerdict("e3", Verdict.REJECT, "RAM only")
+        store.setVerdict("e4", Verdict.NEAR_MATCH, "lot")
+        val compared =
+            listOf("e1" to "less", "e2" to "more", "e3" to "same", "e4" to "same", "e9" to "same", "e1" to "bogus")
+
+        val result = buildDeepResearchResult(run(store, matches = emptyList(), compared = compared), seed())
+
+        val info = result.research.deepResearch!!.compared!!
+        // The rejected RAM stick, the lot, the unknown id and the bad value don't count.
+        assertEquals(listOf("https://www.mercari.com/us/item/m1", "https://offerup.com/item/detail/2"), info.listings.map { it.url })
+        assertEquals(130.0, info.estimate!!, 0.001)
+        assertEquals(60.0, info.low!!, 0.001)
+        assertEquals(200.0, info.high!!, 0.001)
+        assertEquals(130.0, result.suggestedValue!!, 0.001)
+        // The estimate stays out of the sold-price figures, which only exact matches set.
+        assertEquals(0.0, result.research.averageSoldPrice, 0.001)
+        assertNull(result.research.deepResearch!!.variantRange)
+
+        // An exact match prices the item; the comparison is left out.
+        store.add(NewEvidence("seed", "Intel NUC D54250WYK", "https://www.ebay.com/itm/9", "ebay", 120.0, true))
+        store.setVerdict("e5", Verdict.MATCH, "same")
+        val matched = buildDeepResearchResult(run(store, matches = listOf("e5"), compared = compared), seed())
+        assertNull(matched.research.deepResearch!!.compared)
+        assertEquals(120.0, matched.suggestedValue!!, 0.001)
+    }
+
+    @Test
+    fun comparedListingsWorthTheSameWinAndOneSidedOnesGiveNoEstimate() {
+        fun listing(
+            price: Double,
+            value: com.shelfsnap.app.data.model.ComparedValue,
+        ) = com.shelfsnap.app.data.model
+            .ComparedListing("t", "u$price", "ebay", price, false, value, "")
+        val same = com.shelfsnap.app.data.model.ComparedValue.SAME
+        val more = com.shelfsnap.app.data.model.ComparedValue.MORE
+        val less = com.shelfsnap.app.data.model.ComparedValue.LESS
+        assertEquals(100.0, estimateFrom(listOf(listing(90.0, same), listing(110.0, same), listing(300.0, more)))!!.first, 0.001)
+        assertNull(estimateFrom(listOf(listing(200.0, more), listing(250.0, more))))
+        assertNull(estimateFrom(listOf(listing(200.0, less), listing(100.0, more))))
+        assertNull(estimateFrom(listOf(listing(90.0, same))))
+    }
+
     private fun run(
         store: EvidenceStore,
         matches: List<String>,
         trace: List<TraceStep> = emptyList(),
         reason: StopReason = StopReason.FINISHED,
+        compared: List<Pair<String, String>> = emptyList(),
     ) = AgentRunResult(
         stopReason = reason,
         finish =
             JsonObject().apply {
                 add("matches", JsonArray().apply { matches.forEach { add(it) } })
+                add(
+                    "compared",
+                    JsonArray().apply {
+                        compared.forEach { (id, value) ->
+                            add(
+                                JsonObject().apply {
+                                    addProperty("id", id)
+                                    addProperty("value", value)
+                                    addProperty("difference", "differs")
+                                },
+                            )
+                        }
+                    },
+                )
                 addProperty("summary", "Three sold listings agree.")
                 addProperty("confidence", 70)
             },

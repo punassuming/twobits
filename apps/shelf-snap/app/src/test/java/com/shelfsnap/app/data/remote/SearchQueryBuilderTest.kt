@@ -25,7 +25,10 @@ class SearchQueryBuilderTest {
         assertEquals("Sony WH-1000XM4", terms.identity)
         assertEquals(listOf("Wireless", "Noise", "Cancelling"), terms.keywords)
         val plan = buildSearchQueryPlan(item)
-        assertEquals("\"Sony WH-1000XM4\" Wireless Noise Cancelling site:ebay.com/itm sold", plan.core.first())
+        // With a model number, the marketplace searches quote it alone after the brand; the
+        // title's other words go to the generic searches (Rich's Jan 2 Intel NUC run).
+        assertEquals("WH-1000XM4", terms.modelNumber)
+        assertEquals("Sony \"WH-1000XM4\" site:ebay.com/itm sold", plan.core.first())
         assertTrue(plan.all.none { it.contains("good condition") })
     }
 
@@ -203,5 +206,56 @@ class SearchQueryBuilderTest {
     @Test
     fun productWordsNameTheItem() {
         assertEquals(setOf("iphone", "pro"), productWords(Item(brand = "Apple", title = "Apple iPhone 13 Pro 128GB Graphite")))
+    }
+
+    @Test
+    fun aModelNumberIsSearchedAloneAndTheProductLineStaysInTheGenericSearch() {
+        // Rich's Jan 2 run: "Intel D54250WYK" plus "Mini PC Computer" found nothing on 6 of 8 sites,
+        // and the generic "Intel" Mini PC Computer matched any mini PC, with NUC dropped.
+        val item =
+            Item(
+                brand = "Intel",
+                model = "D54250WYK",
+                title = "Intel Mini PC Computer D54250WYK NUC Black Silver",
+                category = "Electronics",
+            )
+        val terms = buildSearchTerms(item)
+        assertEquals("NUC", terms.productLine)
+        val plan = buildSearchQueryPlan(item)
+        assertEquals("Intel \"D54250WYK\" site:mercari.com/us/item", plan.core[1])
+        assertTrue(plan.generic.first().startsWith("\"Intel\" NUC "))
+        assertEquals("Intel D54250WYK", terms.soldSearchWords())
+    }
+
+    @Test
+    fun aModelWithSpacesKeepsTheQuotedPhrase() {
+        val item = Item(brand = "Instant Pot", model = "Duo 6 qt", title = "Instant Pot Duo 6 qt pressure cooker")
+        val terms = buildSearchTerms(item)
+        assertEquals(null, terms.modelNumber)
+        assertTrue(terms.descriptor.startsWith("\"Instant Pot Duo 6 qt\""))
+    }
+
+    @Test
+    fun theProductLineIsTheCapitalizedWordNearestTheModel() {
+        assertEquals("NUC", productLineWord("Intel Mini PC Computer D54250WYK NUC", "D54250WYK", "Intel"))
+        assertEquals("ThinkPad", productLineWord("Lenovo ThinkPad T480 laptop", "T480", "Lenovo"))
+        assertEquals(null, productLineWord("Sony WH-1000XM4 wireless headphones", "WH-1000XM4", "Sony"))
+    }
+
+    @Test
+    fun eBaySoldResultsKeepItemPagesThatNameTheModel() {
+        val terms = buildSearchTerms(Item(brand = "Intel", model = "D54250WYK", title = "Intel NUC D54250WYK"))
+        val links =
+            listOf(
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/123456?hash=x", "Shop on eBay"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/111?var=2", "Intel NUC D54250WYKH Core i5 8GB"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/111", "Intel NUC D54250WYKH Core i5 8GB"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/sch/i.html?_nkw=nuc", "Intel NUC D54250WYK search"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/222", "Dell OptiPlex 3060 Micro"),
+            )
+        val results = ebaySoldResults(links, terms)
+        assertEquals(listOf("https://www.ebay.com/itm/111"), results.map { it.url })
+        assertTrue(results.single().sold == true)
+        assertTrue(ebaySoldSearchUrl(terms)!!.contains("LH_Sold=1"))
     }
 }

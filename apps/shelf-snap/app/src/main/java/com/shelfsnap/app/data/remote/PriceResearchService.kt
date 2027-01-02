@@ -29,6 +29,7 @@ import com.shelfsnap.app.data.remote.search.SearchProvider
 import com.shelfsnap.app.data.remote.search.WebSearchResolver
 import com.shelfsnap.app.data.remote.search.WebSearchResult
 import com.shelfsnap.app.data.remote.search.WebSearchService
+import com.shelfsnap.app.data.remote.search.WebViewPageReader
 import com.shelfsnap.app.data.remote.search.cleanResultUrl
 import com.shelfsnap.app.data.remote.search.conditionFromSnippet
 import com.shelfsnap.app.data.remote.search.isSearchRedirect
@@ -922,6 +923,15 @@ class PriceResearchService
                         ?: allAttempts.firstNotNullOfOrNull { it.error }
                         ?: queryLog.firstOrNull()?.let { "No results from ${it.label}" }
             }
+            // eBay's own sold listings, read in the in-app browser: the search engines' eBay
+            // "sold" query returns live listings, mostly parts that name the model as a fit (Rich's
+            // Jan 2 Intel NUC run). They go first, so the eBay page reads below open sales.
+            if (readerProvider == ReaderProvider.IN_APP) {
+                val sold = ebaySoldFromBrowser(item, queryLog)
+                val fresh = sold.filter { seen.add(it.url) }
+                merged.addAll(0, fresh)
+                while (merged.size > MAX_SEARCH_RESULTS) merged.removeAt(merged.lastIndex)
+            }
             val searchMs = System.currentTimeMillis() - searchStart
 
             // Phase 2 — open result pages via the active reader provider so the model reads the
@@ -1073,6 +1083,32 @@ class PriceResearchService
                 readMs = readMs,
                 soldCapable = merged.any { it.sold == true },
             )
+        }
+
+        /**
+         * Reads eBay's sold-listings search page in the in-app browser and returns its sold
+         * listings for [item], logging the search in [queryLog]. Empty when the page didn't open.
+         */
+        private suspend fun ebaySoldFromBrowser(
+            item: Item,
+            queryLog: MutableList<MarketQuery>,
+        ): List<WebSearchResult> {
+            val reader = pageReaderResolver.resolve(ReaderProvider.IN_APP) as? WebViewPageReader ?: return emptyList()
+            val terms = buildSearchTerms(item)
+            val url = ebaySoldSearchUrl(terms) ?: return emptyList()
+            val links = runCatching { reader.searchPageLinks(url) }.getOrNull()
+            val results = links?.let { ebaySoldResults(it, terms) }.orEmpty()
+            synchronized(queryLog) {
+                queryLog.add(
+                    MarketQuery(
+                        label = ReaderProvider.IN_APP.readerLabel,
+                        query = "eBay sold listings: ${terms.soldSearchWords()}",
+                        resultCount = links?.size ?: 0,
+                        legitResultCount = results.size,
+                    ),
+                )
+            }
+            return results
         }
 
         /**

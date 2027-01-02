@@ -27,6 +27,28 @@ internal val PRICE_FINISH_SPEC =
                                 "not a price or an estimate.",
                         ),
                     "confidence" to Schema.integer("0 to 100: how well the matches pin down the price"),
+                    "compared" to
+                        Schema.array(
+                            Schema.obj(
+                                mapOf(
+                                    "id" to Schema.string("Evidence id, e.g. e7"),
+                                    "value" to
+                                        Schema.string(
+                                            "What this listing is worth next to the seller's item: more, same or less",
+                                            enum = listOf("more", "same", "less"),
+                                        ),
+                                    "difference" to
+                                        Schema.string(
+                                            "The few words that decide it, e.g. 'has 8GB RAM and 256GB SSD' or " +
+                                                "'newer 8th-gen model'. No price.",
+                                        ),
+                                ),
+                                required = listOf("id", "value", "difference"),
+                            ),
+                            "Every priced listing of the same kind of item that isn't this exact item: another " +
+                                "model, generation, configuration or condition. Code works out an estimate from them " +
+                                "when nothing matches exactly",
+                        ),
                     "missing_detail" to
                         Schema.string(
                             "Only when the exact item can't be told apart from close variants: what the seller " +
@@ -47,9 +69,17 @@ internal fun priceAgentSystemPrompt(): String =
     How to work:
     - The evidence list holds results from searches that already ran. Each result has an id (e1, e2…).
     - Judge results with record_evidence: "match" only for the same item (same model and variant,
-      a single unit, comparable condition); "near_match" for a close variant or bundle; "reject"
-      for lots, bundles, parts-only or broken units, wrong variants, accessories alone, wanted
-      ads, non-US listings and anything that isn't a listing. Give a short reason each time.
+      a single unit, comparable condition); "near_match" for another model, generation,
+      configuration or condition of the same kind of item, or a bundle; "reject" for lots,
+      parts-only or broken units, accessories or parts alone, other kinds of item, wanted ads,
+      non-US listings and anything that isn't a listing. Give a short reason each time, naming
+      the listing's model and the specs that differ.
+    - Keep every similar listing, even ones that aren't this item: in finish's compared, list each
+      priced near_match that is a single unit of the same kind of item, and say whether it's worth
+      more, about the same or less than the seller's item, from its specs, age, condition and what
+      it includes, with the difference that decides it. A newer generation or a fuller setup is
+      worth more; an older or lesser model, or one with parts missing, is worth less. Code uses
+      these to estimate a price when nothing matches exactly, so judge each one honestly.
     - When a result is a match but has no price field, add the price exactly as its text shows it;
       dollar_amounts_in_text lists the amounts its text holds, including page text you can't see.
       A match with no price in its fields or text, or with no platform, can't be priced from, so

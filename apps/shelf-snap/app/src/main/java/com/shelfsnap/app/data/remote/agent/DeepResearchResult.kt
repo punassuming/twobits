@@ -1,6 +1,9 @@
 package com.shelfsnap.app.data.remote.agent
 
 import com.shelfsnap.app.data.model.Citation
+import com.shelfsnap.app.data.model.ComparedEstimate
+import com.shelfsnap.app.data.model.ComparedListing
+import com.shelfsnap.app.data.model.ComparedValue
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.ListingTally
 import com.shelfsnap.app.data.model.MarketComp
@@ -64,8 +67,21 @@ internal fun buildDeepResearchResult(
         } else {
             (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
         }
-    val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val unusable = unusableMatches(run.evidence, cited, comps, retrievedAt)
+    // With no exact match, similar listings compared with the item set the suggested value (Rich,
+    // Jan 2). It stays out of the sold-price figures, which only exact matches set.
+    val compared =
+        comparedEstimate(
+            evidence = run.evidence,
+            entries = comparedEntries(finish),
+            observedAt = retrievedAt,
+            itemBrand = itemBrand,
+            itemWords = itemWords,
+            exclude = comps.map { it.sourceUrl }.toSet() + run.evidence.goneUrls(),
+        )
+    val fromCompared = compared?.takeIf { comps.isEmpty() }?.estimate
+    val pricing =
+        RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
     val research =
         MarketResearch(
@@ -87,12 +103,13 @@ internal fun buildDeepResearchResult(
                         unusableMatches = unusable,
                         tally = listingTally(run.evidence, comps, unusable, reads),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
-                        variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
+                        variantRange = if (comps.isEmpty() && fromCompared == null) variantRange(run.evidence) else null,
+                        compared = compared?.takeIf { comps.isEmpty() },
                     ),
         )
     return PriceResearchResult(
         research = research,
-        suggestedValue = pricing?.median,
+        suggestedValue = pricing?.median ?: fromCompared,
         hasWebEvidence = run.evidence.all().isNotEmpty(),
     )
 }
@@ -500,6 +517,86 @@ private fun deepResearchInfo(
 }
 
 private const val MAX_COMPS = 15
+private const val MAX_COMPARED = 20
+private const val MAX_DIFFERENCE_CHARS = 120
 private const val MIN_VARIANT_PRICES = 2
 private const val MAX_CITATIONS = 8
 private const val MAX_SUMMARY_CHARS = 400
+
+/** One listing the agent compared with the item in `finish`: its id, worth more, same or less, and why. */
+internal data class ComparedEntry(
+    val id: String,
+    val value: ComparedValue,
+    val difference: String,
+)
+
+/** The `compared` entries of the agent's finish, each with an id and a value it knows. */
+internal fun comparedEntries(finish: com.google.gson.JsonObject?): List<ComparedEntry> =
+    finish
+        ?.get("compared")
+        ?.takeIf { it.isJsonArray }
+        ?.asJsonArray
+        ?.mapNotNull { element ->
+            val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = obj.stringField("id").trim().ifBlank { return@mapNotNull null }
+            val value = ComparedValue.fromKey(obj.stringField("value")) ?: return@mapNotNull null
+            ComparedEntry(id, value, obj.stringField("difference").trim().take(MAX_DIFFERENCE_CHARS))
+        }.orEmpty()
+
+/**
+ * The listings the agent compared with the item, each with a price code can confirm, and the
+ * estimate they give. A listing the agent rejected, a lot or bundle, a part, an accessory, a
+ * third-party item and one sold broken never counts, and neither does one in [exclude] (a comp or
+ * a gone listing). The estimate is the middle of the ones worth about the same when there are any;
+ * otherwise halfway between the middle of the ones worth less and the middle of the ones worth
+ * more, when both are there and the lower is below the higher. It needs two priced listings.
+ */
+internal fun comparedEstimate(
+    evidence: EvidenceStore,
+    entries: List<ComparedEntry>,
+    observedAt: Long = System.currentTimeMillis(),
+    itemBrand: String = "",
+    itemWords: Set<String> = emptySet(),
+    exclude: Set<String> = emptySet(),
+): ComparedEstimate? {
+    val verdicts = evidence.verdicts()
+    val listings =
+        entries
+            .mapNotNull { entry ->
+                val record = evidence.get(entry.id) ?: return@mapNotNull null
+                val verdict = verdicts[record.id]
+                if (verdict?.verdict == Verdict.REJECT || record.url in exclude) return@mapNotNull null
+                val text = record.title + "\n" + verdict?.note.orEmpty()
+                if (looksLikeBundle(text) || looksThirdParty(record.title, itemBrand, itemWords)) return@mapNotNull null
+                if (looksLikeAccessory(record.title, itemWords) || FOR_PARTS_ONLY.containsMatchIn(record.title)) return@mapNotNull null
+                val comp = listingComp(record, verdict?.statedPrice, observedAt) ?: return@mapNotNull null
+                ComparedListing(
+                    title = record.title,
+                    url = record.url,
+                    platformKey = comp.platformKey,
+                    price = comp.price,
+                    sold = comp.sold,
+                    value = entry.value,
+                    difference = entry.difference,
+                )
+            }.distinctBy { it.url }
+            .take(MAX_COMPARED)
+    if (listings.isEmpty()) return null
+    val estimate = estimateFrom(listings)
+    return ComparedEstimate(listings = listings, estimate = estimate?.first, low = estimate?.second, high = estimate?.third)
+}
+
+/** The estimate, low and high from compared listings, as [comparedEstimate] describes, or null. */
+internal fun estimateFrom(listings: List<ComparedListing>): Triple<Double, Double, Double>? {
+    if (listings.size < MIN_COMPARED_PRICES) return null
+
+    fun prices(value: ComparedValue) = listings.filter { it.value == value }.map { it.price }
+    val same = RobustPriceStats.of(prices(ComparedValue.SAME))
+    if (same != null) return Triple(same.median, same.low, same.high)
+    val less = RobustPriceStats.of(prices(ComparedValue.LESS))?.median ?: return null
+    val more = RobustPriceStats.of(prices(ComparedValue.MORE))?.median ?: return null
+    if (less >= more) return null
+    return Triple((less + more) / 2.0, less, more)
+}
+
+private const val MIN_COMPARED_PRICES = 2

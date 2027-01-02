@@ -213,6 +213,8 @@ fun MarketTab(
                     when {
                         unusableMatches == 1 -> stringResource(R.string.match_without_price)
                         unusableMatches > 1 -> stringResource(R.string.matches_without_price, unusableMatches)
+                        // An estimate from similar listings compared with the item (Rich, Jan 2).
+                        research.deepResearch?.compared?.estimate != null -> stringResource(R.string.compared_estimate_only)
                         // Close variants with prices: say so, not "no listings match".
                         research.deepResearch?.variantRange != null -> stringResource(R.string.close_variants_only)
                         ranResearch -> stringResource(R.string.no_matching_listings)

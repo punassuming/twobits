@@ -122,4 +122,18 @@ class ReadPageToolTest {
             assertTrue(outcome is ToolOutcome.Skipped)
             assertTrue((outcome as ToolOutcome.Skipped).message.contains("gone"))
         }
+
+    @Test
+    fun aMarketplaceWhoseLivePagesShowNoPriceIsJudgedFromSnippets() {
+        // Rich's Jan 2 run opened ten Facebook Marketplace pages and none showed a price.
+        val noPrice =
+            com.shelfsnap.app.data.model
+                .PageReadOutcome("FB Marketplace", "https://www.facebook.com/marketplace/item/1", verified = true)
+        val gone = noPrice.copy(url = "u2", verified = false, reason = "gone")
+        val priced = noPrice.copy(url = "u3", pagePrice = 40.0)
+        assertFalse(marketplaceShowsNoPrices("FB Marketplace", listOf(noPrice, gone)))
+        assertTrue(marketplaceShowsNoPrices("FB Marketplace", listOf(noPrice, noPrice.copy(url = "u4"))))
+        assertFalse(marketplaceShowsNoPrices("FB Marketplace", listOf(noPrice, noPrice.copy(url = "u4"), priced)))
+        assertFalse(marketplaceShowsNoPrices("Mercari", listOf(noPrice, noPrice.copy(url = "u4"))))
+    }
 }

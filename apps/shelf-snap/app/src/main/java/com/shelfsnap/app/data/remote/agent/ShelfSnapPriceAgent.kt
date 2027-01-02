@@ -321,6 +321,7 @@ class ShelfSnapPriceAgent
                                     },
                                     readCostUsd = readCost,
                                     earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
+                                    noPricesOn = { marketplace -> marketplaceShowsNoPrices(marketplace, seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() }) },
                                 )
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
                             val failed = outcome !is ToolOutcome.Ok
@@ -458,6 +459,7 @@ class ShelfSnapPriceAgent
                         readsEbay = ebayPagesReadable(readerProvider),
                         inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                         earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
+                        noPricesOn = { marketplace -> marketplaceShowsNoPrices(marketplace, seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() }) },
                     ),
                 )
             }

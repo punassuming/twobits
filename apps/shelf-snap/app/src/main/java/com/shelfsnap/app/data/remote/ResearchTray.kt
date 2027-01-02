@@ -220,7 +220,12 @@ internal fun MarketResearch.withComps(comps: List<MarketComp>): MarketResearch {
         confidencePercent = confidenceFromComps(comps, modelConfidence = FULL_CONFIDENCE),
         citations = comps.filter { it.sourceUrl.isNotBlank() }.map { Citation(label = it.title, url = it.sourceUrl) }.take(MAX_TRAY_CITATIONS),
         soldDataUnavailable = comps.isNotEmpty() && comps.none { it.sold } && soldDataUnavailable,
-        deepResearch = deepResearch?.copy(variantRange = if (comps.isEmpty()) deepResearch.variantRange else null),
+        deepResearch =
+            deepResearch?.copy(
+                variantRange = if (comps.isEmpty()) deepResearch.variantRange else null,
+                // Once a listing is added from the tray, it prices the item, not the comparison.
+                compared = if (comps.isEmpty()) deepResearch.compared else null,
+            ),
     )
 }
 
