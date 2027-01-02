@@ -35,6 +35,7 @@ import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -525,8 +526,7 @@ class SettingsViewModel
 
         fun clearJinaKey() {
             viewModelScope.launch {
-                repository.saveJinaApiKey("")
-                credentialClient.clear(SharedCredentialId.JINA)
+                clearEverywhere(SharedCredentialId.JINA) { repository.saveJinaApiKey("") }
                 _editJinaKey.update { "" }
                 _isSearchSaved.update { false }
                 _jinaTestResult.update { null }
@@ -547,8 +547,7 @@ class SettingsViewModel
 
         fun clearFirecrawlKey() {
             viewModelScope.launch {
-                repository.saveFirecrawlApiKey("")
-                credentialClient.clear(SharedCredentialId.FIRECRAWL)
+                clearEverywhere(SharedCredentialId.FIRECRAWL) { repository.saveFirecrawlApiKey("") }
                 _editFirecrawlKey.update { "" }
                 _isSearchSaved.update { false }
                 _firecrawlTestResult.update { null }
@@ -558,8 +557,7 @@ class SettingsViewModel
 
         fun clearBraveKey() {
             viewModelScope.launch {
-                repository.saveBraveApiKey("")
-                credentialClient.clear(SharedCredentialId.BRAVE)
+                clearEverywhere(SharedCredentialId.BRAVE) { repository.saveBraveApiKey("") }
                 _editBraveKey.update { "" }
                 _isSearchSaved.update { false }
                 _braveTestResult.update { null }
@@ -663,8 +661,7 @@ class SettingsViewModel
 
         fun clearSearchapiKey() {
             viewModelScope.launch {
-                repository.saveSearchapiApiKey("")
-                credentialClient.clear(SharedCredentialId.SEARCHAPI)
+                clearEverywhere(SharedCredentialId.SEARCHAPI) { repository.saveSearchapiApiKey("") }
                 _editSearchapiKey.update { "" }
                 _isSearchSaved.update { false }
                 _searchapiTestResult.update { null }
@@ -722,8 +719,7 @@ class SettingsViewModel
 
         fun clearSerperKey() {
             viewModelScope.launch {
-                repository.saveSerperApiKey("")
-                credentialClient.clear(SharedCredentialId.SERPER)
+                clearEverywhere(SharedCredentialId.SERPER) { repository.saveSerperApiKey("") }
                 _editSerperKey.update { "" }
                 _isSearchSaved.update { false }
                 _serperTestResult.update { null }
@@ -865,10 +861,19 @@ class SettingsViewModel
             }
         }
 
+        // The sibling apps first, so nothing reads the key back from one of them in between,
+        // and not cancellable, so leaving the screen can't leave it behind in them.
+        private suspend fun clearEverywhere(
+            id: SharedCredentialId,
+            clearHere: suspend () -> Unit,
+        ) = withContext(NonCancellable) {
+            credentialClient.clear(id)
+            clearHere()
+        }
+
         fun clearApiKey() {
             viewModelScope.launch {
-                repository.saveApiKey("")
-                credentialClient.clear(SharedCredentialId.OPENAI)
+                clearEverywhere(SharedCredentialId.OPENAI) { repository.saveApiKey("") }
                 _editKey.update { "" }
                 _isKeyVerified.update { null }
                 _keyVerifyError.update { null }

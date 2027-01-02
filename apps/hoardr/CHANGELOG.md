@@ -11,6 +11,7 @@
 **API keys** — keys stay in step across your TwoBits apps:
 * a key saved here is copied to your other TwoBits apps
 * removing a key here removes it from them too
+* leaving the screen straight after still removes it everywhere
 
 * Shared: debug builds no longer print any service's API key in network logs
 

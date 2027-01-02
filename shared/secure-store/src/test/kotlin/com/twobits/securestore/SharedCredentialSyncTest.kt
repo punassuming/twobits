@@ -32,10 +32,10 @@ class SharedCredentialSyncTest {
                     keys = mutableMapOf(SharedCredentialId.OPENAI to "mine"),
                 )
             val asked = mutableListOf<SharedCredentialId>()
-            SharedCredentialSync.pullMissing(bridge) { id ->
+            SharedCredentialSync.pullMissing(bridge, readSibling = { id ->
                 asked += id
                 "sibling-$id"
-            }
+            })
             assertEquals("mine", bridge.keys[SharedCredentialId.OPENAI])
             assertEquals("sibling-SERPER", bridge.keys[SharedCredentialId.SERPER])
             assertEquals(listOf(SharedCredentialId.SERPER), asked)
@@ -46,11 +46,28 @@ class SharedCredentialSyncTest {
         runBlocking {
             val bridge = FakeBridge(keptIds = setOf(SharedCredentialId.GEMINI))
             val asked = mutableListOf<SharedCredentialId>()
-            SharedCredentialSync.pullMissing(bridge) { id ->
+            SharedCredentialSync.pullMissing(bridge, readSibling = { id ->
                 asked += id
                 null
-            }
+            })
             assertEquals(listOf(SharedCredentialId.GEMINI), asked)
             assertEquals(emptyMap<SharedCredentialId, String>(), bridge.keys)
+        }
+
+    @Test
+    fun `one key that fails doesn't stop the others`() =
+        runBlocking {
+            val bridge =
+                FakeBridge(keptIds = linkedSetOf(SharedCredentialId.OPENAI, SharedCredentialId.GEMINI))
+            val failed = mutableListOf<SharedCredentialId>()
+            SharedCredentialSync.pullMissing(
+                bridge,
+                readSibling = { id ->
+                    if (id == SharedCredentialId.OPENAI) throw IllegalStateException("keystore") else "g"
+                },
+                onError = { id, _ -> failed += id },
+            )
+            assertEquals(listOf(SharedCredentialId.OPENAI), failed)
+            assertEquals("g", bridge.keys[SharedCredentialId.GEMINI])
         }
 }

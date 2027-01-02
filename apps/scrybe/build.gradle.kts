@@ -123,6 +123,7 @@ tasks.register("sharedUnitTest") {
     dependsOn(gradle.includedBuild("shared").task(":local-models:test"))
     dependsOn(gradle.includedBuild("shared").task(":debug-log:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":secure-store:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":speech:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":local-ai:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":pro:test"))

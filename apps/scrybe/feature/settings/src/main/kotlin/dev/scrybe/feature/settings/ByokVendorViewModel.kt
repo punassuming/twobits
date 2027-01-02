@@ -10,6 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.scrybe.core.datastore.AppPreferencesDataStore
 import dev.scrybe.core.transcription.ApiKeyProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** What the "Text AI vendor" card shows. OpenAI's key lives in the credentials panel above it. */
@@ -120,8 +122,11 @@ class ByokVendorViewModel
             val current = uiState.value.vendor
             if (current == CloudLlmVendor.OPENAI) return
             viewModelScope.launch {
-                apiKeyProvider.clearVendorKey(current)
-                runCatching { credentialClient.clear(current.credentialId()) }
+                // Siblings first, so nothing reads it back in between; not cancellable.
+                withContext(NonCancellable) {
+                    credentialClient.clear(current.credentialId())
+                    apiKeyProvider.clearVendorKey(current)
+                }
                 savedKeys.value = savedKeys.value - current
                 draftKey.value = ""
                 message.value = "${current.displayName} key removed"

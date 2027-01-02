@@ -51,6 +51,7 @@ import dev.scrybe.core.transcription.OpenAiApiKeyValidator
 import dev.scrybe.core.transcription.SessionTranscriptionCoordinator
 import dev.scrybe.core.transforms.OpenAiProfileSuggestionService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -775,8 +777,7 @@ class SettingsViewModel
             viewModelScope.launch {
                 val trimmed = apiKey.value.trim()
                 if (trimmed.isEmpty()) {
-                    apiKeyProvider.clearApiKey(ProviderType.OPENAI)
-                    credentialClient.clear(SharedCredentialId.OPENAI)
+                    clearOpenAiKeyEverywhere()
                     apiKeyValidationStatus.value = ApiKeyValidationStatus.Unknown
                     apiKeyValidationMessage.value = "API key cleared"
                     profileSuggestionModelTestState.value = ProfileSuggestionModelTestUiState.Idle
@@ -801,10 +802,17 @@ class SettingsViewModel
             }
         }
 
+        // The sibling apps first, so nothing reads the key back from one of them in between,
+        // and not cancellable, so leaving the screen can't leave it behind in them.
+        private suspend fun clearOpenAiKeyEverywhere() =
+            withContext(NonCancellable) {
+                credentialClient.clear(SharedCredentialId.OPENAI)
+                apiKeyProvider.clearApiKey(ProviderType.OPENAI)
+            }
+
         fun clearApiKey() {
             viewModelScope.launch {
-                apiKeyProvider.clearApiKey(ProviderType.OPENAI)
-                credentialClient.clear(SharedCredentialId.OPENAI)
+                clearOpenAiKeyEverywhere()
                 apiKey.value = ""
                 apiKeyValidationStatus.value = ApiKeyValidationStatus.Unknown
                 apiKeyValidationMessage.value = "API key cleared"

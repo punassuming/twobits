@@ -38,6 +38,7 @@ import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class ProviderState(
@@ -424,8 +426,11 @@ class SettingsViewModel
 
         fun clearProviderKey(p: PriceDropProvider) {
             viewModelScope.launch {
-                providerStore.clearKey(p)
-                credentialClient.clear(p.sharedCredentialId())
+                // Siblings first, so nothing reads it back in between; not cancellable.
+                withContext(NonCancellable) {
+                    credentialClient.clear(p.sharedCredentialId())
+                    providerStore.clearKey(p)
+                }
                 setValidation(p, ProviderValidation())
                 // Otherwise the reader picker (visible only while Firecrawl has a valid key)
                 // disappears with the selection still pointed at Firecrawl — reads silently go

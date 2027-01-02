@@ -34,8 +34,9 @@ class PriceDropApplication : Application() {
     @Inject
     lateinit var credentialClient: SharedCredentialClient
 
+    // Lazy: built only in the main process, not in the :inference one.
     @Inject
-    lateinit var credentialSync: SharedCredentialSync
+    lateinit var credentialSync: dagger.Lazy<SharedCredentialSync>
 
     @Inject
     lateinit var debugLogStore: DebugLogStore
@@ -54,7 +55,7 @@ class PriceDropApplication : Application() {
         debugLogStore.install()
         breadcrumbStore.record("app:onCreate")
         // Keys saved in another TwoBits app before this one was installed.
-        appScope.launch(Dispatchers.IO) { credentialSync.pullMissingOnce() }
+        appScope.launch(Dispatchers.IO) { credentialSync.get().pullMissingOnce() }
         // A device fingerprint once per launch — on-device inference crashes are heavily
         // device/chipset dependent, so a crash entry with no idea which device it happened on is
         // far harder to reproduce or triage than one timestamped next to this. Written off the

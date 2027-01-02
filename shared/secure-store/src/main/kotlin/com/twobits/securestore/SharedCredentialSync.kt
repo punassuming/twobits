@@ -1,13 +1,16 @@
 package com.twobits.securestore
 
 import android.content.Context
+import android.util.Log
 import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val PREFS = "twobits_shared_credentials"
-private const val KEY_PULLED = "pulled_after_install"
+private const val TAG = "SharedCredentialSync"
+private const val DONE_FILE = "twobits_shared_credentials_pulled"
 
 /**
  * Fills in keys saved in a sibling TwoBits app before this one was installed.
@@ -27,10 +30,14 @@ class SharedCredentialSync
     ) {
         /** Once per install: copies each key this app keeps but doesn't have from a sibling. */
         suspend fun pullMissingOnce() {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_PULLED, false)) return
-            pullMissing(bridge, siblings::readThrough)
-            prefs.edit().putBoolean(KEY_PULLED, true).apply()
+            // Kept where backups don't reach: restored keys are excluded from backup, so a
+            // restored "done" mark would stop the pull on exactly the device that needs it.
+            val done = File(context.noBackupFilesDir, DONE_FILE)
+            if (done.exists()) return
+            pullMissing(bridge, siblings::readThrough) { id, e ->
+                Log.w(TAG, "Couldn't copy the ${id.wireId} key from a sibling app", e)
+            }
+            runCatching { done.createNewFile() }
         }
 
         companion object {
@@ -38,10 +45,21 @@ class SharedCredentialSync
             suspend fun pullMissing(
                 bridge: CredentialBridge,
                 readSibling: suspend (SharedCredentialId) -> String?,
+                onError: (SharedCredentialId, Exception) -> Unit = { _, _ -> },
             ) {
                 bridge.keptIds.forEach { id ->
-                    if (bridge.get(id).isNullOrBlank()) {
-                        readSibling(id)?.takeIf { it.isNotBlank() }?.let { bridge.set(id, it) }
+                    // One key that can't be read or saved (a storage or Keystore error) must
+                    // not stop the others, or crash the app at start.
+                    try {
+                        if (bridge.get(id).isNullOrBlank()) {
+                            readSibling(id)?.takeIf { it.isNotBlank() }?.let { bridge.set(id, it) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") e: Exception,
+                    ) {
+                        onError(id, e)
                     }
                 }
             }
