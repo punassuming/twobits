@@ -983,8 +983,9 @@ private fun StoreTrendChart(
     val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
     val modelProducer = remember { CartesianChartModelProducer() }
     val chartSeries = remember(stores, targetPrice) { storeChartSeries(stores, targetPrice) }
-    // A dot on every check crowds the line once there are dozens of them: keep only the line then.
-    val dotted = chartSeries.take(stores.size).sumOf { it.first.size } <= MAX_DOTTED_CHECKS
+    // A dot on every check crowds the line once there are dozens of them: keep only the line then,
+    // except for a store with a single check, which has no line and would vanish (Codex on #288).
+    val crowded = chartSeries.take(stores.size).sumOf { it.first.size } > MAX_DOTTED_CHECKS
     LaunchedEffect(chartSeries) {
         modelProducer.runTransaction {
             lineSeries { chartSeries.forEach { (x, y) -> series(x, y) } }
@@ -997,7 +998,7 @@ private fun StoreTrendChart(
                 fill = LineCartesianLayer.LineFill.single(fill(color)),
                 areaFill = null,
                 pointProvider =
-                    if (dotted) {
+                    if (!crowded || chartSeries[i].first.size == 1) {
                         LineCartesianLayer.PointProvider.single(
                             LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
                         )
