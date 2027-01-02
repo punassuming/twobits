@@ -8,6 +8,9 @@
 
 ### Fixes
 
+**Release files** — named by chip type:
+* every APK on the release page now has its chip type in its name, the phone one included, so updaters such as Obtainium pick the file your phone can install
+
 ## 1.58.1 (2027-01-02)
 
 ### Features
