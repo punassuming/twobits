@@ -229,6 +229,8 @@ data class MarketQuery(
      * other countries' sites), so "8 found, none recognized" can be checked. Null in older research.
      */
     val unrecognizedUrls: List<String>? = null,
+    /** What a page read behind this query showed, e.g. the eBay sold page's load and first item titles. Null for searches. */
+    val pageNote: String? = null,
 )
 
 /**
@@ -282,6 +284,8 @@ data class MarketResearchDebug(
      * 9,800 tokens in. Nullable because research saved before this existed reads it as null.
      */
     val serviceUsage: List<ServiceUsage>? = null,
+    /** The app version that ran the research, so an export says which build it came from. Null in older research. */
+    val appVersion: String? = com.shelfsnap.app.BuildConfig.VERSION_NAME,
 )
 
 /** What one service was asked to do in a research run. Tokens are 0 for services without them. */

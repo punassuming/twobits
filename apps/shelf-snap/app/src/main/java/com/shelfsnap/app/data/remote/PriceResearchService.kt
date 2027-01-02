@@ -1116,6 +1116,7 @@ class PriceResearchService
             val url = ebaySoldSearchUrl(terms) ?: return emptyList()
             val links = runCatching { reader.searchPageLinks(url) }.getOrNull()
             val results = links?.let { ebaySoldResults(it, terms) }.orEmpty()
+            val note = ebaySoldPageNote(reader.lastDiagnosis(url), links)
             synchronized(queryLog) {
                 queryLog.add(
                     MarketQuery(
@@ -1123,6 +1124,7 @@ class PriceResearchService
                         query = "eBay sold listings: ${terms.soldSearchWords()}",
                         resultCount = links?.size ?: 0,
                         legitResultCount = results.size,
+                        pageNote = note,
                     ),
                 )
             }

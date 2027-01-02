@@ -80,7 +80,7 @@ internal fun DeepResearchSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            info.compared?.let { compared -> ComparedSection(compared) }
+            info.compared?.let { compared -> ComparedSection(compared, besideMatches = compTitles.isNotEmpty()) }
             info.variantRange?.let { range ->
                 Text(
                     text = stringResource(R.string.deep_research_variant_range, range.count, range.low, range.high, range.median),
@@ -205,16 +205,24 @@ private fun FoldedList(
  * compares with this item, so the seller sees how the estimate was reached and which to doubt.
  */
 @Composable
-private fun ComparedSection(compared: ComparedEstimate) {
+private fun ComparedSection(
+    compared: ComparedEstimate,
+    /** True when exact matches set the price: the similar listings are then a check on it. */
+    besideMatches: Boolean = false,
+) {
     val estimate = compared.estimate
     val low = compared.low
     val high = compared.high
+    val count = compared.listings.size
     Text(
         text =
-            if (estimate != null && low != null && high != null) {
-                pluralStringResource(R.plurals.deep_research_compared_estimate, compared.listings.size, compared.listings.size, estimate, low, high)
-            } else {
-                pluralStringResource(R.plurals.deep_research_compared_no_estimate, compared.listings.size, compared.listings.size)
+            when {
+                estimate != null && low != null && high != null && besideMatches ->
+                    pluralStringResource(R.plurals.deep_research_compared_beside_estimate, count, count, estimate, low, high)
+                estimate != null && low != null && high != null ->
+                    pluralStringResource(R.plurals.deep_research_compared_estimate, count, count, estimate, low, high)
+                besideMatches -> pluralStringResource(R.plurals.deep_research_compared_beside, count, count)
+                else -> pluralStringResource(R.plurals.deep_research_compared_no_estimate, count, count)
             },
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,

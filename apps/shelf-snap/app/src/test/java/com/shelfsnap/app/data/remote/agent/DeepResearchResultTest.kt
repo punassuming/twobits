@@ -373,11 +373,24 @@ class DeepResearchResultTest {
         assertEquals(0.0, result.research.averageSoldPrice, 0.001)
         assertNull(result.research.deepResearch!!.variantRange)
 
-        // An exact match prices the item; the comparison is left out.
+        // An exact match prices the item; the similar listings stay beside it as a check on it
+        // (Rich's NUC rerun: two exact asks, and the 12 similar NUCs were dropped).
         store.add(NewEvidence("seed", "Intel NUC D54250WYK", "https://www.ebay.com/itm/9", "ebay", 120.0, true))
         store.setVerdict("e6", Verdict.MATCH, "same")
         val matched = buildDeepResearchResult(run(store, matches = listOf("e6"), compared = compared), seed())
-        assertNull(matched.research.deepResearch!!.compared)
+        assertEquals(
+            3,
+            matched.research.deepResearch!!
+                .compared!!
+                .listings.size,
+        )
+        assertEquals(
+            130.0,
+            matched.research.deepResearch!!
+                .compared!!
+                .estimate!!,
+            0.001,
+        )
         assertEquals(120.0, matched.suggestedValue!!, 0.001)
     }
 

@@ -46,8 +46,9 @@ internal val PRICE_FINISH_SPEC =
                                 required = listOf("id", "value", "difference"),
                             ),
                             "Up to 12 priced listings of the same kind of item that aren't this exact item: another " +
-                                "model, generation, configuration or condition, the closest first. Code works out an " +
-                                "estimate from them when nothing matches exactly",
+                                "model, generation, configuration or condition, the closest first, even when exact matches " +
+                                "are found. Code shows them beside the matches and works out an estimate from them, " +
+                                "which sets the price when nothing matches exactly",
                         ),
                     "missing_detail" to
                         Schema.string(
@@ -79,8 +80,9 @@ internal fun priceAgentSystemPrompt(): String =
       keep each difference to a few words. Say whether each is worth
       more, about the same or less than the seller's item, from its specs, age, condition and what
       it includes, with the difference that decides it. A newer generation or a fuller setup is
-      worth more; an older or lesser model, or one with parts missing, is worth less. Code uses
-      these to estimate a price when nothing matches exactly, so judge each one honestly.
+      worth more; an older or lesser model, or one with parts missing, is worth less. List them
+      even when you found exact matches: code shows them beside the matches, and uses them to
+      estimate a price when nothing matches exactly, so judge each one honestly.
     - When a result is a match but has no price field, add the price exactly as its text shows it;
       dollar_amounts_in_text lists the amounts its text holds, including page text you can't see.
       A match with no price in its fields or text, or with no platform, can't be priced from, so

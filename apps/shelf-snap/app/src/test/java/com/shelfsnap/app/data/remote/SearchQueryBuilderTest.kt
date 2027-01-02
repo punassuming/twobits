@@ -256,14 +256,16 @@ class SearchQueryBuilderTest {
         val links =
             listOf(
                 com.twobits.webresearch.PageLink("https://www.ebay.com/itm/123456?hash=x", "Shop on eBay"),
+                // The same product line without the model: kept after the model's sales, for the research to judge.
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/333", "Intel NUC Kit Core i5-4250U 8GB"),
                 com.twobits.webresearch.PageLink("https://www.ebay.com/itm/111?var=2", "Intel NUC D54250WYKH Core i5 8GB"),
                 com.twobits.webresearch.PageLink("https://www.ebay.com/itm/111", "Intel NUC D54250WYKH Core i5 8GB"),
                 com.twobits.webresearch.PageLink("https://www.ebay.com/sch/i.html?_nkw=nuc", "Intel NUC D54250WYK search"),
                 com.twobits.webresearch.PageLink("https://www.ebay.com/itm/222", "Dell OptiPlex 3060 Micro"),
             )
         val results = ebaySoldResults(links, terms)
-        assertEquals(listOf("https://www.ebay.com/itm/111"), results.map { it.url })
-        assertTrue(results.single().sold == true)
+        assertEquals(listOf("https://www.ebay.com/itm/111", "https://www.ebay.com/itm/333"), results.map { it.url })
+        assertTrue(results.all { it.sold == true })
         assertTrue(ebaySoldSearchUrl(terms)!!.contains("LH_Sold=1"))
     }
 
@@ -273,5 +275,17 @@ class SearchQueryBuilderTest {
         assertEquals("/itm/111", ebayItemPath("https://ebay.com/itm/111/"))
         assertEquals(null, ebayItemPath("https://www.ebay.com/sch/i.html?_nkw=nuc"))
         assertEquals(null, ebayItemPath("https://www.mercari.com/us/item/m1"))
+    }
+
+    @Test
+    fun theEbaySoldPageNoteSaysWhatThePageHeld() {
+        val links =
+            listOf(
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/1", "Intel NUC Kit"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/help", "Help"),
+                com.twobits.webresearch.PageLink("https://www.ebay.com/itm/2", " "),
+            )
+        assertEquals("1.2 s · 1 item links of 3 · \"Intel NUC Kit\"", ebaySoldPageNote("1.2 s", links))
+        assertEquals("no links read (blocked, a check or an error page)", ebaySoldPageNote(null, null))
     }
 }

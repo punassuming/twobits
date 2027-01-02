@@ -74,7 +74,9 @@ internal fun buildDeepResearchResult(
         }
     val unusable = unusableMatches(run.evidence, cited, comps, retrievedAt)
     // With no exact match, similar listings compared with the item set the suggested value (Rich,
-    // Jan 2). It stays out of the sold-price figures, which only exact matches set.
+    // Jan 2). It stays out of the sold-price figures, which only exact matches set. With exact
+    // matches they're still kept and shown beside them, so the price can be checked against them
+    // (his NUC rerun: two exact asks, and the 12 similar NUCs were dropped).
     val compared =
         comparedEstimate(
             evidence = run.evidence,
@@ -110,7 +112,7 @@ internal fun buildDeepResearchResult(
                         tally = listingTally(run.evidence, comps, unusable, reads),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
                         variantRange = if (comps.isEmpty() && fromCompared == null) variantRange(run.evidence) else null,
-                        compared = compared?.takeIf { comps.isEmpty() },
+                        compared = compared,
                     ),
         )
     return PriceResearchResult(
