@@ -104,6 +104,52 @@ data class DeepResearchInfo(
     val variantRange: VariantPriceRange? = null,
     /** How many listings were found, checked, priced and dropped and why. Null in older research. */
     val tally: ListingTally? = null,
+    /**
+     * When nothing matched exactly: similar listings of the same kind of item, each judged worth
+     * more, about the same or less than this one from its specs, and the estimate code works out
+     * from them. Null when the agent compared none, and in older research.
+     */
+    val compared: ComparedEstimate? = null,
+)
+
+/** How a similar listing compares with the seller's item, from its specs, age, condition and contents. */
+enum class ComparedValue(
+    val key: String,
+) {
+    MORE("more"),
+    SAME("same"),
+    LESS("less"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): ComparedValue? = entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) }
+    }
+}
+
+/** A similar listing the estimate compares against: its price, and how it differs from the item. */
+data class ComparedListing(
+    val title: String,
+    val url: String,
+    val platformKey: String,
+    val price: Double,
+    val sold: Boolean,
+    val value: ComparedValue,
+    /** What decides the comparison, in the agent's words, e.g. "has 8GB RAM and 256GB SSD". */
+    val difference: String,
+)
+
+/**
+ * An estimate for an item with no exact match, from similar listings compared with it (Rich, Jan 2:
+ * "record and reference all the different ones ... based on specifications and details, adjust
+ * the price accordingly"). Code sets every number from the listings' confirmed prices: the middle
+ * of the ones worth about the same, or else halfway between the ones worth less and the ones worth
+ * more. Null [estimate] when the listings only bound the price from one side.
+ */
+data class ComparedEstimate(
+    val listings: List<ComparedListing>,
+    val estimate: Double? = null,
+    val low: Double? = null,
+    val high: Double? = null,
 )
 
 /**

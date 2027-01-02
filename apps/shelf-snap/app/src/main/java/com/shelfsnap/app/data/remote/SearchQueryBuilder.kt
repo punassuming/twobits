@@ -52,17 +52,37 @@ internal data class SearchQueryPlan(
 internal data class SearchTerms(
     val identity: String,
     val keywords: List<String>,
+    /**
+     * The model number when the item has one (letters and digits, one word), e.g. D54250WYK. The
+     * marketplace searches then quote it alone, after the brand: a listing for a model number
+     * seldom has the item's other title words too, and the brand and model as one quoted phrase
+     * plus "Mini PC Computer" found nothing on 6 of 8 sites (Rich's Jan 2 Intel NUC run).
+     */
+    val modelNumber: String? = null,
+    val brand: String = "",
+    /** The product line the title names beside the model number, e.g. NUC, for the generic searches. */
+    val productLine: String? = null,
 ) {
-    /** The text every marketplace query starts with, e.g. `"Sony WH-1000XM4" wireless headphones`. */
+    /** The text every marketplace query starts with, e.g. `Intel "D54250WYK"` or `"Sony" voice remote`. */
     val descriptor: String
         get() =
-            listOfNotNull(identity.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, keywords.joinToString(" ").ifBlank { null })
-                .joinToString(" ")
+            if (modelNumber != null) {
+                listOfNotNull(brand.takeIf { it.isNotBlank() }, "\"$modelNumber\"").joinToString(" ")
+            } else {
+                listOfNotNull(identity.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, keywords.joinToString(" ").ifBlank { null })
+                    .joinToString(" ")
+            }
 }
 
 private const val MAX_KEYWORDS_WITH_MODEL = 3
 private const val MAX_KEYWORDS_WITHOUT_MODEL = 5
 private const val MIN_MODEL_NUMBER_LENGTH = 3
+
+/** The shortest model number the marketplace searches quote on its own. */
+private const val MIN_BARE_MODEL_LENGTH = 5
+
+/** Two capitals are mostly a kind of thing (PC, TV, HD), not a product line. */
+private const val MIN_PRODUCT_LINE_LENGTH = 3
 
 /**
  * Any letter or digit in any script, with accents kept: an ASCII-only pattern split "Pokémon"
@@ -348,7 +368,46 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
     if (identity.isBlank() && keywords.isEmpty() && item.category.isNotBlank()) {
         keywords += item.category
     }
-    return SearchTerms(identity = identity, keywords = keywords)
+    // Only a model the item names, long enough to pick out one product: a short code ("PS5",
+    // "S23") or one found in the description ("USB3") alone says too little about the item.
+    val modelNumber =
+        model.takeIf {
+            tokens(it).size == 1 && looksLikeModelNumber(it) && it.count(Char::isLetterOrDigit) >= MIN_BARE_MODEL_LENGTH
+        }
+    return SearchTerms(
+        identity = identity,
+        keywords = keywords,
+        modelNumber = modelNumber,
+        brand = brand,
+        productLine = modelNumber?.let { productLineWord(item.title, it, brand) },
+    )
+}
+
+/**
+ * The product line [title] names nearest [modelNumber]: a word written in capitals (NUC) or with a
+ * capital inside it (iPhone, ThinkPad), that isn't the brand or a model or spec. Null when the
+ * title has none. It keeps the generic searches in the item's own product family: without it,
+ * "Intel Mini PC" matched any mini PC with an Intel chip.
+ */
+internal fun productLineWord(
+    title: String,
+    modelNumber: String,
+    brand: String = "",
+): String? {
+    val words = tokens(title)
+    val at = words.indexOfFirst { it.equals(modelNumber, ignoreCase = true) }.takeIf { it >= 0 } ?: return null
+    val brandWords = tokens(brand).map { it.lowercase() }.toSet()
+    return words
+        .withIndex()
+        .filter { (index, word) ->
+            index != at &&
+                word.all { it.isLetter() } &&
+                word.length >= MIN_PRODUCT_LINE_LENGTH &&
+                word.lowercase() !in brandWords &&
+                word.lowercase() !in NOISE_WORDS &&
+                (word.all { it.isUpperCase() } || word.drop(1).any { it.isUpperCase() } && word.any { it.isLowerCase() })
+        }.minByOrNull { (index, _) -> kotlin.math.abs(index - at) }
+        ?.value
 }
 
 /**
@@ -429,7 +488,11 @@ internal fun genericDescriptor(
     val modelTokens = identityTokens - brandTokens
     if (modelTokens.isEmpty()) return null
     val categoryTokens = tokens(item.category).map { it.lowercase() }.toSet()
-    val words = terms.keywords.filter { it.lowercase() !in modelTokens && it.lowercase() !in categoryTokens }
+    val line = terms.productLine
+    val words =
+        (listOfNotNull(line) + terms.keywords.filter { !it.equals(line, ignoreCase = true) })
+            .filter { it.lowercase() !in modelTokens && it.lowercase() !in categoryTokens }
+            .take(MAX_KEYWORDS_WITH_MODEL)
     if (words.isEmpty() || !saysWhatItIs(words.joinToString(" "), brand)) return null
     return listOfNotNull(brand.takeIf { it.isNotBlank() }?.let { "\"$it\"" }, words.joinToString(" ")).joinToString(" ")
 }
@@ -455,3 +518,74 @@ internal fun productWords(item: Item): Set<String> {
 }
 
 private const val MIN_PRODUCT_WORD = 3
+
+/**
+ * eBay's own sold-listings search page for [terms], read in the in-app browser the way Hoardr
+ * reads it. A search engine's "site:ebay.com/itm sold" returns live listings, mostly parts and
+ * accessories that name the model as a fit (Rich's Jan 2 Intel NUC run); eBay's page lists sales.
+ */
+internal fun ebaySoldSearchUrl(terms: SearchTerms): String? {
+    val words = terms.soldSearchWords().ifBlank { return null }
+    return "https://www.ebay.com/sch/i.html?_nkw=" + java.net.URLEncoder.encode(words, Charsets.UTF_8.name()) + "&LH_Sold=1&LH_Complete=1"
+}
+
+/** The plain words of the sold search: brand and model number, or the usual quoted phrase and words unquoted. */
+internal fun SearchTerms.soldSearchWords(): String =
+    if (modelNumber != null) {
+        listOf(brand, modelNumber).filter { it.isNotBlank() }.joinToString(" ")
+    } else {
+        descriptor.replace("\"", "")
+    }.trim()
+
+/**
+ * The sold listings on an eBay sold-search page, from its links, at most [max]: item pages only,
+ * each once, whose words name the model number when the item has one, or share a word with the
+ * search otherwise. Ads and placeholders such as "Shop on eBay" share none and drop out.
+ */
+internal fun ebaySoldResults(
+    links: List<com.twobits.webresearch.PageLink>,
+    terms: SearchTerms,
+    max: Int = EBAY_SOLD_RESULTS,
+): List<com.shelfsnap.app.data.remote.search.WebSearchResult> {
+    val model = terms.modelNumber?.let(::compactModel)
+    val wanted =
+        tokens(terms.soldSearchWords())
+            .map { it.lowercase() }
+            .filter { it !in NOISE_WORDS && !isTooShort(it) && it !in tokens(terms.brand).map { b -> b.lowercase() } }
+            .toSet()
+    return links
+        .mapNotNull { link ->
+            val path = ebayItemPath(link.url) ?: return@mapNotNull null
+            val title = link.text.trim().ifBlank { return@mapNotNull null }
+            val fits =
+                if (model != null) {
+                    compactModel(title).contains(model)
+                } else {
+                    wanted.isEmpty() || tokens(title).any { it.lowercase() in wanted }
+                }
+            if (!fits) return@mapNotNull null
+            com.shelfsnap.app.data.remote.search.WebSearchResult(
+                title = title,
+                url = "https://www.ebay.com$path",
+                snippet = "Sold on eBay",
+                platformKey = "ebay",
+                sold = true,
+                date = "Completed sale",
+            )
+        }.distinctBy { it.url }
+        .take(max)
+}
+
+/** An eBay item page's path ("/itm/123"), the same whatever tracking the address carries, or null. */
+internal fun ebayItemPath(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (!(host == "ebay.com" || host.endsWith(".ebay.com"))) return null
+    val path = uri.path.orEmpty()
+    return path.takeIf { it.startsWith("/itm/") }?.trimEnd('/')
+}
+
+/** A model number's letters and digits alone, lowercase, so "D54250-WYK" and "d54250wyk" compare equal. */
+private fun compactModel(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
+
+internal const val EBAY_SOLD_RESULTS = 5

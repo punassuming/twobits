@@ -277,6 +277,21 @@ private fun WebSearchResult.toEvidenceAt(
         snippet = snippet,
     )
 
+/**
+ * True when [reads] already hold [NO_PRICE_READS_BEFORE_SKIP] or more pages of [marketplace] that
+ * opened as live listings and showed no price, and none of its live pages showed one. Two, not
+ * one, so a single odd page doesn't close a marketplace for the run.
+ */
+internal fun marketplaceShowsNoPrices(
+    marketplace: String,
+    reads: List<PageReadOutcome>,
+): Boolean {
+    val live = reads.filter { it.marketplace == marketplace && it.verified && !it.unreadable }
+    return live.none { it.pagePrice != null } && live.count { it.pagePrice == null } >= NO_PRICE_READS_BEFORE_SKIP
+}
+
+internal const val NO_PRICE_READS_BEFORE_SKIP = 2
+
 /** True when [query] or a result points at eBay, which the agent doesn't search (see above). */
 internal fun mentionsEbay(text: String): Boolean = text.contains("ebay", ignoreCase = true)
 
@@ -608,6 +623,11 @@ class ReadPageTool(
     private val inAppBrowser: Boolean = false,
     /** An earlier read in this run that showed the page isn't a live listing, by address. */
     private val earlierFailedRead: (String) -> PageReadOutcome? = { null },
+    /**
+     * True when this run's earlier reads of [marketplace]'s live listings showed no price, as
+     * [marketplaceShowsNoPrices] decides: its pages are then judged from their snippets, not opened.
+     */
+    private val noPricesOn: (marketplace: String) -> Boolean = { false },
 ) : AgentTool {
     override val spec =
         ToolSpec(
@@ -649,6 +669,11 @@ class ReadPageTool(
             return ToolOutcome.Skipped("That page was already opened in this run: ${earlier.reason}. Judge it from that.")
         }
         val marketplace = platformName(record)
+        if (noPricesOn(marketplace)) {
+            // Rich's Jan 2 run opened ten Facebook Marketplace pages and none showed a price. A
+            // rule, not a failure: no read slot is spent and the reader isn't turned off.
+            return ToolOutcome.Skipped("$marketplace pages in this run show no price; judge this listing from its title and snippet.")
+        }
         val text = reader.read(record.url, readerKey, PAGE_CHARS)
         val detail = reader.lastDiagnosis(record.url)
         if (text == null) {

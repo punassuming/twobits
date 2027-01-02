@@ -6,6 +6,16 @@
 
 ### Improvements
 
+**Deep research** — a price even with no exact match:
+* similar listings are kept, each marked worth more, about the same or less
+* each says what differs, like more memory or a newer model
+* the estimate comes from them when nothing is the exact item
+* it needs two listings worth the same, or three around it
+* searches quote the model number alone, and keep its product line
+* eBay's own sold listings are read in the app's browser
+* a listing found on eBay's sold page counts as a sale
+* a site whose pages show no price stops being opened after two
+
 ### Fixes
 
 ## 1.37.2 (2027-01-02)

@@ -1,6 +1,9 @@
 package com.shelfsnap.app.data.remote.agent
 
 import com.shelfsnap.app.data.model.Citation
+import com.shelfsnap.app.data.model.ComparedEstimate
+import com.shelfsnap.app.data.model.ComparedListing
+import com.shelfsnap.app.data.model.ComparedValue
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.ListingTally
 import com.shelfsnap.app.data.model.MarketComp
@@ -58,14 +61,33 @@ internal fun buildDeepResearchResult(
             ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
             .orEmpty()
     val matches = compsFrom(run.evidence, cited, retrievedAt)
+    val entries = comparedEntries(finish)
     val comps =
         if (itemHasModel) {
             matches
         } else {
-            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
+            // A close model the agent judged worth more or less than the item isn't its price as is.
+            val unlike = entries.filter { it.value != ComparedValue.SAME }.mapNotNull { run.evidence.get(it.id)?.url }.toSet()
+            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords).filter { it.sourceUrl !in unlike })
+                .distinctBy { it.sourceUrl }
+                .take(MAX_COMPS)
         }
-    val pricing = RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val unusable = unusableMatches(run.evidence, cited, comps, retrievedAt)
+    // With no exact match, similar listings compared with the item set the suggested value (Rich,
+    // Jan 2). It stays out of the sold-price figures, which only exact matches set.
+    val compared =
+        comparedEstimate(
+            evidence = run.evidence,
+            entries = entries,
+            observedAt = retrievedAt,
+            itemBrand = itemBrand,
+            itemWords = itemWords,
+            // Gone listings: a page mark, or a read that found the page isn't a live listing.
+            exclude = comps.map { it.sourceUrl }.toSet() + run.evidence.goneUrls() + reads.filter { !it.verified && !it.unreadable }.map { it.url },
+        )
+    val fromCompared = compared?.takeIf { comps.isEmpty() }?.estimate
+    val pricing =
+        RobustPriceStats.of(comps.filter { it.sold }.map { it.price }) ?: RobustPriceStats.of(comps.map { it.price })
     val modelConfidence = finish?.get("confidence")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() } ?: 0
     val research =
         MarketResearch(
@@ -87,12 +109,13 @@ internal fun buildDeepResearchResult(
                         unusableMatches = unusable,
                         tally = listingTally(run.evidence, comps, unusable, reads),
                         missingDetail = finish.stringField("missing_detail").take(MAX_SUMMARY_CHARS).ifBlank { null },
-                        variantRange = if (comps.isEmpty()) variantRange(run.evidence) else null,
+                        variantRange = if (comps.isEmpty() && fromCompared == null) variantRange(run.evidence) else null,
+                        compared = compared?.takeIf { comps.isEmpty() },
                     ),
         )
     return PriceResearchResult(
         research = research,
-        suggestedValue = pricing?.median,
+        suggestedValue = pricing?.median ?: fromCompared,
         hasWebEvidence = run.evidence.all().isNotEmpty(),
     )
 }
@@ -500,6 +523,96 @@ private fun deepResearchInfo(
 }
 
 private const val MAX_COMPS = 15
+private const val MAX_COMPARED = 20
+private const val MAX_DIFFERENCE_CHARS = 120
 private const val MIN_VARIANT_PRICES = 2
 private const val MAX_CITATIONS = 8
 private const val MAX_SUMMARY_CHARS = 400
+
+/** One listing the agent compared with the item in `finish`: its id, worth more, same or less, and why. */
+internal data class ComparedEntry(
+    val id: String,
+    val value: ComparedValue,
+    val difference: String,
+)
+
+/** The `compared` entries of the agent's finish, each with an id and a value it knows. */
+internal fun comparedEntries(finish: com.google.gson.JsonObject?): List<ComparedEntry> =
+    finish
+        ?.get("compared")
+        ?.takeIf { it.isJsonArray }
+        ?.asJsonArray
+        ?.mapNotNull { element ->
+            val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = obj.stringField("id").trim().ifBlank { return@mapNotNull null }
+            val value = ComparedValue.fromKey(obj.stringField("value")) ?: return@mapNotNull null
+            ComparedEntry(id, value, obj.stringField("difference").trim().take(MAX_DIFFERENCE_CHARS))
+        }.orEmpty()
+
+/**
+ * The listings the agent compared with the item, each with a price code can confirm, and the
+ * estimate they give. A listing the agent rejected, a lot or bundle, a part, an accessory, a
+ * third-party item and one sold broken never counts, and neither does one in [exclude] (a comp or
+ * a gone listing). The estimate is the middle of the ones worth about the same when there are two
+ * or more; otherwise halfway between the middle of the ones worth less and the middle of the ones
+ * worth more, when both are there, the lower is below the higher and three listings are priced.
+ */
+internal fun comparedEstimate(
+    evidence: EvidenceStore,
+    entries: List<ComparedEntry>,
+    observedAt: Long = System.currentTimeMillis(),
+    itemBrand: String = "",
+    itemWords: Set<String> = emptySet(),
+    exclude: Set<String> = emptySet(),
+): ComparedEstimate? {
+    val verdicts = evidence.verdicts()
+    val listings =
+        entries
+            .mapNotNull { entry ->
+                val record = evidence.get(entry.id) ?: return@mapNotNull null
+                val verdict = verdicts[record.id]
+                if (verdict?.verdict == Verdict.REJECT || record.url in exclude) return@mapNotNull null
+                val text = record.title + "\n" + verdict?.note.orEmpty()
+                if (looksLikeBundle(text) || looksThirdParty(record.title, itemBrand, itemWords)) return@mapNotNull null
+                if (looksLikeAccessory(record.title, itemWords) || FOR_PARTS_ONLY.containsMatchIn(record.title)) return@mapNotNull null
+                val comp = listingComp(record, verdict?.statedPrice, observedAt) ?: return@mapNotNull null
+                ComparedListing(
+                    title = record.title,
+                    url = record.url,
+                    platformKey = comp.platformKey,
+                    price = comp.price,
+                    sold = comp.sold,
+                    value = entry.value,
+                    difference = entry.difference,
+                )
+            }.distinctBy { it.url }
+            .take(MAX_COMPARED)
+    if (listings.isEmpty()) return null
+    val estimate = estimateFrom(listings)
+    return ComparedEstimate(listings = listings, estimate = estimate?.first, low = estimate?.second, high = estimate?.third)
+}
+
+/** The estimate, low and high from compared listings, as [comparedEstimate] describes, or null. */
+internal fun estimateFrom(listings: List<ComparedListing>): Triple<Double, Double, Double>? {
+    // Sold prices within a group when it has enough of them, as the comps do.
+    fun prices(value: ComparedValue): List<Double> {
+        val group = listings.filter { it.value == value }
+        val sold = group.filter { it.sold }
+        return (if (sold.size >= MIN_SAME_PRICES) sold else group).map { it.price }
+    }
+    val samePrices = prices(ComparedValue.SAME)
+    if (samePrices.size >= MIN_SAME_PRICES) {
+        val same = RobustPriceStats.of(samePrices) ?: return null
+        return Triple(same.median, same.low, same.high)
+    }
+    // Without two worth the same, it takes one on each side and three in all: one listing alone,
+    // or a plain average of two, is too thin to put in the value field.
+    if (listings.size < MIN_BRACKET_PRICES) return null
+    val less = RobustPriceStats.of(prices(ComparedValue.LESS))?.median ?: return null
+    val more = RobustPriceStats.of(prices(ComparedValue.MORE))?.median ?: return null
+    if (less >= more) return null
+    return Triple((less + more) / 2.0, less, more)
+}
+
+private const val MIN_SAME_PRICES = 2
+private const val MIN_BRACKET_PRICES = 3

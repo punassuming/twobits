@@ -110,6 +110,9 @@ class ShelfSnapPriceAgent
                     authHeader = request.openAiAuthHeader,
                     baseUrl = request.openAiBaseUrl,
                     extraHeaders = request.extraHeaders,
+                    // finish now lists the compared listings too; 1,200 tokens, reasoning
+                    // included, could cut the call off and lose the whole answer.
+                    maxOutputTokens = PRICE_AGENT_MAX_OUTPUT_TOKENS,
                 ),
                 client,
             )
@@ -321,8 +324,12 @@ class ShelfSnapPriceAgent
                                     },
                                     readCostUsd = readCost,
                                     earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
+                                    noPricesOn = { marketplace -> inAppNoPrices(readerProvider, marketplace, seed, agentReads) },
                                 )
                             val outcome = runCatching { tool.call(JsonObject().apply { addProperty("id", record.id) }, context) }.getOrNull()
+                            // A read the rules skipped (a marketplace whose pages show no price)
+                            // isn't a failed reader call.
+                            if (outcome is ToolOutcome.Skipped) return@async
                             val failed = outcome !is ToolOutcome.Ok
                             usage.add(readerProvider.readerLabel, failed = if (failed) 1 else 0)
                             // No model turn follows these reads, so a page that was read and shown
@@ -458,6 +465,7 @@ class ShelfSnapPriceAgent
                         readsEbay = ebayPagesReadable(readerProvider),
                         inAppBrowser = readerProvider == ReaderProvider.IN_APP,
                         earlierFailedRead = { url -> failedRead(url, seed, agentReads) },
+                        noPricesOn = { marketplace -> inAppNoPrices(readerProvider, marketplace, seed, agentReads) },
                     ),
                 )
             }
@@ -482,6 +490,19 @@ class ShelfSnapPriceAgent
                     .sortedWith(compareBy({ it.providerKey in downProviderKeys }, { !it.honorsSiteFilter }))
             return candidates.takeIf { it.isNotEmpty() }?.let(::FailoverSearchBackend)
         }
+
+        /**
+         * The no-price rule for [marketplace] with the in-app browser only: it alone reads a page's
+         * own listing price, so with a cloud reader every page would look unpriced.
+         */
+        private fun inAppNoPrices(
+            readerProvider: ReaderProvider,
+            marketplace: String,
+            seed: SearchEvidence,
+            agentReads: List<PageReadOutcome>,
+        ): Boolean =
+            readerProvider == ReaderProvider.IN_APP &&
+                marketplaceShowsNoPrices(marketplace, seed.pageOutcomes + synchronized(agentReads) { agentReads.toList() })
 
         /**
          * The earlier read of [url] in this run, in the seed or by the agent, that showed it isn't a
@@ -744,6 +765,9 @@ internal fun modelPriceFor(model: String): ModelPrice =
 private val HTTP_OK_RANGE = 200..299
 private const val HTTP_TOO_MANY = 429
 private const val SEED_READ_COST_USD = 0.001
+
+/** Room for finish's compared listings as well as the model's reasoning. */
+private const val PRICE_AGENT_MAX_OUTPUT_TOKENS = 3_000
 
 /** eBay pages are opened only by the in-app browser, which reads them as the phone's browser shows them. */
 internal fun ebayPagesReadable(provider: ReaderProvider?): Boolean = EBAY_PAGES_IN_APP_BROWSER && provider == ReaderProvider.IN_APP

@@ -3,6 +3,7 @@ package com.shelfsnap.app.data.remote.search
 import android.content.Context
 import com.twobits.webresearch.HiddenPageLoader
 import com.twobits.webresearch.LISTING_EXTRACT_SCRIPT
+import com.twobits.webresearch.PageLink
 import com.twobits.webresearch.toReaderText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
@@ -54,8 +55,24 @@ class WebViewPageReader
             return if (page.gone) goneListingText(page.httpStatus ?: 0) else text
         }
 
+        /**
+         * Opens a marketplace's own search page and returns its links with their words, or null
+         * when the page didn't open, showed a check or an error, or showed nothing readable.
+         */
+        suspend fun searchPageLinks(pageUrl: String): List<PageLink>? {
+            val page =
+                loader.load(pageUrl) { tray.opening(pageUrl) }
+                    ?: return null.also { diagnoses[pageUrl] = "not a web address it can open" }
+            diagnoses[pageUrl] = page.diagnosis
+            val (state, note) = page.trayState
+            tray.finished(pageUrl, page.data?.title.orEmpty(), state, null, note)
+            if (page.botCheck != null || (page.httpStatus ?: 0) >= HTTP_ERROR) return null
+            return page.data?.links
+        }
+
         private companion object {
             const val READER_PROFILE = "shelfsnap-research-reader"
+            const val HTTP_ERROR = 400
         }
     }
 

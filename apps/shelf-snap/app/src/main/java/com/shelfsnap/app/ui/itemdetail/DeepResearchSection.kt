@@ -34,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shelfsnap.app.R
+import com.shelfsnap.app.data.model.ComparedEstimate
+import com.shelfsnap.app.data.model.ComparedListing
+import com.shelfsnap.app.data.model.ComparedValue
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
@@ -77,6 +80,7 @@ internal fun DeepResearchSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            info.compared?.let { compared -> ComparedSection(compared) }
             info.variantRange?.let { range ->
                 Text(
                     text = stringResource(R.string.deep_research_variant_range, range.count, range.low, range.high, range.median),
@@ -193,6 +197,62 @@ private fun FoldedList(
             )
         }
         if (expanded) content()
+    }
+}
+
+/**
+ * The similar listings an estimate with no exact match came from, each with its price and how it
+ * compares with this item, so the seller sees how the estimate was reached and which to doubt.
+ */
+@Composable
+private fun ComparedSection(compared: ComparedEstimate) {
+    val estimate = compared.estimate
+    val low = compared.low
+    val high = compared.high
+    Text(
+        text =
+            if (estimate != null && low != null && high != null) {
+                pluralStringResource(R.plurals.deep_research_compared_estimate, compared.listings.size, compared.listings.size, estimate, low, high)
+            } else {
+                pluralStringResource(R.plurals.deep_research_compared_no_estimate, compared.listings.size, compared.listings.size)
+            },
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
+    FoldedList(title = pluralStringResource(R.plurals.deep_research_compared, compared.listings.size, compared.listings.size)) {
+        compared.listings.forEach { ComparedRow(it) }
+    }
+}
+
+@Composable
+private fun ComparedRow(listing: ComparedListing) {
+    val uriHandler = LocalUriHandler.current
+    val platform = Platform.fromKey(listing.platformKey)?.displayName
+    val value =
+        when (listing.value) {
+            ComparedValue.MORE -> stringResource(R.string.deep_research_compared_more)
+            ComparedValue.SAME -> stringResource(R.string.deep_research_compared_same)
+            ComparedValue.LESS -> stringResource(R.string.deep_research_compared_less)
+        }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = listing.url.isNotBlank()) { uriHandler.openUri(listing.url) }
+                .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = listOfNotNull(platform, "$%.2f".format(listing.price), listing.title).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = listOf(value, listing.difference).filter { it.isNotBlank() }.joinToString(": "),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
