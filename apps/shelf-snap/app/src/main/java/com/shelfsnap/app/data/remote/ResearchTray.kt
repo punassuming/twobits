@@ -1,11 +1,13 @@
 package com.shelfsnap.app.data.remote
 
 import com.shelfsnap.app.data.model.Citation
+import com.shelfsnap.app.data.model.ComparedEstimate
 import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
 import com.shelfsnap.app.data.model.Platform
 import com.shelfsnap.app.data.model.RejectedListing
 import com.shelfsnap.app.data.model.RobustPriceStats
+import com.shelfsnap.app.data.remote.agent.estimateFrom
 import com.shelfsnap.app.data.remote.agent.perPlatformPrices
 import com.shelfsnap.app.data.remote.search.marketplaceHostKey
 import com.shelfsnap.app.data.remote.search.marketplaceKeyFromUrl
@@ -223,8 +225,16 @@ internal fun MarketResearch.withComps(comps: List<MarketComp>): MarketResearch {
         deepResearch =
             deepResearch?.copy(
                 variantRange = if (comps.isEmpty()) deepResearch.variantRange else null,
-                // Once a listing is added from the tray, it prices the item, not the comparison.
-                compared = if (comps.isEmpty()) deepResearch.compared else null,
+                // Once a listing is added from the tray it prices the item; the similar listings
+                // stay beside it, minus the one that became a match.
+                compared =
+                    deepResearch.compared
+                        ?.let { compared ->
+                            val used = comps.map { it.sourceUrl }.toSet()
+                            val left = compared.listings.filter { it.url !in used }
+                            val estimate = estimateFrom(left)
+                            ComparedEstimate(left, estimate?.first, estimate?.second, estimate?.third)
+                        }?.takeIf { it.listings.isNotEmpty() },
             ),
     )
 }

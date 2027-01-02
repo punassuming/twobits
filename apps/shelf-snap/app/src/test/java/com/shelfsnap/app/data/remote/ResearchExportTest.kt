@@ -33,7 +33,8 @@ class ResearchExportTest {
                 DebugLogEntry(timestampMs = savedAt - 60_000L, type = DebugLogEntryType.SERVICE_CALL, op = "serper"),
                 DebugLogEntry(timestampMs = savedAt - 3_600_000L, type = DebugLogEntryType.SERVICE_CALL, op = "an older run"),
             )
-        val root = JsonParser.parseString(researchExportJson(item, log)).asJsonObject
+        val root = JsonParser.parseString(researchExportJson(item, log, appVersion = "9.9.9")).asJsonObject
+        assertEquals("9.9.9", root.get("appVersion").asString)
         assertEquals("Sony", root.getAsJsonObject("item").get("brand").asString)
         assertEquals(1, root.getAsJsonObject("research").getAsJsonArray("comps").size())
         assertEquals(

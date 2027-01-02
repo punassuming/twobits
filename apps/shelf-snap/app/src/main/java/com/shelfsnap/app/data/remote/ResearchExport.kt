@@ -18,11 +18,14 @@ internal fun researchExportJson(
     item: Item,
     log: List<DebugLogEntry>,
     exportedAt: Long = System.currentTimeMillis(),
+    /** The app installed when exporting; the research's own debug says which version ran it. */
+    appVersion: String = com.shelfsnap.app.BuildConfig.VERSION_NAME,
 ): String {
     val research = item.marketResearch
     val gson = GsonBuilder().setPrettyPrinting().serializeSpecialFloatingPointValues().create()
     val root = JsonObject()
     root.addProperty("exportedAt", exportedAt)
+    root.addProperty("appVersion", appVersion)
     root.add(
         "item",
         JsonObject().apply {

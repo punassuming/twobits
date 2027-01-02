@@ -77,8 +77,11 @@ import com.patrykandpatrick.vico.compose.cartesian.layer.point
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
 import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
 import com.patrykandpatrick.vico.compose.common.fill
+import com.patrykandpatrick.vico.core.cartesian.Zoom
 import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
 import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
@@ -969,6 +972,8 @@ private fun storeColors(): List<Color> =
         Color(0xFFC6A0F6),
     )
 
+private const val MAX_DOTTED_CHECKS = 60
+
 @Composable
 private fun StoreTrendChart(
     stores: List<StoreTrend>,
@@ -977,16 +982,13 @@ private fun StoreTrendChart(
     val colors = storeColors()
     val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
     val modelProducer = remember { CartesianChartModelProducer() }
-    val start = stores.minOf { trend -> trend.points.first().at }
-    val end = stores.maxOf { trend -> trend.points.last().at }
-
-    fun day(at: Long) = (at - start) / TimeUnit.DAYS.toMillis(1).toDouble()
-    LaunchedEffect(stores, targetPrice) {
+    val chartSeries = remember(stores, targetPrice) { storeChartSeries(stores, targetPrice) }
+    // A dot on every check crowds the line once there are dozens of them: keep only the line then,
+    // except for a store with a single check, which has no line and would vanish (Codex on #288).
+    val crowded = chartSeries.take(stores.size).sumOf { it.first.size } > MAX_DOTTED_CHECKS
+    LaunchedEffect(chartSeries) {
         modelProducer.runTransaction {
-            lineSeries {
-                stores.forEach { trend -> series(trend.points.map { day(it.at) }, trend.points.map { it.price }) }
-                if (targetPrice != null) series(listOf(0.0, day(end).coerceAtLeast(1.0)), listOf(targetPrice, targetPrice))
-            }
+            lineSeries { chartSeries.forEach { (x, y) -> series(x, y) } }
         }
     }
     val lines =
@@ -996,9 +998,13 @@ private fun StoreTrendChart(
                 fill = LineCartesianLayer.LineFill.single(fill(color)),
                 areaFill = null,
                 pointProvider =
-                    LineCartesianLayer.PointProvider.single(
-                        LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
-                    ),
+                    if (!crowded || chartSeries[i].first.size == 1) {
+                        LineCartesianLayer.PointProvider.single(
+                            LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
+                        )
+                    } else {
+                        null
+                    },
             )
         } +
             listOfNotNull(
@@ -1014,6 +1020,9 @@ private fun StoreTrendChart(
         chart = rememberCartesianChart(rememberLineCartesianLayer(LineCartesianLayer.LineProvider.series(lines))),
         modelProducer = modelProducer,
         modifier = Modifier.fillMaxWidth().height(180.dp),
+        // Hourly steps over weeks would scroll far past the screen: show the whole span at once.
+        scrollState = rememberVicoScrollState(scrollEnabled = false),
+        zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content, minZoom = Zoom.Content),
     )
 }
 

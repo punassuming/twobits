@@ -2,6 +2,7 @@ package com.shelfsnap.app.data.remote.agent
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.shelfsnap.app.BuildConfig
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.Item
 import com.shelfsnap.app.data.model.MarketResearchDebug
@@ -601,6 +602,7 @@ class ShelfSnapPriceAgent
             val debug =
                 (research.debug ?: MarketResearchDebug())
                     .copy(
+                        appVersion = BuildConfig.VERSION_NAME,
                         queries = seed.queries,
                         pagesRead = allReads.count { !it.unreadable },
                         pageOutcomes = allReads,

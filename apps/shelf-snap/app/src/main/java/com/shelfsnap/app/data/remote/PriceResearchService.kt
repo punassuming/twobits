@@ -6,6 +6,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.shelfsnap.app.BuildConfig
 import com.shelfsnap.app.data.local.localAiFailureMessage
 import com.shelfsnap.app.data.model.Citation
 import com.shelfsnap.app.data.model.Item
@@ -458,6 +459,7 @@ class PriceResearchService
                     )
                     val debug =
                         MarketResearchDebug(
+                            appVersion = BuildConfig.VERSION_NAME,
                             queries = evidence.queries,
                             pagesRead = evidence.pagesRead,
                             pageOutcomes = evidence.pageOutcomes,
@@ -605,6 +607,7 @@ class PriceResearchService
                 if (result.error == null) {
                     val debug =
                         MarketResearchDebug(
+                            appVersion = BuildConfig.VERSION_NAME,
                             queries = evidence.queries,
                             pagesRead = evidence.pagesRead,
                             pageOutcomes = evidence.pageOutcomes,
@@ -926,11 +929,15 @@ class PriceResearchService
             // eBay's own sold listings, read in the in-app browser: the search engines' eBay
             // "sold" query returns live listings, mostly parts that name the model as a fit (Rich's
             // Jan 2 Intel NUC run). They go first, so the eBay page reads below open sales.
+            val sameLineUrls = mutableSetOf<String>()
             if (readerProvider == ReaderProvider.IN_APP) {
                 val soldPage = ebaySoldFromBrowser(item, queryLog)
                 // A sale a web search already found keeps its snippet and price, becomes sold and
                 // moves to the front, so the eBay page reads open it first (Codex on #279).
-                val soldPaths = soldPage.mapNotNull { ebayItemPath(it.url) }.toSet()
+                val soldPaths = soldPage.filter { it.sold == true }.mapNotNull { ebayItemPath(it.url) }.toSet()
+                // Similar items of the same line are for Deep research to judge, never a page read
+                // here: a read would price one, and the standard pipeline would take it as a comp.
+                sameLineUrls += soldPage.filter { it.sold != true }.map { it.url }
                 val alreadyFound = merged.filter { ebayItemPath(it.url) in soldPaths }
                 if (alreadyFound.isNotEmpty()) {
                     merged.removeAll(alreadyFound)
@@ -977,6 +984,7 @@ class PriceResearchService
                     // A result that names nothing of the item isn't worth a read: Rich's Dec 28 run
                     // opened a voice recorder and a PlayStation for a TV remote.
                     .filter { titleLooksRelated(merged[it].title, item) }
+                    .filter { merged[it].url !in sameLineUrls }
                     .groupBy { merged[it].platformKey }
             // Resolved together (not just the service) so the debug log below can label calls
             // by the active provider without a nullable smart-cast dance in the nested closures.
@@ -1116,6 +1124,7 @@ class PriceResearchService
             val url = ebaySoldSearchUrl(terms) ?: return emptyList()
             val links = runCatching { reader.searchPageLinks(url) }.getOrNull()
             val results = links?.let { ebaySoldResults(it, terms) }.orEmpty()
+            val note = ebaySoldPageNote(reader.lastDiagnosis(url), links)
             synchronized(queryLog) {
                 queryLog.add(
                     MarketQuery(
@@ -1123,6 +1132,7 @@ class PriceResearchService
                         query = "eBay sold listings: ${terms.soldSearchWords()}",
                         resultCount = links?.size ?: 0,
                         legitResultCount = results.size,
+                        pageNote = note,
                     ),
                 )
             }

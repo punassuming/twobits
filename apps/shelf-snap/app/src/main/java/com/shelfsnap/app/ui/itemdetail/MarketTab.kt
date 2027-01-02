@@ -649,6 +649,13 @@ private fun QueryRow(query: MarketQuery) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        query.pageNote?.takeIf { it.isNotBlank() }?.let { note ->
+            Text(
+                text = note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // A few of the links that weren't listings, so "none recognized" can be checked.
         query.unrecognizedUrls.orEmpty().forEach { url ->
             Text(
