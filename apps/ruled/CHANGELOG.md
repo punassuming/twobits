@@ -6,6 +6,14 @@
 
 ### Improvements
 
+### Fixes
+
+## 0.2.0 (2027-01-02)
+
+### Features
+
+### Improvements
+
 **Bottom bar** — Courses, Review and Settings, like the other TwoBits apps:
 * the bar shows on those three screens and hides on course, lecture, recording and other pushed screens
 * Review takes every course's due cards; a course's own review still opens from the course
@@ -18,6 +26,7 @@
 * Review's empty screen and delete confirmations use the family layout
 
 ### Fixes
+
 
 ## 0.1.2 (2027-01-02)
 
@@ -32,6 +41,7 @@
 * updaters like Obtainium then pick the file your phone runs
 
 
+
 ## 0.1.1 (2027-01-02)
 
 ### Features
@@ -43,6 +53,7 @@
 * older 32-bit phones, Chromebooks and emulators have their own APK beside it on the release page
 
 ### Fixes
+
 
 
 
@@ -79,6 +90,7 @@
 ### Fixes
 
 * moving an exam's date in the course plan also moves when flashcard reviews are spaced to
+
 
 
 
