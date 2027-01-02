@@ -17,14 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,7 +32,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,12 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.items.CaptureMode
 import com.twobits.items.Money
 import com.twobits.items.crop.PhotoStrip
@@ -77,20 +75,20 @@ fun SnapScreen(
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) { viewModel.addPicked(it) }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (boxId != null) "Add what's in the box" else "Snap items") },
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = if (boxId != null) "Add what's in the box" else "Snap items",
+                onNavigateBack = onDone,
             )
         },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV),
         ) {
             item {
                 Text("File under", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     FilterChip(selected = state.typeId == null, onClick = { viewModel.setType(null) }, label = { Text("Let the AI sort") })
                     state.types.forEach { type -> FilterChip(selected = state.typeId == type.id, onClick = { viewModel.setType(type.id) }, label = { Text(type.name) }) }
                 }
@@ -107,7 +105,7 @@ fun SnapScreen(
                 )
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     Button(onClick = {
                         val file = viewModel.newCameraFile()
                         cameraFile = file

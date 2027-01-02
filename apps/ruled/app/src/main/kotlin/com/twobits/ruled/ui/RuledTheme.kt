@@ -1,9 +1,7 @@
 package com.twobits.ruled.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.twobits.items.ui.AppAccent
-import com.twobits.items.ui.TwoBitsAppTheme
+import com.twobits.design.AppAccent
 
 /** Ruled's highlighter lime (design doc: #D4F25C on dark), with a deep olive for light mode so text stays readable. */
 val RuledAccent =
@@ -15,6 +13,3 @@ val RuledAccent =
         onDark = Color(0xFF263500),
         darkContainer = Color(0xFF3A4E00),
     )
-
-@Composable
-fun RuledTheme(content: @Composable () -> Unit) = TwoBitsAppTheme(RuledAccent, content = content)

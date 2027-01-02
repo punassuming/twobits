@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -33,7 +32,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +60,9 @@ import com.twobits.appkit.chat.ItemChatStore
 import com.twobits.appkit.chat.conditionChatField
 import com.twobits.appkit.chat.toChatField
 import com.twobits.appkit.ui.ItemChatDialog
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.ConfirmDialog
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.data.ValuePoint
@@ -247,9 +248,9 @@ fun ItemScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(item?.name.orEmpty()) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = item?.name.orEmpty(),
+                onNavigateBack = onBack,
                 actions = {
                     IconButton(onClick = { chatting = true }) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tell me more") }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete item") }
@@ -261,8 +262,8 @@ fun ItemScreen(
         val fields = item.fields()
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row),
         ) {
             val photos = item.photos()
             if (photos.isNotEmpty()) {
@@ -292,7 +293,7 @@ fun ItemScreen(
             item { FieldRow("Notes", item.notes) { editing = "notes" to item.notes } }
             item {
                 Text("Condition", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     ItemCondition.entries.forEach { option ->
                         FilterChip(
                             selected = item.condition == option.wireId,
@@ -381,12 +382,12 @@ fun ItemScreen(
         )
     }
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this item?") },
-            text = { Text("Its photos are removed from Hoardr too, unless another item shares them.") },
-            confirmButton = { TextButton(onClick = { viewModel.delete(onBack) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        ConfirmDialog(
+            title = "Delete this item?",
+            text = "Its photos are removed from Hoardr too, unless another item shares them.",
+            onConfirm = { viewModel.delete(onBack) },
+            onDismiss = { confirmDelete = false },
+            dismissLabel = "Keep",
         )
     }
 }
@@ -478,7 +479,7 @@ private fun AlertAmountDialog(
         onDismissRequest = onDismiss,
         title = { Text("Alert me when the value passes") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 OutlinedTextField(value = text, onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' } }, prefix = { Text("$") }, singleLine = true)
                 Text("Hoardr looks the value up again about once a week while the app is open.", style = MaterialTheme.typography.bodySmall)
             }
@@ -506,9 +507,9 @@ private fun EditDialog(
         onDismissRequest = onDismiss,
         title = { Text(label) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 if (choices.isNotEmpty()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                         choices.forEach { choice -> FilterChip(selected = text == choice, onClick = { text = choice }, label = { Text(choice) }) }
                     }
                 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.twobits.design.TwoBitsSpacing
 import com.twobits.given.domain.IrsCheck
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -28,7 +29,7 @@ fun dayLabel(epochDay: Long): String {
 /** One IRS check with a tick when it's met and a mark when something's needed. */
 @Composable
 fun CheckRow(check: IrsCheck) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+    Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item), verticalAlignment = Alignment.Top) {
         Icon(
             if (check.ok) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
             contentDescription = if (check.ok) "Met" else "Needed",

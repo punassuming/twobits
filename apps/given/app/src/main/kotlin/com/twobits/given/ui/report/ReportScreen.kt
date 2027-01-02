@@ -10,19 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.given.domain.NOT_TAX_ADVICE
 import com.twobits.given.domain.RULES_2026
 import com.twobits.given.ui.common.CheckRow
@@ -42,11 +39,14 @@ import com.twobits.items.Money
 /** The year-end report (canvas "Year-end report"): drop-offs, totals, IRS checks, export. */
 @Composable
 fun ReportScreen(
-    year: Int,
-    onBack: () -> Unit,
+    year: Int?,
+    onBack: (() -> Unit)?,
     viewModel: ReportViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(year) { viewModel.load(year) }
+    // The Report tab passes no year and follows the year picked on the Year tab.
+    val chosen by viewModel.chosenYear.collectAsStateWithLifecycle()
+    val shown = year ?: chosen
+    LaunchedEffect(shown) { viewModel.load(shown) }
     val report by viewModel.report.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val share: (java.io.File) -> Unit = { file ->
@@ -60,17 +60,17 @@ fun ReportScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Year-end report") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "Year-end report",
+                onNavigateBack = onBack,
             )
         },
     ) { padding ->
         val current = report ?: return@Scaffold
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row),
         ) {
             item {
                 Text("Noncash donations, ${current.year}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -88,7 +88,7 @@ fun ReportScreen(
             if (current.checks.isNotEmpty()) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                             Text("What the IRS asks for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             current.checks.forEach { CheckRow(it) }
                         }
@@ -99,7 +99,7 @@ fun ReportScreen(
                 Text("$NOT_TAX_ADVICE $RULES_2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     Button(onClick = { viewModel.export(context, pdf = true, onReady = share) }, enabled = current.lines.isNotEmpty()) { Text("Export PDF") }
                     OutlinedButton(onClick = { viewModel.export(context, pdf = false, onReady = share) }, enabled = current.lines.isNotEmpty()) { Text("Export CSV") }
                 }
@@ -122,7 +122,7 @@ private fun ReportRow(
     header: Boolean = false,
 ) {
     val weight = if (header) FontWeight.SemiBold else FontWeight.Normal
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
         Text(first, fontWeight = weight, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(2.2f))
         Text(second, fontWeight = weight, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.6f))
         Text(third, fontWeight = weight, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1.2f))

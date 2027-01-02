@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,7 +30,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +48,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.ai.NoAiSourceException
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.ConfirmDialog
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.ruled.data.Course
 import com.twobits.ruled.data.Lecture
 import com.twobits.ruled.data.LectureStatus
@@ -57,7 +58,6 @@ import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.domain.QuizQuestion
 import com.twobits.ruled.domain.passages
 import com.twobits.ruled.domain.stamp
-import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.Notice
 import com.twobits.ruled.ui.common.lengthLabel
 import com.twobits.ruled.ui.course.CardEditor
@@ -146,9 +146,9 @@ fun LectureScreen(
     val lecture = state.lecture
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(lecture?.let { it.title.ifBlank { "Lecture ${it.number}" } }.orEmpty()) },
-                navigationIcon = { BackButton(onBack) },
+            TwoBitsTopAppBar(
+                title = lecture?.let { it.title.ifBlank { "Lecture ${it.number}" } }.orEmpty(),
+                onNavigateBack = onBack,
                 actions = { IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete lecture") } },
             )
         },
@@ -163,7 +163,7 @@ fun LectureScreen(
             )
             when (lecture.status) {
                 LectureStatus.TRANSCRIBING, LectureStatus.WRITING, LectureStatus.RECORDED ->
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
                         CircularProgressIndicator(Modifier.size(24.dp))
                         Text(if (lecture.status == LectureStatus.WRITING) "Writing notes and flashcards…" else "Transcribing the recording…")
                     }
@@ -190,12 +190,12 @@ fun LectureScreen(
         }
     }
     if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text("Delete this lecture?") },
-            text = { Text("The recording, transcript, notes and its flashcards are deleted from this phone.") },
-            confirmButton = { TextButton(onClick = { viewModel.delete(onBack) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        ConfirmDialog(
+            title = "Delete this lecture?",
+            text = "The recording, transcript, notes and its flashcards are deleted from this phone.",
+            onConfirm = { viewModel.delete(onBack) },
+            onDismiss = { deleting = false },
+            dismissLabel = "Cancel",
         )
     }
     editing?.let { card ->
@@ -246,12 +246,12 @@ fun noteLines(notes: String): List<NoteLine> =
 @Composable
 private fun NotesView(notes: String) {
     val lines = remember(notes) { noteLines(notes) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
         if (lines.isEmpty()) item { Text("Notes show here when they're written.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(lines) { line ->
             when (line) {
                 is NoteLine.Heading ->
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row), verticalAlignment = Alignment.CenterVertically) {
                         line.time?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                         Text(line.text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
@@ -269,7 +269,7 @@ private fun LectureCards(
     onEdit: (StudyCard) -> Unit,
 ) {
     val now = remember { System.currentTimeMillis() }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
         val due = cards.count { it.dueAt <= now }
         if (due > 0) item { Button(onClick = onReview, modifier = Modifier.fillMaxWidth()) { Text("Review $due due") } }
         if (cards.isEmpty()) item { Text("Flashcards are made with the notes.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -292,7 +292,7 @@ private fun QuizView(
     onOpenSettings: () -> Unit,
 ) {
     val picked = remember(quiz.questions) { mutableStateMapOf<Int, Int>() }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
         item {
             OutlinedButton(onClick = onMake, enabled = enabled && !quiz.loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (quiz.questions.isEmpty()) "Make a quiz from the notes" else "New quiz")
@@ -310,7 +310,7 @@ private fun QuizView(
         }
         itemsIndexed(quiz.questions) { index, question ->
             Card {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     Text("${index + 1}. ${question.question}", fontWeight = FontWeight.SemiBold)
                     val choice = picked[index]
                     question.choices.forEachIndexed { c, text ->
@@ -323,7 +323,7 @@ private fun QuizView(
                                 else -> CardDefaults.cardColors()
                             }
                         Card(Modifier.fillMaxWidth().clickable(enabled = choice == null) { picked[index] = c }, colors = colors) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                                 if (choice != null && (right || c == choice)) {
                                     Icon(if (right) Icons.Default.CheckCircle else Icons.Default.Close, contentDescription = if (right) "Right" else "Wrong", Modifier.size(18.dp))
                                 }
@@ -343,7 +343,7 @@ private fun QuizView(
 @Composable
 private fun TranscriptView(transcript: String) {
     val parts = remember(transcript) { passages(transcript) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
         if (parts.isEmpty()) item { Text("The transcript shows here when it's made.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(parts) { part ->
             Column {

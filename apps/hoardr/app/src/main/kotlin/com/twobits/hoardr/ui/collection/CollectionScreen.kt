@@ -22,10 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.IosShare
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -35,13 +32,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +54,10 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.AppEmptyState
+import com.twobits.design.components.TwoBitsSearchField
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.domain.Unsorted
 import com.twobits.hoardr.domain.fields
@@ -75,10 +74,7 @@ import java.io.File
 fun CollectionScreen(
     onSnap: (String?) -> Unit,
     onOpenItem: (Long) -> Unit,
-    onOpenTypes: () -> Unit,
-    onOpenBoxes: () -> Unit,
     onOpenRooms: (String) -> Unit,
-    onOpenSettings: () -> Unit,
     viewModel: CollectionViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -97,11 +93,9 @@ fun CollectionScreen(
     val shownTotals = totals(state.shown)
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Hoardr") },
+            TwoBitsTopAppBar(
+                title = "Hoardr",
                 actions = {
-                    IconButton(onClick = onOpenBoxes) { Icon(Icons.Default.Inventory2, contentDescription = "Boxes") }
-                    IconButton(onClick = onOpenTypes) { Icon(Icons.Default.Category, contentDescription = "Item types") }
                     Box {
                         IconButton(onClick = { exportMenu = true }) { Icon(Icons.Default.IosShare, contentDescription = "Export") }
                         DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
@@ -115,7 +109,6 @@ fun CollectionScreen(
                             })
                         }
                     }
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },
             )
         },
@@ -129,11 +122,11 @@ fun CollectionScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV),
         ) {
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     FilterChip(selected = state.typeFilter == null, onClick = { viewModel.setFilter(null) }, label = { Text("All ${all.count}") })
                     state.types.forEach { type ->
                         val count = state.all.filter { it.typeId == type.id }.sumOf { it.quantity.coerceAtLeast(1) }
@@ -163,12 +156,10 @@ fun CollectionScreen(
                 }
             }
             item {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Search, e.g. blue armchair") },
-                    singleLine = true,
+                TwoBitsSearchField(
+                    query = state.query,
+                    onQueryChange = viewModel::setQuery,
+                    placeholder = "Search, e.g. blue armchair",
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -185,10 +176,11 @@ fun CollectionScreen(
             }
             if (state.all.isEmpty()) {
                 item {
-                    Text(
-                        "Nothing here yet. Snap a photo of one thing, or a shelf of CDs by their spines, and Hoardr lists each item with what it's worth.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    AppEmptyState(
+                        icon = Icons.Default.AddAPhoto,
+                        title = "Nothing here yet",
+                        subtitle = "Snap a photo of one thing, or a shelf of CDs by their spines, and Hoardr lists each item with what it's worth.",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = TwoBitsSpacing.section),
                     )
                 }
             }
@@ -201,7 +193,7 @@ fun CollectionScreen(
                 }
                 if (state.layout == CollectionLayout.CARDS) {
                     items(group.items.chunked(2), key = { row -> "cards-${row.first().id}" }) { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
                             row.forEach { ItemCard(it, Modifier.weight(1f)) { onOpenItem(it.id) } }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -238,7 +230,7 @@ private fun ItemRow(
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row),
     ) {
         item.photos().firstOrNull()?.let { path ->
             AsyncImage(model = File(path), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))

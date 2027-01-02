@@ -1,5 +1,6 @@
 package com.twobits.network.llm
 
+import com.twobits.network.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -96,7 +97,8 @@ class CloudTextClient(
                 }.apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
                     .build()
 
-            okHttpClient.newCall(http).execute().use { response ->
+            // await() stops the request itself when the caller is cancelled (e.g. Cancel in the progress footer).
+            okHttpClient.newCall(http).await().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw CloudTextException(

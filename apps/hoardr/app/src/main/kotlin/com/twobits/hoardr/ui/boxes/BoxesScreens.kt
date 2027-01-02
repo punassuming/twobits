@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -37,7 +36,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +57,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.twobits.appkit.barcode.BarcodeCamera
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.hoardr.data.HoardItem
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.domain.Code39
@@ -134,7 +134,6 @@ class BoxesViewModel
 /** Moving boxes: every box, "which box has…", scan a label to open its box, and print labels. */
 @Composable
 fun BoxesScreen(
-    onBack: () -> Unit,
     onOpenBox: (Long) -> Unit,
     viewModel: BoxesViewModel = hiltViewModel(),
 ) {
@@ -155,9 +154,8 @@ fun BoxesScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Boxes") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = "Boxes",
                 actions = {
                     IconButton(onClick = {
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -169,9 +167,9 @@ fun BoxesScreen(
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("New box") }) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     OutlinedTextField(query, { query = it }, Modifier.weight(1f), placeholder = { Text("Which box has the kettle?") }, singleLine = true)
                     Button(onClick = { viewModel.ask(query) }, enabled = query.isNotBlank()) { Text("Find") }
                 }
@@ -294,18 +292,18 @@ fun BoxScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(box?.let { "Box ${it.boxNumber()}" + (it.fields()["room"]?.takeIf { r -> r.isNotBlank() }?.let { r -> " · $r" } ?: "") }.orEmpty()) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = box?.let { "Box ${it.boxNumber()}" + (it.fields()["room"]?.takeIf { r -> r.isNotBlank() }?.let { r -> " · $r" } ?: "") }.orEmpty(),
+                onNavigateBack = onBack,
                 actions = { IconButton(onClick = { printing = true }) { Icon(Icons.Default.Print, contentDescription = "Print this label") } },
             )
         },
     ) { padding ->
         if (box == null) return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                         LabelBars(boxCode(box.boxNumber()), Modifier.fillMaxWidth().height(64.dp))
                         Text(boxCode(box.boxNumber()), color = Color.Black, style = MaterialTheme.typography.labelMedium)
                         Text("Scan to open this box. Print labels for every box, or write the number on the box by hand.", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
@@ -322,7 +320,7 @@ fun BoxScreen(
                 HorizontalDivider()
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     Button(onClick = { onAddPhoto(box.id) }) { Text("Add a photo") }
                     OutlinedButton(onClick = { viewModel.setUnpacked(!box.isUnpacked()) }) { Text(if (box.isUnpacked()) "Mark packed" else "Mark unpacked") }
                 }

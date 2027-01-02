@@ -20,7 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import com.twobits.design.TwoBitsSpacing
 import com.twobits.given.data.GivenItem
 import com.twobits.given.data.ReceiptFacts
 import com.twobits.items.DonationCategory
@@ -46,24 +46,24 @@ internal fun ItemEditor(
         onDismissRequest = onDismiss,
         title = { Text("Item") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
                 if (onChat != null) {
                     TextButton(onClick = onChat) { Text("Tell me more: say what you know and the details fill in") }
                 }
                 Text("Condition", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     ItemCondition.entries.forEach { option ->
                         FilterChip(selected = condition == option, onClick = { condition = option }, label = { Text(option.label) })
                     }
                 }
                 Text("Kind", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                     DonationCategory.entries.forEach { option ->
                         FilterChip(selected = category == option, onClick = { category = option }, label = { Text(option.label) })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     OutlinedTextField(
                         value = quantity,
                         onValueChange = { quantity = it.filter(Char::isDigit) },
@@ -128,7 +128,7 @@ internal fun ReceiptDialog(
         onDismissRequest = onDiscard,
         title = { Text("Receipt scanned") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                 if (facts == null) {
                     Text("The receipt couldn't be read, but the photo can still be kept with this drop-off.")
                 } else {

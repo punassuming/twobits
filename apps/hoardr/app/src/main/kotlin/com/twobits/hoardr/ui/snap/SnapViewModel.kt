@@ -3,6 +3,7 @@ package com.twobits.hoardr.ui.snap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.twobits.appkit.KitTasks
 import com.twobits.appkit.ai.NoAiSourceException
 import com.twobits.hoardr.data.HoardrRepository
 import com.twobits.hoardr.data.ReadBatch
@@ -40,6 +41,7 @@ class SnapViewModel
     @Inject
     constructor(
         private val repository: HoardrRepository,
+        private val tasks: KitTasks,
     ) : ViewModel() {
         private val mutable = MutableStateFlow(SnapState())
         val state: StateFlow<SnapState> = mutable.asStateFlow()
@@ -91,7 +93,7 @@ class SnapViewModel
             mutable.update { it.copy(reading = true, message = null, needsKey = false) }
             viewModelScope.launch {
                 try {
-                    val batch = repository.readPhotos(current.photos, current.typeId, current.shelf)
+                    val batch = tasks.track("Reading your photos") { repository.readPhotos(current.photos, current.typeId, current.shelf) }
                     mutable.update {
                         it.copy(
                             batch = batch,

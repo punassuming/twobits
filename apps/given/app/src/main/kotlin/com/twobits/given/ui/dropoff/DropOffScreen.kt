@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -46,7 +45,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +69,9 @@ import com.twobits.appkit.chat.ItemChatSession
 import com.twobits.appkit.ui.FileStateSaver
 import com.twobits.appkit.ui.ItemChatDialog
 import com.twobits.appkit.ui.rememberTakePicture
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.ConfirmDialog
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.given.data.GivenItem
 import com.twobits.given.domain.IrsRules
 import com.twobits.given.domain.countedValue
@@ -122,9 +123,9 @@ fun DropOffScreen(
     val entry = state.entry
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(entry?.dropOff?.charity?.ifBlank { null } ?: "Drop-off") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            TwoBitsTopAppBar(
+                title = entry?.dropOff?.charity?.ifBlank { null } ?: "Drop-off",
+                onNavigateBack = onBack,
                 actions = { IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete drop-off") } },
             )
         },
@@ -134,8 +135,8 @@ fun DropOffScreen(
         val total = items.sumOf(::countedValue)
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV),
         ) {
             item { CharityField(entry.dropOff.charity, state.charities, viewModel::setCharity) }
             item {
@@ -169,7 +170,7 @@ fun DropOffScreen(
             }
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Bag ${state.bag}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -181,7 +182,7 @@ fun DropOffScreen(
                             }
                             Switch(checked = state.bagMode, onCheckedChange = viewModel::setBagMode)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                             Button(onClick = { shoot(receipt = false) }, enabled = !state.reading) {
                                 Icon(Icons.Default.CameraAlt, contentDescription = null)
                                 Text("  Photo")
@@ -194,7 +195,7 @@ fun DropOffScreen(
                                 Text("  Choose")
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                             OutlinedButton(onClick = {
                                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                                 if (granted) scanning = true else askCamera.launch(Manifest.permission.CAMERA)
@@ -321,12 +322,12 @@ fun DropOffScreen(
         )
     }
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this drop-off?") },
-            text = { Text("Its items, photos and receipt are removed from Given.") },
-            confirmButton = { TextButton(onClick = { viewModel.delete(onBack) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        ConfirmDialog(
+            title = "Delete this drop-off?",
+            text = "Its items, photos and receipt are removed from Given.",
+            onConfirm = { viewModel.delete(onBack) },
+            onDismiss = { confirmDelete = false },
+            dismissLabel = "Keep",
         )
     }
 }
@@ -377,7 +378,7 @@ private fun ReceiptRow(
     onShoot: () -> Unit,
     onPick: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row)) {
         if (hasReceipt) {
             AsyncImage(
                 model = File(receiptPhoto),
@@ -409,7 +410,7 @@ private fun ItemRow(
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.row),
     ) {
         if (item.photo.isNotBlank()) {
             AsyncImage(
@@ -471,7 +472,7 @@ private fun ScanDialog(
         onDismissRequest = onClose,
         title = { Text("Scan barcodes into bag $bag") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.half)) {
                 BarcodeCamera(onCode = onCode, onError = { onClose() }, modifier = Modifier.fillMaxWidth().height(220.dp))
                 if (scanned.isEmpty()) Text("Hold up one barcode at a time: books, CDs, DVDs and games.", style = MaterialTheme.typography.bodySmall)
                 scanned.takeLast(SCAN_ROWS).reversed().forEach { code ->

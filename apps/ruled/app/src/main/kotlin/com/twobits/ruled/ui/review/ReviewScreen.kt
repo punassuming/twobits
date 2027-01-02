@@ -4,11 +4,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -30,10 +29,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.AppEmptyState
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.ruled.data.RuledRepository
 import com.twobits.ruled.domain.Grade
 import com.twobits.ruled.domain.Scheduler
-import com.twobits.ruled.ui.common.BackButton
 import com.twobits.ruled.ui.common.dayLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,34 +111,35 @@ class ReviewViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (state.total > 0) "Review · ${minOf(state.done + 1, state.total)} of ${state.total}" else "Review") },
-                navigationIcon = { BackButton(onBack) },
+            TwoBitsTopAppBar(
+                title = if (state.total > 0) "Review · ${minOf(state.done + 1, state.total)} of ${state.total}" else "Review",
+                onNavigateBack = onBack,
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.section)) {
             if (state.total > 0) LinearProgressIndicator(progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
             val card = state.current
             if (state.loaded && card == null) {
-                Spacer(Modifier.height(40.dp))
-                Text(
-                    if (state.total == 0) "Nothing is due right now." else "All done for now.",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                AppEmptyState(
+                    icon = Icons.Default.Style,
+                    title = if (state.total == 0) "Nothing is due right now" else "All done for now",
+                    subtitle = "Flashcards come from your lectures' notes and from Ask, and come back when they're due.",
+                    modifier = Modifier.fillMaxWidth().padding(vertical = TwoBitsSpacing.section),
+                    primaryActionLabel = onBack?.let { "Back" },
+                    onPrimaryAction = { onBack?.invoke() },
                 )
-                Button(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back") }
                 return@Column
             }
             if (card == null) return@Column
             Card(Modifier.fillMaxWidth().weight(1f).clickable(enabled = !state.showingAnswer) { viewModel.show() }) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV)) {
                     Text("Question", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(card.question, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     if (state.showingAnswer) {
@@ -151,7 +153,7 @@ fun ReviewScreen(
             }
             state.examNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (state.showingAnswer) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     Grade.entries.forEach { grade ->
                         val label: @Composable () -> Unit = {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {

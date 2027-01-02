@@ -1,22 +1,33 @@
 package com.twobits.hoardr.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.twobits.appkit.ui.AiSettingsScreen
 import com.twobits.appkit.ui.AppKitOverlays
 import com.twobits.appkit.ui.AppShellViewModel
+import com.twobits.appkit.ui.KitAppFrame
+import com.twobits.appkit.ui.KitTabs
 import com.twobits.appkit.ui.OnboardingScreen
 import com.twobits.appkit.ui.ProScreen
 import com.twobits.appkit.ui.WhatsNewScreen
 import com.twobits.debuglogui.DebugLogScreen
+import com.twobits.design.components.TwoBitsBottomBarItem
 import com.twobits.hoardr.ui.boxes.BoxScreen
 import com.twobits.hoardr.ui.boxes.BoxesScreen
 import com.twobits.hoardr.ui.collection.CollectionScreen
@@ -28,6 +39,7 @@ import com.twobits.hoardr.ui.snap.SnapScreen
 import com.twobits.hoardr.ui.types.NewTypeScreen
 import com.twobits.hoardr.ui.types.TypeEditorScreen
 import com.twobits.hoardr.ui.types.TypesScreen
+import kotlinx.coroutines.flow.first
 
 object Routes {
     const val COLLECTION = "collection"
@@ -63,6 +75,17 @@ object Routes {
     fun type(id: String?) = "type?id=${id.orEmpty()}"
 }
 
+/** Hoardr's bottom bar; snapping new items stays the floating button on Collection. */
+val HoardrTabs =
+    KitTabs(
+        listOf(
+            TwoBitsBottomBarItem(Routes.COLLECTION, "Collection", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
+            TwoBitsBottomBarItem(Routes.BOXES, "Boxes", Icons.Outlined.Inventory2, Icons.Filled.Inventory2),
+            TwoBitsBottomBarItem(Routes.TYPES, "Types", Icons.Outlined.Category, Icons.Filled.Category),
+            TwoBitsBottomBarItem(Routes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
+        ),
+    )
+
 @Composable
 fun HoardrNavigation(
     openItem: Long? = null,
@@ -75,8 +98,9 @@ fun HoardrNavigation(
     val onboarded by shell.onboarded.collectAsStateWithLifecycle()
     // Wait for the saved answer, so the collection doesn't flash before onboarding.
     val start = onboarded ?: return
-    val toSettings: () -> Unit = { nav.navigate(Routes.SETTINGS) }
-    NavHost(navController = nav, startDestination = if (start) Routes.COLLECTION else Routes.ONBOARDING) {
+    // A missing-AI message goes straight to the AI choices, as in Given and Ruled.
+    val toSettings: () -> Unit = { nav.navigate(Routes.AI_SETTINGS) }
+    KitAppFrame(navController = nav, tabs = HoardrTabs, startDestination = if (start) Routes.COLLECTION else Routes.ONBOARDING) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(onDone = {
                 nav.navigate(Routes.COLLECTION) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
@@ -90,10 +114,7 @@ fun HoardrNavigation(
             CollectionScreen(
                 onSnap = { nav.navigate(Routes.snap(it)) },
                 onOpenItem = { nav.navigate(Routes.item(it)) },
-                onOpenTypes = { nav.navigate(Routes.TYPES) },
-                onOpenBoxes = { nav.navigate(Routes.BOXES) },
                 onOpenRooms = { nav.navigate(Routes.rooms(it)) },
-                onOpenSettings = toSettings,
             )
         }
         composable(
@@ -116,7 +137,7 @@ fun HoardrNavigation(
             )
         }
         composable(Routes.ROOMS) { RoomsScreen(onBack = { nav.popBackStack() }, onOpenItem = { nav.navigate(Routes.item(it)) }) }
-        composable(Routes.BOXES) { BoxesScreen(onBack = { nav.popBackStack() }, onOpenBox = { nav.navigate(Routes.box(it)) }) }
+        composable(Routes.BOXES) { BoxesScreen(onOpenBox = { nav.navigate(Routes.box(it)) }) }
         composable(Routes.BOX, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
             BoxScreen(
                 onBack = { nav.popBackStack() },
@@ -133,7 +154,6 @@ fun HoardrNavigation(
         }
         composable(Routes.TYPES) {
             TypesScreen(
-                onBack = { nav.popBackStack() },
                 onOpenType = { nav.navigate(Routes.type(it)) },
                 onDescribe = { nav.navigate(Routes.NEW_TYPE) },
             )
@@ -146,8 +166,6 @@ fun HoardrNavigation(
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(
-                onBack = { nav.popBackStack() },
-                onOpenTypes = { nav.navigate(Routes.TYPES) },
                 onOpenPro = { nav.navigate(Routes.PRO) },
                 onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) },
                 onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) },
@@ -158,6 +176,8 @@ fun HoardrNavigation(
     // A tapped value alert opens its item, once onboarding is done.
     LaunchedEffect(openItem, start) {
         if (openItem != null && start) {
+            // The frame builds its graph during layout: wait for it before navigating.
+            nav.currentBackStackEntryFlow.first()
             nav.navigate(Routes.item(openItem))
             onItemOpened()
         }
@@ -165,6 +185,7 @@ fun HoardrNavigation(
     // Photos shared from another app open the snap screen, once onboarding is done.
     LaunchedEffect(openSnap, start) {
         if (openSnap && start) {
+            nav.currentBackStackEntryFlow.first()
             nav.navigate(Routes.snap(null))
             onSnapOpened()
         }

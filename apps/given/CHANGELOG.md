@@ -6,6 +6,18 @@
 
 ### Improvements
 
+**Bottom bar** — Year, Declutter, Report and Settings, like the other TwoBits apps:
+* the bar shows on those four screens and hides on drop-off, receipt and other pushed screens
+* Report shows the year you picked on Year, so last year's report is one tap away at tax time
+* logging a drop-off stays the floating button on Year
+
+**Look** — Given now matches the rest of the family:
+* the family font, rounded corners and top bar on every screen
+* rose-tinted surfaces in dark and light, as in the Given design
+* settings in the family order, with the tax rules and Appearance in their own cards
+* delete confirmations use the family dialog
+* reading photos shows in the running-task bar at the bottom; Cancel there stops the read and its request
+
 ### Fixes
 
 ## 0.1.2 (2027-01-02)

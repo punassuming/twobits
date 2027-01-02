@@ -1,21 +1,31 @@
 package com.twobits.ruled.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.twobits.appkit.ui.AiSettingsScreen
 import com.twobits.appkit.ui.AppKitOverlays
 import com.twobits.appkit.ui.AppShellViewModel
+import com.twobits.appkit.ui.KitAppFrame
+import com.twobits.appkit.ui.KitTabs
 import com.twobits.appkit.ui.OnboardingScreen
 import com.twobits.appkit.ui.ProScreen
 import com.twobits.appkit.ui.WhatsNewScreen
+import com.twobits.appkit.ui.navigateToTab
 import com.twobits.debuglogui.DebugLogScreen
+import com.twobits.design.components.TwoBitsBottomBarItem
 import com.twobits.ruled.ui.ask.AskScreen
 import com.twobits.ruled.ui.course.CourseScreen
 import com.twobits.ruled.ui.home.HomeScreen
@@ -31,6 +41,9 @@ object Routes {
     const val RECORD = "record/{courseId}"
     const val LECTURE = "lecture/{lectureId}"
     const val REVIEW = "review?courseId={courseId}"
+
+    /** The Review tab: every course's due cards. */
+    const val REVIEW_ALL = "review_all"
     const val PAGE = "page/{pageId}"
     const val ASK = "ask/{courseId}"
     const val SETTINGS = "settings"
@@ -53,6 +66,16 @@ object Routes {
     fun ask(courseId: Long) = "ask/$courseId"
 }
 
+/** Ruled's bottom bar; recording stays on each course. */
+val RuledTabs =
+    KitTabs(
+        listOf(
+            TwoBitsBottomBarItem(Routes.HOME, "Courses", Icons.Outlined.School, Icons.Filled.School),
+            TwoBitsBottomBarItem(Routes.REVIEW_ALL, "Review", Icons.Outlined.Style, Icons.Filled.Style),
+            TwoBitsBottomBarItem(Routes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
+        ),
+    )
+
 @Composable
 fun RuledNavigation(shell: AppShellViewModel = hiltViewModel()) {
     val nav = rememberNavController()
@@ -63,7 +86,7 @@ fun RuledNavigation(shell: AppShellViewModel = hiltViewModel()) {
     val onboarded by shell.onboarded.collectAsStateWithLifecycle()
     // Wait for the saved answer, so the courses don't flash before the first-run tour.
     val start = onboarded ?: return
-    NavHost(navController = nav, startDestination = if (start) Routes.HOME else Routes.ONBOARDING) {
+    KitAppFrame(navController = nav, tabs = RuledTabs, startDestination = if (start) Routes.HOME else Routes.ONBOARDING) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(onDone = {
                 nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
@@ -72,8 +95,7 @@ fun RuledNavigation(shell: AppShellViewModel = hiltViewModel()) {
         composable(Routes.HOME) {
             HomeScreen(
                 onOpenCourse = { nav.navigate(Routes.course(it)) },
-                onReview = { nav.navigate(Routes.review(null)) },
-                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onReview = { nav.navigateToTab(Routes.REVIEW_ALL, RuledTabs.home) },
             )
         }
         composable(Routes.COURSE, arguments = courseArg) {
@@ -109,13 +131,13 @@ fun RuledNavigation(shell: AppShellViewModel = hiltViewModel()) {
                     },
                 ),
         ) { ReviewScreen(onBack = back) }
+        composable(Routes.REVIEW_ALL) { ReviewScreen(onBack = null) }
         composable(Routes.PAGE, arguments = listOf(navArgument("pageId") { type = NavType.LongType })) {
             PageScreen(onBack = back, onOpenLecture = { nav.navigate(Routes.lecture(it)) })
         }
         composable(Routes.ASK, arguments = courseArg) { AskScreen(onBack = back, onOpenSettings = toSettings) }
         composable(Routes.SETTINGS) {
             SettingsScreen(
-                onBack = back,
                 onOpenPro = { nav.navigate(Routes.PRO) },
                 onOpenAiSettings = { nav.navigate(Routes.AI_SETTINGS) },
                 onOpenWhatsNew = { nav.navigate(Routes.WHATS_NEW) },

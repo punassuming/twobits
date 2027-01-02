@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,11 +34,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.items.crop.PhotoStrip
 import com.twobits.ruled.data.Lecture
 import com.twobits.ruled.data.PagePhoto
 import com.twobits.ruled.data.RuledRepository
-import com.twobits.ruled.ui.common.BackButton
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -105,12 +105,12 @@ fun PageScreen(
     // Hints come one at a time; the full answer only after trying them, or on purpose.
     var shown by rememberSaveable { mutableIntStateOf(1) }
     var answer by rememberSaveable { mutableStateOf(false) }
-    Scaffold(topBar = { TopAppBar(title = { Text("Page help") }, navigationIcon = { BackButton(onBack) }) }) { padding ->
+    Scaffold(topBar = { TwoBitsTopAppBar(title = "Page help", onNavigateBack = onBack) }) { padding ->
         if (page == null) return@Scaffold
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV),
         ) {
             item {
                 Text("Hints first", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -150,14 +150,14 @@ fun PageScreen(
             }
             itemsIndexed(hints.take(shown)) { index, hint ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV), verticalAlignment = Alignment.Top) {
                         Text("${index + 1}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         Text(hint, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                     if (shown < hints.size) {
                         Button(onClick = { shown++ }, modifier = Modifier.fillMaxWidth()) { Text("Next hint") }
                     }

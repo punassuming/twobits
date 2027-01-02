@@ -6,6 +6,8 @@
 
 ### Improvements
 
+* Shared: theme set up through the one TwoBits theme (no visual change)
+
 ### Fixes
 
 ## 1.37.3 (2027-01-02)

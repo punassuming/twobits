@@ -1,9 +1,7 @@
 package com.twobits.given.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.twobits.items.ui.AppAccent
-import com.twobits.items.ui.TwoBitsAppTheme
+import com.twobits.design.AppAccent
 
 /** Given's rose accent (design doc: #FF9EC2 on dark), clear of the other apps' colours. */
 val GivenAccent =
@@ -15,6 +13,3 @@ val GivenAccent =
         onDark = Color(0xFF4A0A26),
         darkContainer = Color(0xFF5C1834),
     )
-
-@Composable
-fun GivenTheme(content: @Composable () -> Unit) = TwoBitsAppTheme(GivenAccent, content = content)

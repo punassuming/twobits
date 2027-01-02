@@ -7,9 +7,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.twobits.design.AppAccent
 import com.twobits.design.ThemeMode
-import com.twobits.items.ui.AppAccent
-import com.twobits.items.ui.TwoBitsAppTheme
+import com.twobits.design.TwoBitsTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -45,5 +45,5 @@ fun AppKitTheme(
             ThemeMode.DARK -> true
             ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
-    TwoBitsAppTheme(accent, dark, content)
+    TwoBitsTheme(accent, dark, content)
 }

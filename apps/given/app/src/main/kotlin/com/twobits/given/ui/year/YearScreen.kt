@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,7 +33,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.twobits.design.TwoBitsSpacing
+import com.twobits.design.components.AppEmptyState
+import com.twobits.design.components.AppLabeledSectionCard
+import com.twobits.design.components.TwoBitsTopAppBar
 import com.twobits.given.domain.DropOffLine
 import com.twobits.given.domain.RULES_2026
 import com.twobits.given.ui.common.CheckRow
@@ -58,8 +61,6 @@ import java.time.LocalDate
 fun YearScreen(
     onOpenDropOff: (Long) -> Unit,
     onOpenReport: (Int) -> Unit,
-    onOpenSettings: () -> Unit,
-    onDeclutter: () -> Unit,
     onMatchReceipt: () -> Unit,
     viewModel: YearViewModel = hiltViewModel(),
 ) {
@@ -68,13 +69,11 @@ fun YearScreen(
     val report = state.report
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Given") },
+            TwoBitsTopAppBar(
+                title = "Given",
                 actions = {
                     IconButton(onClick = onMatchReceipt) { Icon(Icons.Default.DocumentScanner, contentDescription = "Match a receipt") }
-                    IconButton(onClick = onDeclutter) { Icon(Icons.Default.Checklist, contentDescription = "Declutter") }
                     IconButton(onClick = { onOpenReport(state.year) }) { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Year-end report") }
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },
             )
         },
@@ -88,8 +87,8 @@ fun YearScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = TwoBitsSpacing.screenH, vertical = TwoBitsSpacing.screenV),
+            verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.screenV),
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,21 +114,19 @@ fun YearScreen(
             }
             if (report.checks.isNotEmpty()) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("IRS checks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            report.checks.forEach { CheckRow(it) }
-                        }
+                    AppLabeledSectionCard(title = "IRS checks", icon = Icons.Default.Checklist, modifier = Modifier.fillMaxWidth()) {
+                        report.checks.forEach { CheckRow(it) }
                     }
                 }
             }
             item { Text("Drop-offs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
             if (report.lines.isEmpty()) {
                 item {
-                    Text(
-                        "Nothing logged for ${state.year} yet. Log a drop-off when you give: photos of the items, the charity and its receipt.\n\n$RULES_2026",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    AppEmptyState(
+                        icon = Icons.Default.VolunteerActivism,
+                        title = "Nothing logged for ${state.year} yet",
+                        subtitle = "Log a drop-off when you give: photos of the items, the charity and its receipt.\n\n$RULES_2026",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = TwoBitsSpacing.section),
                     )
                 }
             }
@@ -187,7 +184,7 @@ private fun CashGiftDialog(
         onDismissRequest = onDismiss,
         title = { Text("Cash gift") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TwoBitsSpacing.item)) {
                 OutlinedTextField(value = charity, onValueChange = { charity = it }, label = { Text("Charity") }, singleLine = true)
                 OutlinedTextField(
                     value = amount,

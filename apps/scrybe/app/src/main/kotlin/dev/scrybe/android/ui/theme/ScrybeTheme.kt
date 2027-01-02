@@ -1,12 +1,10 @@
 package dev.scrybe.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import com.twobits.design.TwoBitsShapes
-import com.twobits.design.TwoBitsTypography
+import com.twobits.design.TwoBitsTheme
 
 private val DarkColorScheme =
     darkColorScheme(
@@ -97,10 +95,5 @@ fun ScrybeTheme(
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = TwoBitsTypography,
-        shapes = TwoBitsShapes,
-        content = content,
-    )
+    TwoBitsTheme(colorScheme = colorScheme, content = content)
 }
