@@ -8,9 +8,18 @@
 
 ### Fixes
 
+## 0.1.2 (2027-01-02)
+
+### Features
+
+### Improvements
+
+### Fixes
+
 **Release files** — named by chip type:
 * every APK's file name now says its chip type
 * updaters like Obtainium then pick the file your phone runs
+
 
 ## 0.1.1 (2027-01-02)
 
@@ -33,6 +42,7 @@
 * a new Electronics type, with brand, model, serial number and barcode; its brand and model make the value search
 
 ### Fixes
+
 
 
 ## 0.1.0 (2027-01-01)
@@ -90,6 +100,7 @@
 
 * a value lookup no longer undoes an edit, crop or chat change made while it was running
 * a listing priced in another currency is left out of a value instead of being counted as dollars
+
 
 
 
