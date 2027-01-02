@@ -106,6 +106,16 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Screen captures (see src/test/.../ScreensTest.kt) render real pixels.
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty(
+                    "twobits.screenshotDir",
+                    layout.buildDirectory
+                        .dir("outputs/screenshots")
+                        .get()
+                        .asFile.path,
+                )
                 it.dependsOn(copyRobolectricRuntime)
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.path)
@@ -195,6 +205,8 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.ui.test.junit4)
     testImplementation(libs.mockk)
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
