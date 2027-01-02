@@ -166,7 +166,12 @@ class DropOffViewModel
             mutableState.update { it.copy(reading = true, message = null, needsKey = false) }
             viewModelScope.launch {
                 try {
-                    val added = tasks.track("Reading your photos") { repository.readPhotos(id, files, state.bag, onePerPhoto = state.bagMode) }
+                    val added =
+                        tasks.track("Reading your photos") {
+                            repository.readPhotos(id, files, state.bag, onePerPhoto = state.bagMode) { saved ->
+                                mutableState.update { it.copy(photos = it.photos - saved.toSet()) }
+                            }
+                        }
                     mutableState.update {
                         it.copy(
                             photos = it.photos - files.toSet(),

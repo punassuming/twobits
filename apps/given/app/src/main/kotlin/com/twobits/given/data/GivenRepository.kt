@@ -101,6 +101,7 @@ class GivenRepository
             files: List<File>,
             bag: Int,
             onePerPhoto: Boolean,
+            onBatchSaved: (List<File>) -> Unit = {},
         ): Int {
             val batches = if (onePerPhoto) files.map { listOf(it) } else listOf(files)
             var added = 0
@@ -119,6 +120,9 @@ class GivenRepository
                 val items = read.map { it.toGivenItem(dropOffId, batch.first().path, bag) }
                 dao.insertItems(items)
                 added += items.size
+                // Reported as each batch is saved, so a cancel or failure later on doesn't leave these
+                // photos waiting to be read (and their items added) a second time.
+                onBatchSaved(batch)
             }
             return added
         }

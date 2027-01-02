@@ -20,6 +20,10 @@
 
 ### Fixes
 
+**Reading photos** — no doubled items after a stop:
+* photos already read leave the list as soon as their items are saved
+* so a read that's cancelled or fails part-way never adds the same items twice
+
 ## 0.1.2 (2027-01-02)
 
 ### Features

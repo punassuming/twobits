@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +69,21 @@ class ReviewViewModel
         val state = MutableStateFlow(ReviewState())
 
         init {
-            viewModelScope.launch {
-                val due = repository.dueCards(courseId)
-                state.value = ReviewState(loaded = true, queue = due, total = due.size)
-                refresh()
-            }
+            viewModelScope.launch { load() }
+        }
+
+        /**
+         * Picks up cards that came due since the queue was read, when the screen comes back (the
+         * Review tab keeps this view model across tab switches). A session under way is left as it is.
+         */
+        fun reloadIfIdle() {
+            if (state.value.loaded && state.value.current == null) viewModelScope.launch { load() }
+        }
+
+        private suspend fun load() {
+            val due = repository.dueCards(courseId)
+            state.value = ReviewState(loaded = true, queue = due, total = due.size)
+            refresh()
         }
 
         fun show() {
@@ -115,6 +126,7 @@ fun ReviewScreen(
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.reloadIfIdle() }
     Scaffold(
         topBar = {
             TwoBitsTopAppBar(

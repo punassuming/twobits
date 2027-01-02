@@ -9,6 +9,7 @@
 **Bottom bar** — Courses, Review and Settings, like the other TwoBits apps:
 * the bar shows on those three screens and hides on course, lecture, recording and other pushed screens
 * Review takes every course's due cards; a course's own review still opens from the course
+* coming back to Review picks up cards that came due since you last looked
 
 **Look** — Ruled now matches the rest of the family:
 * the family font, rounded corners and top bar on every screen
