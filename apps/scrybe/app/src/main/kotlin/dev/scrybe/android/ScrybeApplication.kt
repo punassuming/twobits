@@ -8,6 +8,7 @@ import com.twobits.debuglog.DebugLogEntryType
 import com.twobits.debuglog.DebugLogStore
 import com.twobits.localai.DeviceDiagnostics
 import com.twobits.localai.LocalInferenceMemoryGuard
+import com.twobits.securestore.SharedCredentialSync
 import dagger.hilt.android.HiltAndroidApp
 import dev.scrybe.core.common.TransformStepsCodec
 import dev.scrybe.core.database.RecordingSessionDao
@@ -41,6 +42,9 @@ class ScrybeApplication : Application() {
 
     @Inject lateinit var libraryEmbedding: LibraryEmbedding
 
+    // Lazy: built only in the main process, not in the :inference one.
+    @Inject lateinit var credentialSync: dagger.Lazy<SharedCredentialSync>
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -53,6 +57,8 @@ class ScrybeApplication : Application() {
         if (!ProcessInfo.isMainProcess(this)) return
         debugLogStore.install()
         breadcrumbStore.record("app:onCreate")
+        // Keys saved in another TwoBits app before this one was installed.
+        applicationScope.launch { credentialSync.get().pullMissingOnce() }
         // A device fingerprint once per launch — on-device inference crashes are heavily
         // device/chipset dependent, so a crash entry with no idea which device it happened on is
         // far harder to reproduce or triage than one timestamped next to this. Written off the

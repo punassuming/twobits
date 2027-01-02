@@ -13,6 +13,7 @@ import com.twobits.pricedrop.data.settings.SettingsPrefs
 import com.twobits.pricedrop.work.PriceCheckScheduler
 import com.twobits.pricedrop.work.PriceCheckWorker
 import com.twobits.securestore.SharedCredentialId
+import com.twobits.securestore.SharedCredentialSync
 import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
@@ -33,6 +34,10 @@ class PriceDropApplication : Application() {
     @Inject
     lateinit var credentialClient: SharedCredentialClient
 
+    // Lazy: built only in the main process, not in the :inference one.
+    @Inject
+    lateinit var credentialSync: dagger.Lazy<SharedCredentialSync>
+
     @Inject
     lateinit var debugLogStore: DebugLogStore
 
@@ -49,6 +54,8 @@ class PriceDropApplication : Application() {
         if (!ProcessInfo.isMainProcess(this)) return
         debugLogStore.install()
         breadcrumbStore.record("app:onCreate")
+        // Keys saved in another TwoBits app before this one was installed.
+        appScope.launch(Dispatchers.IO) { credentialSync.get().pullMissingOnce() }
         // A device fingerprint once per launch — on-device inference crashes are heavily
         // device/chipset dependent, so a crash entry with no idea which device it happened on is
         // far harder to reproduce or triage than one timestamped next to this. Written off the

@@ -80,6 +80,7 @@ tasks.register("sharedUnitTest") {
     dependsOn(gradle.includedBuild("shared").task(":web-research:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":items:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":network:testDebugUnitTest"))
+    dependsOn(gradle.includedBuild("shared").task(":secure-store:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":local-ai:testDebugUnitTest"))
     dependsOn(gradle.includedBuild("shared").task(":pro:test"))
 }

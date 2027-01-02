@@ -62,6 +62,8 @@ object AppKitKeysModule {
     @Singleton
     fun credentialBridge(settings: AiSettingsStore): CredentialBridge =
         object : CredentialBridge {
+            override val keptIds = CloudLlmVendor.entries.map { it.sharedId() }.toSet()
+
             private fun vendorOf(id: SharedCredentialId) = CloudLlmVendor.entries.firstOrNull { it.sharedId() == id }
 
             override suspend fun get(id: SharedCredentialId): String? {

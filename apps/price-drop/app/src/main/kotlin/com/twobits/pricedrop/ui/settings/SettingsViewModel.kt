@@ -23,6 +23,7 @@ import com.twobits.localai.LocalBackendStatusController
 import com.twobits.localai.LocalBackendUiState
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.pricedrop.R
+import com.twobits.pricedrop.credentials.sharedCredentialId
 import com.twobits.pricedrop.data.local.LocalModelManager
 import com.twobits.pricedrop.data.provider.AiFeature
 import com.twobits.pricedrop.data.provider.CredentialCheck
@@ -37,6 +38,7 @@ import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class ProviderState(
@@ -181,18 +184,9 @@ class SettingsViewModel
                 if (providerStore.migrateCouponProvider()) {
                     credentialClient.mirror(SharedCredentialId.COUPON, "")
                 }
-                val readThroughPairs =
-                    listOf(
-                        PriceDropProvider.OPENAI to SharedCredentialId.OPENAI,
-                        PriceDropProvider.WEB_SEARCH to SharedCredentialId.JINA,
-                        PriceDropProvider.SHOPPING to SharedCredentialId.SEARCHAPI,
-                        PriceDropProvider.SERPER to SharedCredentialId.SERPER,
-                        PriceDropProvider.RAINFOREST to SharedCredentialId.RAINFOREST,
-                        PriceDropProvider.FIRECRAWL to SharedCredentialId.FIRECRAWL,
-                    )
-                readThroughPairs.forEach { (provider, credId) ->
+                PriceDropProvider.entries.forEach { provider ->
                     if (providerStore.getKey(provider).isBlank()) {
-                        credentialClient.readThrough(credId)?.let { sibling ->
+                        credentialClient.readThrough(provider.sharedCredentialId())?.let { sibling ->
                             providerStore.setKey(provider, sibling)
                         }
                     }
@@ -388,14 +382,7 @@ class SettingsViewModel
         ) {
             viewModelScope.launch {
                 providerStore.setKey(p, key)
-                when (p) {
-                    PriceDropProvider.OPENAI -> credentialClient.mirror(SharedCredentialId.OPENAI, key)
-                    PriceDropProvider.WEB_SEARCH -> credentialClient.mirror(SharedCredentialId.JINA, key)
-                    PriceDropProvider.SHOPPING -> credentialClient.mirror(SharedCredentialId.SEARCHAPI, key)
-                    PriceDropProvider.SERPER -> credentialClient.mirror(SharedCredentialId.SERPER, key)
-                    PriceDropProvider.RAINFOREST -> credentialClient.mirror(SharedCredentialId.RAINFOREST, key)
-                    PriceDropProvider.FIRECRAWL -> credentialClient.mirror(SharedCredentialId.FIRECRAWL, key)
-                }
+                credentialClient.mirror(p.sharedCredentialId(), key)
                 val formatCheck = CredentialCheck.check(p, key)
                 if (!formatCheck.isValid) {
                     setValidation(p, ProviderValidation(message = formatCheck.message, isValid = false))
@@ -439,7 +426,11 @@ class SettingsViewModel
 
         fun clearProviderKey(p: PriceDropProvider) {
             viewModelScope.launch {
-                providerStore.clearKey(p)
+                // Siblings first, so nothing reads it back in between; not cancellable.
+                withContext(NonCancellable) {
+                    credentialClient.clear(p.sharedCredentialId())
+                    providerStore.clearKey(p)
+                }
                 setValidation(p, ProviderValidation())
                 // Otherwise the reader picker (visible only while Firecrawl has a valid key)
                 // disappears with the selection still pointed at Firecrawl — reads silently go

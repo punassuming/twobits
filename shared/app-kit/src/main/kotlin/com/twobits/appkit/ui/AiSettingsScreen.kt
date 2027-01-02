@@ -34,6 +34,7 @@ import com.twobits.appkit.AppProfile
 import com.twobits.appkit.ai.AiJobSettings
 import com.twobits.appkit.ai.AiSource
 import com.twobits.appkit.ai.LocalLlmManager
+import com.twobits.appkit.di.sharedId
 import com.twobits.billing.BillingManager
 import com.twobits.billing.SubscriptionTier
 import com.twobits.core.localmodels.LocalLlmModel
@@ -46,14 +47,17 @@ import com.twobits.items.AiSetup
 import com.twobits.items.ui.AiSetupCard
 import com.twobits.localai.work.SharedModelDownloadWorker
 import com.twobits.network.llm.CloudLlmVendor
+import com.twobits.securestore.ipc.SharedCredentialClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -65,6 +69,7 @@ class AiSettingsViewModel
         private val keys: AiSettingsStore,
         private val jobs: AiJobSettings,
         private val local: LocalLlmManager,
+        private val siblings: SharedCredentialClient,
         billing: BillingManager,
     ) : ViewModel() {
         val setup: StateFlow<AiSetup> = keys.setup.stateIn(viewModelScope, SharingStarted.Eagerly, AiSetup())
@@ -84,9 +89,26 @@ class AiSettingsViewModel
 
         fun setModel(model: String) = viewModelScope.launch { keys.setModel(model) }
 
-        fun saveKey(key: String) = viewModelScope.launch { keys.saveKey(setup.value.vendor, key) }
+        // A key saved or removed here is saved or removed in the sibling TwoBits apps too, so a
+        // deleted key isn't read back from another app.
+        fun saveKey(key: String) =
+            viewModelScope.launch {
+                val vendor = setup.value.vendor
+                keys.saveKey(vendor, key)
+                withContext(NonCancellable) { siblings.mirror(vendor.sharedId(), key.trim()) }
+            }
 
-        fun clearKey() = viewModelScope.launch { keys.clearKey(setup.value.vendor) }
+        // The siblings go first: a lookup here in between would otherwise find the key
+        // missing locally and read it straight back from a sibling. Leaving the screen
+        // mid-way must not leave it behind in them either.
+        fun clearKey() =
+            viewModelScope.launch {
+                val vendor = setup.value.vendor
+                withContext(NonCancellable) {
+                    siblings.clear(vendor.sharedId())
+                    keys.clearKey(vendor)
+                }
+            }
 
         fun setSource(
             op: String,

@@ -8,6 +8,13 @@
 
 ### Fixes
 
+**API keys** — keys stay in step across your TwoBits apps:
+* removing a key here removes it from your other TwoBits apps
+* leaving the screen straight after still removes it everywhere
+* keys saved in another TwoBits app arrive on first start
+
+* Shared: debug builds no longer print any service's API key in network logs
+
 ## 0.29.1 (2027-01-02)
 
 ### Features
@@ -21,7 +28,6 @@
 * the whole tracked period fits the chart's width
 * dots on each check drop once there are dozens
 * a store with a single check still shows its dot
-
 
 ## 0.29.0 (2027-01-02)
 
