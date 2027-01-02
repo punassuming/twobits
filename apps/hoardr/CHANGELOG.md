@@ -6,6 +6,14 @@
 
 ### Improvements
 
+### Fixes
+
+## 0.2.0 (2027-01-02)
+
+### Features
+
+### Improvements
+
 **Bottom bar** — Collection, Boxes, Types and Settings, like the other TwoBits apps:
 * the bar shows on those four screens and hides on item, camera and other pushed screens
 * snapping new items stays the floating button on Collection
@@ -18,6 +26,7 @@
 
 ### Fixes
 
+
 ## 0.1.2 (2027-01-02)
 
 ### Features
@@ -29,6 +38,7 @@
 **Release files** — named by chip type:
 * every APK's file name now says its chip type
 * updaters like Obtainium then pick the file your phone runs
+
 
 
 ## 0.1.1 (2027-01-02)
@@ -52,6 +62,7 @@
 * a new Electronics type, with brand, model, serial number and barcode; its brand and model make the value search
 
 ### Fixes
+
 
 
 
@@ -110,6 +121,7 @@
 
 * a value lookup no longer undoes an edit, crop or chat change made while it was running
 * a listing priced in another currency is left out of a value instead of being counted as dollars
+
 
 
 
