@@ -561,8 +561,9 @@ internal fun ebaySoldResults(
             val titleWords = tokens(title).map { it.lowercase() }
             val exact = model != null && compactModel(title).contains(model)
             // A sale of the same product line without the model in its title ("Intel NUC Core
-            // i5 8GB") is kept too, for the research to judge and compare: on Rich's NUC rerun
-            // the sold page held 21 links and the model-only rule kept none.
+            // i5 8GB") is kept too, for Deep research to judge and compare: on Rich's NUC rerun
+            // the sold page held 21 links and the model-only rule kept none. It isn't called a
+            // sale, so it never prices the item as a sold match.
             val sameLine = line != null && line in titleWords
             val fits =
                 when {
@@ -574,10 +575,10 @@ internal fun ebaySoldResults(
                 com.shelfsnap.app.data.remote.search.WebSearchResult(
                     title = title,
                     url = "https://www.ebay.com$path",
-                    snippet = "Sold on eBay",
+                    snippet = if (exact) "Sold on eBay" else SAME_LINE_SOLD_SNIPPET,
                     platformKey = "ebay",
-                    sold = true,
-                    date = "Completed sale",
+                    sold = if (exact) true else null,
+                    date = if (exact) "Completed sale" else "",
                 )
         }.distinctBy { it.second.url }
         // The sales that name the model first: they're the ones that can price the item as is.
@@ -602,6 +603,9 @@ internal fun ebaySoldPageNote(
         sample.ifBlank { null },
     ).joinToString(" · ")
 }
+
+/** The snippet of a sale on eBay's sold page that doesn't name the model: a similar item, not this one. */
+internal const val SAME_LINE_SOLD_SNIPPET = "On eBay's sold listings, a similar item of the same line that doesn't name this model"
 
 private const val EBAY_SOLD_NOTE_TITLES = 3
 private const val EBAY_SOLD_NOTE_TITLE_CHARS = 60

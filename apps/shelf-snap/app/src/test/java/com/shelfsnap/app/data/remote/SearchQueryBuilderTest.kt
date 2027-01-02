@@ -265,7 +265,9 @@ class SearchQueryBuilderTest {
             )
         val results = ebaySoldResults(links, terms)
         assertEquals(listOf("https://www.ebay.com/itm/111", "https://www.ebay.com/itm/333"), results.map { it.url })
-        assertTrue(results.all { it.sold == true })
+        // Only the model's own sale is called one; the similar item can't price this one as sold.
+        assertEquals(listOf(true, null), results.map { it.sold })
+        assertEquals(SAME_LINE_SOLD_SNIPPET, results[1].snippet)
         assertTrue(ebaySoldSearchUrl(terms)!!.contains("LH_Sold=1"))
     }
 

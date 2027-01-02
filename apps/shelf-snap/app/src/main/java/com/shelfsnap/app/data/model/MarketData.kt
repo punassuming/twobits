@@ -285,7 +285,7 @@ data class MarketResearchDebug(
      */
     val serviceUsage: List<ServiceUsage>? = null,
     /** The app version that ran the research, so an export says which build it came from. Null in older research. */
-    val appVersion: String? = com.shelfsnap.app.BuildConfig.VERSION_NAME,
+    val appVersion: String? = null,
 )
 
 /** What one service was asked to do in a research run. Tokens are 0 for services without them. */

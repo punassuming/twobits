@@ -10,6 +10,7 @@
 * similar listings stay even when exact matches are found
 * their estimate shows as a check on the matches' price
 * eBay sold pages keep sales of the same product line too
+* those similar sales never set the item's sold price
 * Debug info says what the eBay sold page held
 * the research export says which app version ran it
 

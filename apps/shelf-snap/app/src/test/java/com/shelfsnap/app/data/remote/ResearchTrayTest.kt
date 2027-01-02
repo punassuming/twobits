@@ -1,5 +1,8 @@
 package com.shelfsnap.app.data.remote
 
+import com.shelfsnap.app.data.model.ComparedEstimate
+import com.shelfsnap.app.data.model.ComparedListing
+import com.shelfsnap.app.data.model.ComparedValue
 import com.shelfsnap.app.data.model.DeepResearchInfo
 import com.shelfsnap.app.data.model.MarketComp
 import com.shelfsnap.app.data.model.MarketResearch
@@ -295,5 +298,38 @@ class ResearchTrayTest {
         assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(null, ListingPageData(text = "Log in to Facebook to see this item"), null).first)
         assertEquals(ResearchTabState.NEEDS_YOU, trayStateForRead(null, ListingPageData(text = "x"), "captcha").first)
         assertEquals(ResearchTabState.NO_PRICE, trayStateForRead(null, ListingPageData(text = "Sony remote, works great. ".repeat(10)), null).first)
+    }
+
+    @Test
+    fun similarListingsStayBesideTheMatchesWithoutTheOneAddedAsAMatch() {
+        // Rich's NUC rerun: exact matches must not drop the similar listings compared with the item.
+        fun listing(
+            n: Int,
+            price: Double,
+            value: ComparedValue,
+        ) = ComparedListing("Intel NUC $n", "https://www.mercari.com/us/item/m$n/", "mercari", price, sold = false, value = value, difference = "")
+        val compared =
+            ComparedEstimate(
+                listOf(listing(1, 60.0, ComparedValue.LESS), listing(2, 100.0, ComparedValue.SAME), listing(3, 110.0, ComparedValue.SAME)),
+                estimate = 100.0,
+                low = 100.0,
+                high = 110.0,
+            )
+        val start = MarketResearch(deepResearch = DeepResearchInfo(compared = compared))
+        val added =
+            start.withComps(listOf(MarketComp("mercari", "Intel NUC 3", 110.0, sold = false, date = "Active", sourceUrl = "https://www.mercari.com/us/item/m3/")))
+        val left = added.deepResearch!!.compared!!
+        assertEquals(listOf("https://www.mercari.com/us/item/m1/", "https://www.mercari.com/us/item/m2/"), left.listings.map { it.url })
+        // One worth the same is too few for an estimate, and one on one side alone gives none.
+        assertNull(left.estimate)
+    }
+
+    @Test
+    fun researchSavedBeforeTheAppVersionReadsItAsUnknown() {
+        val old =
+            com.google.gson
+                .Gson()
+                .fromJson("{\"pagesRead\": 2}", MarketResearchDebug::class.java)
+        assertNull(old.appVersion)
     }
 }
