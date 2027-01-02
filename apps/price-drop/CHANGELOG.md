@@ -8,6 +8,10 @@
 
 ### Fixes
 
+**Product page** — no more crash on open:
+* the per-store price chart no longer crashes the app
+* the whole tracked period fits the chart's width
+
 ## 0.29.0 (2027-01-02)
 
 ### Features

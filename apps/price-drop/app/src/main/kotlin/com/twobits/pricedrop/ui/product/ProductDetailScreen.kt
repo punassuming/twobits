@@ -77,8 +77,11 @@ import com.patrykandpatrick.vico.compose.cartesian.layer.point
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
 import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
 import com.patrykandpatrick.vico.compose.common.fill
+import com.patrykandpatrick.vico.core.cartesian.Zoom
 import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
 import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
@@ -978,14 +981,14 @@ private fun StoreTrendChart(
     val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
     val modelProducer = remember { CartesianChartModelProducer() }
     val start = stores.minOf { trend -> trend.points.first().at }
-    val end = stores.maxOf { trend -> trend.points.last().at }
-
-    fun day(at: Long) = (at - start) / TimeUnit.DAYS.toMillis(1).toDouble()
     LaunchedEffect(stores, targetPrice) {
         modelProducer.runTransaction {
             lineSeries {
-                stores.forEach { trend -> series(trend.points.map { day(it.at) }, trend.points.map { it.price }) }
-                if (targetPrice != null) series(listOf(0.0, day(end).coerceAtLeast(1.0)), listOf(targetPrice, targetPrice))
+                stores.forEach { trend ->
+                    val (x, y) = trend.chartPoints(start)
+                    series(x, y)
+                }
+                if (targetPrice != null) series(listOf(0.0, chartLastHour(stores, start)), listOf(targetPrice, targetPrice))
             }
         }
     }
@@ -1014,6 +1017,9 @@ private fun StoreTrendChart(
         chart = rememberCartesianChart(rememberLineCartesianLayer(LineCartesianLayer.LineProvider.series(lines))),
         modelProducer = modelProducer,
         modifier = Modifier.fillMaxWidth().height(180.dp),
+        // Hourly steps over weeks would scroll far past the screen: show the whole span at once.
+        scrollState = rememberVicoScrollState(scrollEnabled = false),
+        zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content, minZoom = Zoom.Content),
     )
 }
 

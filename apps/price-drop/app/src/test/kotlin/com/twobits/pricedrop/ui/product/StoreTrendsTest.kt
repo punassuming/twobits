@@ -69,4 +69,28 @@ class StoreTrendsTest {
         assertEquals("bestbuy", storeKey("www.bestbuy.com"))
         assertEquals("walmart", storeKey("https://walmart.com/ip/123"))
     }
+
+    @Test
+    fun `chart x values are whole hours the chart library accepts`() {
+        val start = 1_767_312_491_123L // a check at an odd minute and millisecond
+        val hour = 60 * 60 * 1000L
+        val trend =
+            StoreTrend(
+                "walmart",
+                "Walmart",
+                listOf(
+                    StorePoint(start, 339.0),
+                    StorePoint(start + 37 * 60 * 1000 + 4_567, 335.0), // same hour, lower price wins
+                    StorePoint(start + 3 * day + 5 * hour + 123, 331.0),
+                ),
+            )
+
+        val (x, y) = trend.chartPoints(start)
+
+        assertEquals(listOf(0.0, 77.0), x)
+        assertEquals(listOf(335.0, 331.0), y)
+        x.forEach { assertEquals(it, Math.rint(it), 0.0) }
+        assertEquals(77.0, chartLastHour(listOf(trend), start), 0.0)
+        assertEquals(1.0, chartLastHour(listOf(trend.copy(points = trend.points.take(1))), start), 0.0)
+    }
 }

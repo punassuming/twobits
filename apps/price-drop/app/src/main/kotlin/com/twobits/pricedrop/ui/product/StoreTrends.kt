@@ -90,3 +90,25 @@ internal fun storeTrends(
         }.filter { it.points.isNotEmpty() }
         .sortedBy { it.latest }
 }
+
+private const val HOUR_MS = 60 * 60 * 1000L
+
+/**
+ * A store's points as the chart's x and y: hours since [start] and prices, one point an hour (its lowest),
+ * in time order. The chart library refuses an x with more than four decimal places, and days counted from
+ * a check at any minute run past that, so PriceDrop crashed opening a product (Rich's log, Jan 2).
+ */
+internal fun StoreTrend.chartPoints(start: Long): Pair<List<Double>, List<Double>> {
+    val byHour = sortedMapOf<Long, Double>()
+    points.forEach { point ->
+        val hour = Math.floorDiv(point.at - start, HOUR_MS)
+        byHour[hour] = minOf(byHour[hour] ?: point.price, point.price)
+    }
+    return byHour.keys.map { it.toDouble() } to byHour.values.toList()
+}
+
+/** The last hour [stores] reach from [start], at least 1, so a target line always spans the chart. */
+internal fun chartLastHour(
+    stores: List<StoreTrend>,
+    start: Long,
+): Double = stores.maxOf { trend -> Math.floorDiv(trend.points.last().at - start, HOUR_MS) }.coerceAtLeast(1).toDouble()
