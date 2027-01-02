@@ -6,6 +6,14 @@
 
 ### Improvements
 
+### Fixes
+
+## 0.2.0 (2027-01-02)
+
+### Features
+
+### Improvements
+
 **Bottom bar** — Year, Declutter, Report and Settings, like the other TwoBits apps:
 * the bar shows on those four screens and hides on drop-off, receipt and other pushed screens
 * Report shows the year you picked on Year, so last year's report is one tap away at tax time
@@ -24,6 +32,7 @@
 * photos already read leave the list as soon as their items are saved
 * so a read that's cancelled or fails part-way never adds the same items twice
 
+
 ## 0.1.2 (2027-01-02)
 
 ### Features
@@ -35,6 +44,7 @@
 **Release files** — named by chip type:
 * every APK's file name now says its chip type
 * updaters like Obtainium then pick the file your phone runs
+
 
 
 ## 0.1.1 (2027-01-02)
@@ -54,6 +64,7 @@
 * search results are read before a page's menus and filters, and links that share no word with the search, like ads, are skipped
 
 ### Fixes
+
 
 
 
@@ -108,6 +119,7 @@
 
 * a Keep, Sell or Give tapped while sold listings are checked now stays
 * a listing priced in another currency is left out of a resale check instead of being counted as dollars
+
 
 
 
