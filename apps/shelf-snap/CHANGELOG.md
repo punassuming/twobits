@@ -13,6 +13,7 @@
 * it needs two listings worth the same, or three around it
 * searches quote the model number alone, and keep its product line
 * eBay's own sold listings are read in the app's browser
+* a listing found on eBay's sold page counts as a sale
 * a site whose pages show no price stops being opened after two
 
 ### Fixes

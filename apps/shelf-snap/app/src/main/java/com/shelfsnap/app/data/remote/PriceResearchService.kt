@@ -927,7 +927,17 @@ class PriceResearchService
             // "sold" query returns live listings, mostly parts that name the model as a fit (Rich's
             // Jan 2 Intel NUC run). They go first, so the eBay page reads below open sales.
             if (readerProvider == ReaderProvider.IN_APP) {
-                val fresh = ebaySoldFromBrowser(item, queryLog).filter { it.url !in seen }
+                val soldPage = ebaySoldFromBrowser(item, queryLog)
+                // A sale a web search already found keeps its snippet and price, becomes sold and
+                // moves to the front, so the eBay page reads open it first (Codex on #279).
+                val soldPaths = soldPage.mapNotNull { ebayItemPath(it.url) }.toSet()
+                val alreadyFound = merged.filter { ebayItemPath(it.url) in soldPaths }
+                if (alreadyFound.isNotEmpty()) {
+                    merged.removeAll(alreadyFound)
+                    merged.addAll(0, alreadyFound.map { it.copy(sold = true, platformKey = it.platformKey ?: "ebay") })
+                }
+                val foundPaths = alreadyFound.mapNotNull { ebayItemPath(it.url) }.toSet()
+                val fresh = soldPage.filter { it.url !in seen && ebayItemPath(it.url) !in foundPaths }
                 // They make room only by pushing out results with no marketplace and no price,
                 // never a priced one: the page gives their prices only once each is opened.
                 val room = MAX_SEARCH_RESULTS - merged.size + merged.count { it.platformKey == null && it.price == null }

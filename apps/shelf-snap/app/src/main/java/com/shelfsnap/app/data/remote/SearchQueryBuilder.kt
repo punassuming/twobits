@@ -555,9 +555,7 @@ internal fun ebaySoldResults(
             .toSet()
     return links
         .mapNotNull { link ->
-            val uri = runCatching { java.net.URI(link.url) }.getOrNull() ?: return@mapNotNull null
-            val host = uri.host?.lowercase() ?: return@mapNotNull null
-            if (!(host == "ebay.com" || host.endsWith(".ebay.com")) || !uri.path.orEmpty().startsWith("/itm/")) return@mapNotNull null
+            val path = ebayItemPath(link.url) ?: return@mapNotNull null
             val title = link.text.trim().ifBlank { return@mapNotNull null }
             val fits =
                 if (model != null) {
@@ -568,7 +566,7 @@ internal fun ebaySoldResults(
             if (!fits) return@mapNotNull null
             com.shelfsnap.app.data.remote.search.WebSearchResult(
                 title = title,
-                url = "https://www.ebay.com" + uri.path,
+                url = "https://www.ebay.com$path",
                 snippet = "Sold on eBay",
                 platformKey = "ebay",
                 sold = true,
@@ -576,6 +574,15 @@ internal fun ebaySoldResults(
             )
         }.distinctBy { it.url }
         .take(max)
+}
+
+/** An eBay item page's path ("/itm/123"), the same whatever tracking the address carries, or null. */
+internal fun ebayItemPath(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (!(host == "ebay.com" || host.endsWith(".ebay.com"))) return null
+    val path = uri.path.orEmpty()
+    return path.takeIf { it.startsWith("/itm/") }?.trimEnd('/')
 }
 
 /** A model number's letters and digits alone, lowercase, so "D54250-WYK" and "d54250wyk" compare equal. */

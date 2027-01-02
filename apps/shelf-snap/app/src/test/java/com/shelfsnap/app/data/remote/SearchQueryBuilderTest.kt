@@ -266,4 +266,12 @@ class SearchQueryBuilderTest {
         assertTrue(results.single().sold == true)
         assertTrue(ebaySoldSearchUrl(terms)!!.contains("LH_Sold=1"))
     }
+
+    @Test
+    fun anEbayItemPathIgnoresTrackingAndOtherSites() {
+        assertEquals("/itm/111", ebayItemPath("https://www.ebay.com/itm/111?hash=abc&var=2"))
+        assertEquals("/itm/111", ebayItemPath("https://ebay.com/itm/111/"))
+        assertEquals(null, ebayItemPath("https://www.ebay.com/sch/i.html?_nkw=nuc"))
+        assertEquals(null, ebayItemPath("https://www.mercari.com/us/item/m1"))
+    }
 }
