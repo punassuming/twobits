@@ -39,15 +39,15 @@ internal val PRICE_FINISH_SPEC =
                                         ),
                                     "difference" to
                                         Schema.string(
-                                            "The few words that decide it, e.g. 'has 8GB RAM and 256GB SSD' or " +
-                                                "'newer 8th-gen model'. No price.",
+                                            "At most 8 words on what decides it, e.g. 'has 8GB RAM and 256GB SSD' " +
+                                                "or 'newer 8th-gen model'. No price.",
                                         ),
                                 ),
                                 required = listOf("id", "value", "difference"),
                             ),
-                            "Every priced listing of the same kind of item that isn't this exact item: another " +
-                                "model, generation, configuration or condition. Code works out an estimate from them " +
-                                "when nothing matches exactly",
+                            "Up to 12 priced listings of the same kind of item that aren't this exact item: another " +
+                                "model, generation, configuration or condition, the closest first. Code works out an " +
+                                "estimate from them when nothing matches exactly",
                         ),
                     "missing_detail" to
                         Schema.string(
@@ -74,8 +74,9 @@ internal fun priceAgentSystemPrompt(): String =
       parts-only or broken units, accessories or parts alone, other kinds of item, wanted ads,
       non-US listings and anything that isn't a listing. Give a short reason each time, naming
       the listing's model and the specs that differ.
-    - Keep every similar listing, even ones that aren't this item: in finish's compared, list each
-      priced near_match that is a single unit of the same kind of item, and say whether it's worth
+    - Keep similar listings, even ones that aren't this item: in finish's compared, list up to 12
+      priced near_matches that are single units of the same kind of item, the closest first, and
+      keep each difference to a few words. Say whether each is worth
       more, about the same or less than the seller's item, from its specs, age, condition and what
       it includes, with the difference that decides it. A newer generation or a fuller setup is
       worth more; an older or lesser model, or one with parts missing, is worth less. Code uses

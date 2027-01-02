@@ -61,11 +61,16 @@ internal fun buildDeepResearchResult(
             ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
             .orEmpty()
     val matches = compsFrom(run.evidence, cited, retrievedAt)
+    val entries = comparedEntries(finish)
     val comps =
         if (itemHasModel) {
             matches
         } else {
-            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords)).distinctBy { it.sourceUrl }.take(MAX_COMPS)
+            // A close model the agent judged worth more or less than the item isn't its price as is.
+            val unlike = entries.filter { it.value != ComparedValue.SAME }.mapNotNull { run.evidence.get(it.id)?.url }.toSet()
+            (matches + otherModelComps(run.evidence, retrievedAt, itemBrand, itemWords).filter { it.sourceUrl !in unlike })
+                .distinctBy { it.sourceUrl }
+                .take(MAX_COMPS)
         }
     val unusable = unusableMatches(run.evidence, cited, comps, retrievedAt)
     // With no exact match, similar listings compared with the item set the suggested value (Rich,
@@ -73,11 +78,12 @@ internal fun buildDeepResearchResult(
     val compared =
         comparedEstimate(
             evidence = run.evidence,
-            entries = comparedEntries(finish),
+            entries = entries,
             observedAt = retrievedAt,
             itemBrand = itemBrand,
             itemWords = itemWords,
-            exclude = comps.map { it.sourceUrl }.toSet() + run.evidence.goneUrls(),
+            // Gone listings: a page mark, or a read that found the page isn't a live listing.
+            exclude = comps.map { it.sourceUrl }.toSet() + run.evidence.goneUrls() + reads.filter { !it.verified && !it.unreadable }.map { it.url },
         )
     val fromCompared = compared?.takeIf { comps.isEmpty() }?.estimate
     val pricing =
@@ -547,9 +553,9 @@ internal fun comparedEntries(finish: com.google.gson.JsonObject?): List<Compared
  * The listings the agent compared with the item, each with a price code can confirm, and the
  * estimate they give. A listing the agent rejected, a lot or bundle, a part, an accessory, a
  * third-party item and one sold broken never counts, and neither does one in [exclude] (a comp or
- * a gone listing). The estimate is the middle of the ones worth about the same when there are any;
- * otherwise halfway between the middle of the ones worth less and the middle of the ones worth
- * more, when both are there and the lower is below the higher. It needs two priced listings.
+ * a gone listing). The estimate is the middle of the ones worth about the same when there are two
+ * or more; otherwise halfway between the middle of the ones worth less and the middle of the ones
+ * worth more, when both are there, the lower is below the higher and three listings are priced.
  */
 internal fun comparedEstimate(
     evidence: EvidenceStore,
@@ -588,15 +594,25 @@ internal fun comparedEstimate(
 
 /** The estimate, low and high from compared listings, as [comparedEstimate] describes, or null. */
 internal fun estimateFrom(listings: List<ComparedListing>): Triple<Double, Double, Double>? {
-    if (listings.size < MIN_COMPARED_PRICES) return null
-
-    fun prices(value: ComparedValue) = listings.filter { it.value == value }.map { it.price }
-    val same = RobustPriceStats.of(prices(ComparedValue.SAME))
-    if (same != null) return Triple(same.median, same.low, same.high)
+    // Sold prices within a group when it has enough of them, as the comps do.
+    fun prices(value: ComparedValue): List<Double> {
+        val group = listings.filter { it.value == value }
+        val sold = group.filter { it.sold }
+        return (if (sold.size >= MIN_SAME_PRICES) sold else group).map { it.price }
+    }
+    val samePrices = prices(ComparedValue.SAME)
+    if (samePrices.size >= MIN_SAME_PRICES) {
+        val same = RobustPriceStats.of(samePrices) ?: return null
+        return Triple(same.median, same.low, same.high)
+    }
+    // Without two worth the same, it takes one on each side and three in all: one listing alone,
+    // or a plain average of two, is too thin to put in the value field.
+    if (listings.size < MIN_BRACKET_PRICES) return null
     val less = RobustPriceStats.of(prices(ComparedValue.LESS))?.median ?: return null
     val more = RobustPriceStats.of(prices(ComparedValue.MORE))?.median ?: return null
     if (less >= more) return null
     return Triple((less + more) / 2.0, less, more)
 }
 
-private const val MIN_COMPARED_PRICES = 2
+private const val MIN_SAME_PRICES = 2
+private const val MIN_BRACKET_PRICES = 3

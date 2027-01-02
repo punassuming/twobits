@@ -78,6 +78,12 @@ private const val MAX_KEYWORDS_WITH_MODEL = 3
 private const val MAX_KEYWORDS_WITHOUT_MODEL = 5
 private const val MIN_MODEL_NUMBER_LENGTH = 3
 
+/** The shortest model number the marketplace searches quote on its own. */
+private const val MIN_BARE_MODEL_LENGTH = 5
+
+/** Two capitals are mostly a kind of thing (PC, TV, HD), not a product line. */
+private const val MIN_PRODUCT_LINE_LENGTH = 3
+
 /**
  * Any letter or digit in any script, with accents kept: an ASCII-only pattern split "Pokémon"
  * into "Pok" and "mon" and dropped Japanese titles entirely.
@@ -362,7 +368,12 @@ internal fun buildSearchTerms(item: Item): SearchTerms {
     if (identity.isBlank() && keywords.isEmpty() && item.category.isNotBlank()) {
         keywords += item.category
     }
-    val modelNumber = model.ifBlank { foundModelNumber.orEmpty() }.takeIf { it.isNotBlank() && tokens(it).size == 1 && looksLikeModelNumber(it) }
+    // Only a model the item names, long enough to pick out one product: a short code ("PS5",
+    // "S23") or one found in the description ("USB3") alone says too little about the item.
+    val modelNumber =
+        model.takeIf {
+            tokens(it).size == 1 && looksLikeModelNumber(it) && it.count(Char::isLetterOrDigit) >= MIN_BARE_MODEL_LENGTH
+        }
     return SearchTerms(
         identity = identity,
         keywords = keywords,
@@ -391,7 +402,7 @@ internal fun productLineWord(
         .filter { (index, word) ->
             index != at &&
                 word.all { it.isLetter() } &&
-                word.length >= 2 &&
+                word.length >= MIN_PRODUCT_LINE_LENGTH &&
                 word.lowercase() !in brandWords &&
                 word.lowercase() !in NOISE_WORDS &&
                 (word.all { it.isUpperCase() } || word.drop(1).any { it.isUpperCase() } && word.any { it.isLowerCase() })

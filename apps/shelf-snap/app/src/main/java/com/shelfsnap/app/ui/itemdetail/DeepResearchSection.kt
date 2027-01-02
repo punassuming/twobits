@@ -212,9 +212,9 @@ private fun ComparedSection(compared: ComparedEstimate) {
     Text(
         text =
             if (estimate != null && low != null && high != null) {
-                stringResource(R.string.deep_research_compared_estimate, compared.listings.size, estimate, low, high)
+                pluralStringResource(R.plurals.deep_research_compared_estimate, compared.listings.size, compared.listings.size, estimate, low, high)
             } else {
-                stringResource(R.string.deep_research_compared_no_estimate, compared.listings.size)
+                pluralStringResource(R.plurals.deep_research_compared_no_estimate, compared.listings.size, compared.listings.size)
             },
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,

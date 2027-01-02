@@ -25,10 +25,9 @@ class SearchQueryBuilderTest {
         assertEquals("Sony WH-1000XM4", terms.identity)
         assertEquals(listOf("Wireless", "Noise", "Cancelling"), terms.keywords)
         val plan = buildSearchQueryPlan(item)
-        // With a model number, the marketplace searches quote it alone after the brand; the
-        // title's other words go to the generic searches (Rich's Jan 2 Intel NUC run).
-        assertEquals("WH-1000XM4", terms.modelNumber)
-        assertEquals("Sony \"WH-1000XM4\" site:ebay.com/itm sold", plan.core.first())
+        // A model number found only in the title isn't quoted alone; the item's words stay.
+        assertEquals(null, terms.modelNumber)
+        assertEquals("\"Sony WH-1000XM4\" Wireless Noise Cancelling site:ebay.com/itm sold", plan.core.first())
         assertTrue(plan.all.none { it.contains("good condition") })
     }
 
@@ -225,6 +224,15 @@ class SearchQueryBuilderTest {
         assertEquals("Intel \"D54250WYK\" site:mercari.com/us/item", plan.core[1])
         assertTrue(plan.generic.first().startsWith("\"Intel\" NUC "))
         assertEquals("Intel D54250WYK", terms.soldSearchWords())
+    }
+
+    @Test
+    fun aShortModelCodeKeepsTheItemWords() {
+        val terms = buildSearchTerms(Item(brand = "Sony", model = "PS5", title = "Sony PS5 console disc edition"))
+        assertEquals(null, terms.modelNumber)
+        assertTrue(terms.descriptor.startsWith("\"Sony PS5\" "))
+        assertEquals(null, productLineWord("Intel NUC Mini PC D54250WYK", "D54250WYK", "Intel")?.takeIf { it == "PC" })
+        assertEquals("NUC", productLineWord("Intel NUC Mini PC D54250WYK", "D54250WYK", "Intel"))
     }
 
     @Test

@@ -927,10 +927,18 @@ class PriceResearchService
             // "sold" query returns live listings, mostly parts that name the model as a fit (Rich's
             // Jan 2 Intel NUC run). They go first, so the eBay page reads below open sales.
             if (readerProvider == ReaderProvider.IN_APP) {
-                val sold = ebaySoldFromBrowser(item, queryLog)
-                val fresh = sold.filter { seen.add(it.url) }
-                merged.addAll(0, fresh)
-                while (merged.size > MAX_SEARCH_RESULTS) merged.removeAt(merged.lastIndex)
+                val fresh = ebaySoldFromBrowser(item, queryLog).filter { it.url !in seen }
+                // They make room only by pushing out results with no marketplace and no price,
+                // never a priced one: the page gives their prices only once each is opened.
+                val room = MAX_SEARCH_RESULTS - merged.size + merged.count { it.platformKey == null && it.price == null }
+                val kept = fresh.take(room.coerceAtLeast(0))
+                kept.forEach { seen.add(it.url) }
+                merged.addAll(0, kept)
+                while (merged.size > MAX_SEARCH_RESULTS) {
+                    val drop = merged.indexOfLast { it.platformKey == null && it.price == null }
+                    if (drop < 0) break
+                    merged.removeAt(drop)
+                }
             }
             val searchMs = System.currentTimeMillis() - searchStart
 
