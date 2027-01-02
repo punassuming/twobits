@@ -1,11 +1,17 @@
 package com.twobits.pricedrop.ui.product
 
+import com.patrykandpatrick.vico.core.cartesian.data.LineCartesianLayerModel
 import com.twobits.pricedrop.data.model.PriceObservationEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoreTrendsTest {
     private val day = 24 * 60 * 60 * 1000L
+
+    // The chart library's own x-step check, the one that threw. Kotlin hides its getter, so call it directly.
+    private fun xStep(model: LineCartesianLayerModel) = model.javaClass.getMethod("getXDeltaGcd").invoke(model) as Double
 
     private fun obs(
         merchant: String,
@@ -89,8 +95,36 @@ class StoreTrendsTest {
 
         assertEquals(listOf(0.0, 77.0), x)
         assertEquals(listOf(335.0, 331.0), y)
-        x.forEach { assertEquals(it, Math.rint(it), 0.0) }
         assertEquals(77.0, chartLastHour(listOf(trend), start), 0.0)
         assertEquals(1.0, chartLastHour(listOf(trend.copy(points = trend.points.take(1))), start), 0.0)
+    }
+
+    @Test
+    fun `the chart library accepts stores checked at odd times, with a target line`() {
+        val start = 1_767_312_491_123L
+        val minute = 60 * 1000L
+        val walmart = StoreTrend("walmart", "Walmart", listOf(StorePoint(start, 339.0), StorePoint(start + day + 17 * minute, 331.0)))
+        val bestBuy =
+            StoreTrend(
+                "bestbuy",
+                "Best Buy",
+                listOf(StorePoint(start + 7 * minute + 13, 349.0), StorePoint(start + 2 * day + 41 * minute + 9, 329.99)),
+            )
+
+        // The old x (days with the minutes as a fraction) is what crashed the product page.
+        fun oldDay(at: Long) = (at - start) / day.toDouble()
+        val old =
+            LineCartesianLayerModel.build {
+                listOf(walmart, bestBuy).forEach { trend -> series(trend.points.map { oldDay(it.at) }, trend.points.map { it.price }) }
+            }
+        val error = assertThrows(java.lang.reflect.InvocationTargetException::class.java) { xStep(old) }
+        assertTrue(error.cause is IllegalArgumentException)
+
+        val series = storeChartSeries(listOf(walmart, bestBuy), targetPrice = 330.0)
+        val model = LineCartesianLayerModel.build { series.forEach { (x, y) -> series(x, y) } }
+
+        assertEquals(3, series.size)
+        assertEquals(listOf(0.0, 48.0), series.last().first)
+        assertEquals(24.0, xStep(model), 0.0) // checks a day apart, in whole hours
     }
 }

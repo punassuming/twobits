@@ -112,3 +112,15 @@ internal fun chartLastHour(
     stores: List<StoreTrend>,
     start: Long,
 ): Double = stores.maxOf { trend -> Math.floorDiv(trend.points.last().at - start, HOUR_MS) }.coerceAtLeast(1).toDouble()
+
+/** Every line of the per-store chart as x and y: each store's, then the target price's across the whole span. */
+internal fun storeChartSeries(
+    stores: List<StoreTrend>,
+    targetPrice: Double?,
+): List<Pair<List<Double>, List<Double>>> {
+    if (stores.isEmpty()) return emptyList()
+    val start = stores.minOf { trend -> trend.points.first().at }
+    val lines = stores.map { it.chartPoints(start) }
+    val target = targetPrice?.let { listOf(0.0, chartLastHour(stores, start)) to listOf(it, it) }
+    return lines + listOfNotNull(target)
+}

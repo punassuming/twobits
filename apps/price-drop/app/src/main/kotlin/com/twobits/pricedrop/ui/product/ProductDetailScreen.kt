@@ -972,6 +972,8 @@ private fun storeColors(): List<Color> =
         Color(0xFFC6A0F6),
     )
 
+private const val MAX_DOTTED_CHECKS = 60
+
 @Composable
 private fun StoreTrendChart(
     stores: List<StoreTrend>,
@@ -980,16 +982,12 @@ private fun StoreTrendChart(
     val colors = storeColors()
     val targetColor = MaterialTheme.colorScheme.onSurfaceVariant
     val modelProducer = remember { CartesianChartModelProducer() }
-    val start = stores.minOf { trend -> trend.points.first().at }
-    LaunchedEffect(stores, targetPrice) {
+    val chartSeries = remember(stores, targetPrice) { storeChartSeries(stores, targetPrice) }
+    // A dot on every check crowds the line once there are dozens of them: keep only the line then.
+    val dotted = chartSeries.take(stores.size).sumOf { it.first.size } <= MAX_DOTTED_CHECKS
+    LaunchedEffect(chartSeries) {
         modelProducer.runTransaction {
-            lineSeries {
-                stores.forEach { trend ->
-                    val (x, y) = trend.chartPoints(start)
-                    series(x, y)
-                }
-                if (targetPrice != null) series(listOf(0.0, chartLastHour(stores, start)), listOf(targetPrice, targetPrice))
-            }
+            lineSeries { chartSeries.forEach { (x, y) -> series(x, y) } }
         }
     }
     val lines =
@@ -999,9 +997,13 @@ private fun StoreTrendChart(
                 fill = LineCartesianLayer.LineFill.single(fill(color)),
                 areaFill = null,
                 pointProvider =
-                    LineCartesianLayer.PointProvider.single(
-                        LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
-                    ),
+                    if (dotted) {
+                        LineCartesianLayer.PointProvider.single(
+                            LineCartesianLayer.point(rememberShapeComponent(fill(color), CorneredShape.Pill), 6.dp),
+                        )
+                    } else {
+                        null
+                    },
             )
         } +
             listOfNotNull(
